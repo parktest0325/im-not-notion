@@ -1,0 +1,166 @@
+// B43, CMS-06/08. Preserve front matter when updating a field or inserting an image.
+import { isMap, isScalar, isSeq, parseDocument } from "yaml";
+import { WorkspaceProfile } from "../types/generated";
+
+type Kind = "text" | "tags" | "number" | "date" | "visibility" | "boolean";
+export interface Field {
+  key: string;
+  label: string;
+  kind: Kind;
+  hint?: string;
+}
+
+// Hugo JSON headers have no delimiter. Find the end of the first object,
+// ignoring braces inside strings, and check it before treating it as metadata.
+function jsonBodyStart(text: string): number {
+  const start = text.startsWith("\uFEFF") ? 1 : 0;
+  if (text[start] !== "{") return 0;
+  let depth = 1;
+  let quoted = false;
+  for (let i = start + 1; i < text.length; i++) {
+    const c = text[i];
+    if (quoted && c === "\\") { i++; continue; }
+    if (c === '"') { quoted = !quoted; continue; }
+    if (quoted) continue;
+    if (c === "{") depth++;
+    if (c !== "}") continue;
+    depth--;
+    if (depth) continue;
+    const boundary = /^[ \t]*(?:\r?\n|$)/.exec(text.slice(i + 1));
+    if (!boundary) return 0;
+    try {
+      JSON.parse(text.slice(start, i + 1));
+      return i + 1 + boundary[0].length;
+    } catch { return 0; }
+  }
+  return 0;
+}
+
+// CMS-06/08. Toolbar editing starts after the metadata, even when the document
+// uses a Hugo header that can only be edited in source mode.
+export function bodyStart(text: string): number {
+  const opening = /^\uFEFF?(---|\+\+\+)[ \t]*\r?\n/.exec(text);
+  if (!opening) return jsonBodyStart(text);
+  const delimiter = opening[1] === "---" ? /^---[ \t]*(?:\r?\n|$)/m : /^\+\+\+[ \t]*(?:\r?\n|$)/m;
+  const closing = delimiter.exec(text.slice(opening[0].length));
+  return closing ? opening[0].length + closing.index + closing[0].length : 0;
+}
+
+export function imageChange(text: string, from: number, to: number, link: string) {
+  const body = bodyStart(text);
+  const start = Math.max(body, from);
+  const end = from < body ? start : to;
+  const prefix = body > 0 && start === body && text[start - 1] !== "\n" ? "\n\n" : "";
+  const suffix = body > 0 && start === body && end === start && text[start] && !/[\r\n]/.test(text[start]) ? "\n\n" : "";
+  return { from: start, to: end, insert: prefix + "![](" + link + ")" + suffix };
+}
+
+const title: Field = { key: "title", label: "제목", kind: "text" };
+const tags: Field = { key: "tags", label: "태그", kind: "tags", hint: "쉼표로 구분" };
+
+export function fields(profile: WorkspaceProfile, path: string): Field[] {
+  if (profile === WorkspaceProfile.Markdown) return [];
+  if (profile === WorkspaceProfile.Hugo) {
+    return [
+      title, { key: "date", label: "작성일", kind: "text", hint: "기존 시간대와 시각 유지" },
+      { key: "draft", label: "초안", kind: "boolean" }, tags,
+    ];
+  }
+  const base: Field[] = [
+    title, { key: "date", label: "작성일", kind: "date" },
+    { key: "visibility", label: "공개 범위", kind: "visibility" },
+    { key: "protected", label: "공통 비밀번호 사용", kind: "boolean" }, tags,
+    { key: "description", label: "설명", kind: "text" },
+  ];
+  if (!path.startsWith("projects/")) {
+    base.push(
+      { key: "category", label: "카테고리", kind: "text", hint: "예) 개발/Rust" },
+      { key: "series", label: "시리즈", kind: "text" },
+      { key: "series_order", label: "시리즈 순서", kind: "number" },
+    );
+  }
+  return base;
+}
+
+export function header(text: string) {
+  const start = /^\uFEFF?---[ \t]*\r?\n/.exec(text)?.[0];
+  if (!start) return null;
+  const rest = text.slice(start.length);
+  const end = /^---[ \t]*(?=\r?$)/m.exec(rest);
+  if (!end) return null;
+  const yaml = rest.slice(0, end.index);
+  const parsed = parseDocument(yaml, { prettyErrors: false });
+  if (parsed.errors.length || !isMap(parsed.contents) || parsed.contents.flow) return null;
+  return { start, yaml, map: parsed.contents, tail: rest.slice(end.index), eol: start.endsWith("\r\n") ? "\r\n" : "\n" };
+}
+
+export type Header = NonNullable<ReturnType<typeof header>>;
+
+export function valueOf(doc: Header, field: Field): string | boolean | number | undefined {
+  const node = doc.map.get(field.key, true);
+  if (isSeq(node) && field.kind === "tags" && node.items.every(n => isScalar(n) && typeof n.value === "string")) {
+    return node.items.map(n => isScalar(n) ? n.value : "").join(", ");
+  }
+  if (isScalar(node)) {
+    const value: unknown = node.value;
+    if (typeof value === "boolean" || typeof value === "string" || typeof value === "number") return value;
+  }
+  if (field.kind === "visibility") return "draft";
+  if (field.kind === "boolean") return false;
+  return "";
+}
+
+export function updateField(doc: Header, field: Field, input: string | boolean): string {
+  const { start, yaml, map, tail, eol } = doc;
+  const { key, kind } = field;
+  const previous = map.get(key, true);
+  const keyNode = map.items.find(pair => isScalar(pair.key) && pair.key.value === key)?.key;
+  const uneditable = new Error("이 속성은 Markdown 원문에서 수정하세요. 다른 속성은 그대로 유지됩니다.");
+  if (input === String(valueOf(doc, field)) || input === valueOf(doc, field)) return start + yaml + tail;
+  let next: string | boolean | number | string[] = input;
+  if (kind === "number" && input !== "") {
+    next = Number(input);
+    if (!Number.isInteger(next) || next < 1 || next > 4294967295) throw new Error("순서는 1 이상의 정수로 입력하세요.");
+  }
+  if (kind === "tags") {
+    next = String(input).split(",").map(word => word.trim()).filter(Boolean);
+  }
+  const clear = input === "" && key !== "title" && kind !== "tags";
+  const serialized = JSON.stringify(next);
+  let updated = yaml;
+  if (!map.has(key)) {
+    if (!clear) updated += key + ": " + serialized + eol;
+  } else {
+    if (!isScalar(keyNode) || !keyNode.range ||
+        !(isScalar(previous) || (kind === "tags" && isSeq(previous))) ||
+        !previous.range || previous.anchor || previous.tag) throw uneditable;
+    const [from, to] = previous.range;
+    const raw = yaml.slice(from, to);
+    const lineStart = yaml.lastIndexOf("\n", keyNode.range[0] - 1) + 1;
+    // A flow list can contain maps, anchors and aliases just like a block list.
+    // Flattening those to comma-separated text would silently discard structure.
+    if (isSeq(previous) && !previous.items.every(item =>
+      isScalar(item) && typeof item.value === "string" && !item.value.includes(",") &&
+      !item.anchor && !item.tag && !item.comment && !item.commentBefore
+    )) throw uneditable;
+    if (isSeq(previous) && !previous.flow && Array.isArray(next)) {
+      if (raw.includes("#")) throw uneditable;
+      // Keep existing block indentation and line endings.
+      const indent = yaml.slice(yaml.lastIndexOf("\n", from - 1) + 1, from);
+      const list = next.map(item => "- " + JSON.stringify(item)).join(eol + indent) || "[]";
+      updated = yaml.slice(0, from) + list + (raw.endsWith("\n") ? eol : "") + yaml.slice(to);
+    } else if (raw.includes("\n") || yaml.slice(keyNode.range[1], from).includes("\n")) {
+      throw uneditable;
+    } else if (clear) {
+      const lineEnd = yaml.indexOf("\n", to) + 1;
+      if (!lineEnd || yaml.slice(to, lineEnd).includes("#")) throw uneditable;
+      updated = yaml.slice(0, lineStart) + yaml.slice(lineEnd);
+    } else {
+      const space = from === to && yaml[from - 1] === ":" ? " " : "";
+      updated = yaml.slice(0, from) + space + serialized + yaml.slice(to);
+    }
+  }
+  const result = start + updated + tail;
+  if (!header(result)) throw uneditable;
+  return result;
+}

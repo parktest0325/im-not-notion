@@ -21,8 +21,9 @@ pub struct SftpHandle(Option<Sftp>, u64);
 impl Drop for SftpHandle {
     fn drop(&mut self) {
         if let Some(sftp) = self.0.take() {
+            let mut cache = SFTP_CACHE.lock().unwrap_or_else(|p| p.into_inner());
             if self.1 == SSH_GENERATION.load(Ordering::SeqCst) {
-                *SFTP_CACHE.lock().unwrap_or_else(|p| p.into_inner()) = Some(sftp);
+                *cache = Some(sftp);
             }
         }
     }
@@ -48,34 +49,29 @@ fn is_session_alive(session: &Session) -> bool {
     alive
 }
 
-/// SshConfig를 직접 받아 SSH 연결
-fn connect_inner(ssh_config: &SshConfig, force: bool) -> Result<()> {
-    if !force {
-        let mut client = SSH_CLIENT.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(ref session) = *client {
-            if is_session_alive(session) {
-                return Ok(());
-            }
-        }
-        // 죽은 세션 정리 — 이후 get_channel_session 등에서 블로킹 방지
-        *client = None;
-        *SFTP_CACHE.lock().unwrap_or_else(|p| p.into_inner()) = None;
-        SSH_GENERATION.fetch_add(1, Ordering::SeqCst);
-    } else {
-        // force: 기존 세션 즉시 정리
-        *SSH_CLIENT.lock().unwrap_or_else(|p| p.into_inner()) = None;
-        *SFTP_CACHE.lock().unwrap_or_else(|p| p.into_inner()) = None;
-        SSH_GENERATION.fetch_add(1, Ordering::SeqCst);
+pub fn disconnect_ssh() {
+    SSH_GENERATION.fetch_add(1, Ordering::SeqCst);
+    let previous = SSH_CLIENT.lock().unwrap_or_else(|p| p.into_inner()).take();
+    if let Some(session) = &previous {
+        session.set_timeout(ALIVE_CHECK_TIMEOUT_MS);
     }
+    *SFTP_CACHE.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    if let Some(session) = previous {
+        let _ = session.disconnect(None, "Workspace closed", None);
+    }
+}
 
+pub fn connect_ssh_with_config(ssh_config: &SshConfig) -> Result<()> {
     let mut session = Session::new().context("Failed to create SSH session")?;
-    let addr = format!("{}:{}", ssh_config.host, ssh_config.port);
+    let port = if ssh_config.port.trim().is_empty() { "22" } else { ssh_config.port.trim() };
+    let addr = format!("{}:{}", ssh_config.host.trim(), port);
     let sock_addr = addr.to_socket_addrs()
         .context("Failed to resolve SSH address")?
         .next()
         .context("No address found for SSH host")?;
     let tcp = TcpStream::connect_timeout(&sock_addr, TCP_CONNECT_TIMEOUT)
         .context("Failed to connect to SSH server (timeout)")?;
+    session.set_timeout(15_000);
     session.set_tcp_stream(tcp);
     session.handshake().context("Failed to perform SSH handshake")?;
     // NAT 타임아웃/무단절 링크 감지용 keepalive
@@ -86,22 +82,10 @@ fn connect_inner(ssh_config: &SshConfig, force: bool) -> Result<()> {
             .context("Failed to authenticate with password")?;
     }
 
-    let mut ssh_client = SSH_CLIENT.lock().unwrap_or_else(|p| p.into_inner());
-    *ssh_client = Some(session);
-
+    session.set_timeout(0);
+    *SSH_CLIENT.lock().unwrap_or_else(|p| p.into_inner()) = Some(session);
     Ok(())
 }
-
-/// SshConfig를 직접 받아 연결 (기존 세션 재사용)
-pub fn connect_ssh_with_config(ssh_config: &SshConfig) -> Result<()> {
-    connect_inner(ssh_config, false)
-}
-
-/// SshConfig를 직접 받아 강제 재연결
-pub fn reconnect_ssh_with_config(ssh_config: &SshConfig) -> Result<()> {
-    connect_inner(ssh_config, true)
-}
-
 
 /// SSH 세션이 살아있는지 확인
 pub fn is_ssh_connected() -> bool {
@@ -131,12 +115,16 @@ pub fn get_sftp_session() -> Result<SftpHandle> {
             return Ok(SftpHandle(Some(sftp), generation));
         }
     }
-    // 새로 생성
+    Ok(SftpHandle(Some(workspace_sftp()?), generation))
+}
+
+// CMS-05. A workspace keeps its own channel on the session selected in server settings.
+pub fn workspace_sftp() -> Result<Sftp> {
     let sftp = SSH_CLIENT.lock().unwrap_or_else(|p| p.into_inner())
         .as_ref()
         .context("SSH session not initialized")?
         .sftp().context("Failed to open SFTP session")?;
-    Ok(SftpHandle(Some(sftp), generation))
+    Ok(sftp)
 }
 
 /// SSH 서버의 홈 디렉토리 경로를 가져옴

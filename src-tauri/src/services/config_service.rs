@@ -1,105 +1,148 @@
-use std::{path::Path, sync::Mutex};
-use anyhow::{Result, Context};
-use once_cell::sync::Lazy;
-use crate::services::ssh_service::{connect_ssh_with_config, reconnect_ssh_with_config, get_sftp_session, get_server_home_path};
+//! CMS-03/05. A saved SSH entry and a remote site's settings have separate lifetimes.
 use crate::services::file_service::move_file;
-use crate::types::config::{cms_config::HugoConfig, AppConfig, ClientConfig, CmsConfig};
+use crate::services::ssh_service::{connect_ssh_with_config, disconnect_ssh, get_sftp_session};
+use crate::types::config::{
+    cms_config::{HugoConfig, SiteEngine},
+    AppConfig, ClientConfig, CmsConfig, ServerConfig, ServerEntry,
+};
+use anyhow::{ensure, Context, Result};
+use once_cell::sync::Lazy;
 use rand::{distributions::Alphanumeric, thread_rng, Rng};
-use std::collections::HashMap;
+use std::{collections::HashSet, path::Path, sync::Mutex};
 
 static APP_CONFIG: Lazy<Mutex<Option<AppConfig>>> = Lazy::new(|| Mutex::new(None));
 
-/// 설정 로드: 로컬 파일 → SSH 연결 시도 → 서버 설정 병합
-pub fn load_app_config() -> Result<AppConfig> {
-    // 1. 로컬 파일에서 읽기 (없으면 기본값)
-    let client = ClientConfig::load_from_file().unwrap_or_default();
+fn home(sftp: &ssh2::Sftp) -> Result<String> {
+    let dir = sftp.realpath(Path::new("."))?;
+    Ok(dir
+        .to_str()
+        .context("서버 홈 경로를 읽을 수 없습니다.")?
+        .trim_end_matches('/')
+        .to_owned())
+}
 
-    let mut config = AppConfig {
-        active_server: client.active_server.clone(),
-        servers: client.servers.clone(),
-        cms_config: CmsConfig::default(),
-        shortcuts: HashMap::new(),
-        plugin_local_path: client.plugin_local_path.clone(),
-        download_path: client.download_path.clone(),
-    };
-
-    // 2. active server의 SSH 설정으로 연결 시도
-    if let Some(ssh_config) = client.get_active_ssh_config() {
-        if !ssh_config.host.is_empty() {
-            if let Ok(()) = connect_ssh_with_config(&ssh_config) {
-                // 3. 연결 성공하면 서버 설정 로드
-                // 실패해도 로컬 설정은 살린다 — 여기서 에러를 전파하면
-                // APP_CONFIG가 None으로 남아 이후 모든 커맨드가 실패한다
-                let server_result = (|| -> Result<()> {
-                    let sftp = get_sftp_session()?;
-                    let home_path = get_server_home_path()?;
-                    config.load_server_config(&sftp, &home_path)
-                })();
-                if let Err(e) = server_result {
-                    eprintln!("Failed to load server config: {:#}", e);
-                }
-            }
-        }
+// Read the client file once. Listing servers, opening settings or opening a local folder
+// must never initiate a network connection. Legacy single-server IDs stay stable in memory.
+pub fn get_app_config() -> Result<AppConfig> {
+    let mut guard = APP_CONFIG.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(config) = guard.as_ref() {
+        return Ok(config.clone());
     }
-
-    // 4. 메모리에 저장
-    *APP_CONFIG.lock().unwrap_or_else(|p| p.into_inner()) = Some(config.clone());
-
+    let client = if ClientConfig::get_config_path()?.try_exists()? {
+        ClientConfig::load_from_file()?
+    } else {
+        ClientConfig::default()
+    };
+    let config = AppConfig {
+        active_server: client.active_server,
+        servers: client.servers,
+        plugin_local_path: client.plugin_local_path,
+        download_path: client.download_path,
+        ..AppConfig::default()
+    };
+    *guard = Some(config.clone());
     Ok(config)
 }
 
-/// 설정 저장: 로컬 저장 → SSH 연결 → 서버 저장 (비어있지 않으면)
-pub fn save_app_config(mut new_config: AppConfig) -> Result<()> {
-    // 1. 로컬에 먼저 저장
-    new_config.save_client_config()?;
-
-    // 2. active server로 SSH 연결 (설정 변경됐을 수 있으므로 강제 재연결)
-    if let Some(ssh_config) = new_config.get_active_ssh_config() {
-        reconnect_ssh_with_config(&ssh_config)?;
-
-        // 3. 서버 설정이 비어있지 않으면 저장
-        if !new_config.cms_config.hugo_config.is_empty() {
-            // hidden_path 처리
-            new_config.cms_config.hugo_config.hidden_path
-                = set_hidden_path(new_config.cms_config.hugo_config.hidden_path.trim())?;
-
-            // 서버에 저장
-            let sftp = get_sftp_session()?;
-            let home_path = get_server_home_path()?;
-            new_config.save_server_config(&sftp, &home_path)?;
-        }
-    }
-
-    // 4. 메모리에 저장
-    *APP_CONFIG.lock().unwrap_or_else(|p| p.into_inner()) = Some(new_config);
-
-    Ok(())
+fn cache(config: AppConfig) {
+    *APP_CONFIG.lock().unwrap_or_else(|p| p.into_inner()) = Some(config);
 }
 
-/// 서버 전환: servers 목록 업데이트 → active_server 변경 → 재연결 → 서버 설정 로드
-/// servers를 함께 받아서 UI에서 새로 추가/수정한 서버 목록을 반영
-pub fn switch_server(servers: Vec<crate::types::config::ServerEntry>, server_id: String) -> Result<AppConfig> {
-    let mut config = get_app_config()?;
-    config.servers = servers;
-    config.active_server = server_id;
-
-    // cms_config 초기화 (새 서버의 설정을 로드할 것이므로)
-    config.cms_config = CmsConfig::default();
-    config.shortcuts = HashMap::new();
-
-    // 서버 목록을 먼저 로컬에 저장 — 연결에 실패해도(오프라인 서버 추가 등)
-    // UI에서 편집한 서버 목록이 사라지지 않도록 한다
-    config.save_client_config()?;
-
-    // 새 서버로 SSH 연결
-    if let Some(ssh_config) = config.get_active_ssh_config() {
-        reconnect_ssh_with_config(&ssh_config)?;
-        let sftp = get_sftp_session()?;
-        let home_path = get_server_home_path()?;
-        config.load_server_config(&sftp, &home_path)?;
+pub fn disconnect() {
+    disconnect_ssh();
+    if let Some(cfg) = APP_CONFIG
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_mut()
+    {
+        cfg.site_source = None;
+        cfg.cms_config = CmsConfig::default();
+        cfg.shortcuts.clear();
     }
+}
 
-    *APP_CONFIG.lock().unwrap_or_else(|p| p.into_inner()) = Some(config.clone());
+fn update_entries(mut config: AppConfig, servers: Vec<ServerEntry>) -> Result<AppConfig> {
+    let mut ids = HashSet::new();
+    ensure!(
+        servers
+            .iter()
+            .all(|s| !s.id.is_empty() && ids.insert(&s.id)),
+        "중복되거나 비어 있는 서버 ID입니다."
+    );
+    if !ids.contains(&config.active_server) {
+        config.active_server = servers.first().map(|s| s.id.clone()).unwrap_or_default();
+    }
+    config.servers = servers;
+    config.site_source = None;
+    config.cms_config = CmsConfig::default();
+    config.shortcuts.clear();
+    Ok(config)
+}
+
+// Only write the local client file. An SSH edit must never copy settings from one
+// server into the home directory of a different server, even if their IDs match.
+pub fn save_servers(servers: Vec<ServerEntry>) -> Result<AppConfig> {
+    let config = update_entries(get_app_config()?, servers)?;
+    config.save_client_config()?;
+    disconnect_ssh();
+    cache(config.clone());
+    Ok(config)
+}
+
+pub fn connect_saved_server(id: &str) -> Result<AppConfig> {
+    let mut config = get_app_config()?;
+    let changed = config.active_server != id;
+    config.active_server = id.to_string();
+    let ssh = config
+        .get_active_ssh_config()
+        .context("등록된 서버를 찾지 못했습니다.")?;
+    ensure!(
+        !id.is_empty() && !ssh.host.trim().is_empty(),
+        "SSH 호스트를 확인하세요."
+    );
+    disconnect();
+    let result = (|| -> Result<()> {
+        connect_ssh_with_config(&ssh)?;
+        let sftp = get_sftp_session()?;
+        let home_path = home(&sftp)?;
+        config.load_server_config(&sftp, &home_path)?;
+        if changed {
+            config.save_client_config()?;
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        disconnect();
+        return Err(error.context("서버에 연결하거나 사이트 설정을 읽지 못했습니다."));
+    }
+    cache(config.clone());
+    Ok(config)
+}
+
+pub fn save_site(server_id: &str, site: ServerConfig) -> Result<AppConfig> {
+    let mut config = get_app_config()?;
+    ensure!(
+        !server_id.is_empty() && server_id == config.active_server,
+        "서버가 변경되었습니다. 사이트 설정을 다시 여세요."
+    );
+    let sftp = get_sftp_session()?;
+    let home_path = home(&sftp)?;
+    let mut cms = site.cms_config;
+    match cms.engine {
+        SiteEngine::Hugo if cms.hugo_config.is_empty() => (),
+        SiteEngine::Hugo => {
+            let hugo = &mut cms.hugo_config;
+            ensure!(!hugo.base_path.trim().is_empty(), "Hugo 폴더를 설정하세요.");
+            hugo.hidden_path = set_hidden_path(hugo.hidden_path.trim(), &hugo.base_path)?;
+        }
+        SiteEngine::Innk => {
+            crate::services::workspace_service::open_innk(&cms.innk_config)?;
+        }
+    }
+    config.cms_config = cms;
+    config.shortcuts = site.shortcuts;
+    config.save_server_config(&sftp, &home_path)?;
+    cache(config.clone());
     Ok(config)
 }
 
@@ -139,17 +182,8 @@ pub fn get_download_path() -> String {
         .unwrap_or_default()
 }
 
-pub fn get_app_config() -> Result<AppConfig> {
-    APP_CONFIG.lock().unwrap_or_else(|p| p.into_inner())
-        .clone()
-        .context("APP_CONFIG not initialized")
-}
-
 pub fn get_hugo_config() -> Result<HugoConfig> {
-    APP_CONFIG.lock().unwrap_or_else(|p| p.into_inner())
-        .clone()
-        .context("APP_CONFIG not initialized")
-        .map(|c| c.cms_config.hugo_config)
+    Ok(get_app_config()?.cms_config.hugo()?.clone())
 }
 
 // 이전 설정 없을때 -> 새로운 설정도 없을때  : 랜덤하게 hidden 생성. move_file 없음
@@ -157,7 +191,7 @@ pub fn get_hugo_config() -> Result<HugoConfig> {
 // 이전 설정 있을때 -> 새로운 설정도 없을때  : 랜덤하게 hidden 생성. 생성한 폴더로 move_file
 //                -> 새로운 설정 있을때   : 설정한 값으로 생성. 생성한 폴더로 move_file
 // 값이 동일할때 : 아무작업 안함
-pub fn set_hidden_path(new_hidden_path: &str) -> Result<String> {
+fn set_hidden_path(new_hidden_path: &str, new_base: &str) -> Result<String> {
     let final_hidden = if new_hidden_path.is_empty() {
         thread_rng()
             .sample_iter(&Alphanumeric)
@@ -175,7 +209,7 @@ pub fn set_hidden_path(new_hidden_path: &str) -> Result<String> {
         Err(_) => (String::new(), String::new()),
     };
 
-    if old_hidden_path.is_empty() || old_hidden_path == final_hidden {
+    if base_path != new_base || old_hidden_path.is_empty() || old_hidden_path == final_hidden {
         return Ok(final_hidden);
     }
 
@@ -198,4 +232,35 @@ pub fn set_hidden_path(new_hidden_path: &str) -> Result<String> {
     }
 
     Ok(final_hidden)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn editing_connections_never_carries_site_data_to_a_different_host() {
+        let mut original = AppConfig {
+            active_server: "one".into(),
+            ..AppConfig::default()
+        };
+        original.cms_config.engine = SiteEngine::Innk;
+        original.cms_config.innk_config.base_path = "/site".into();
+        original
+            .shortcuts
+            .insert("save".into(), vec!["Ctrl+S".into()]);
+        let server = ServerEntry {
+            id: "two".into(),
+            ..ServerEntry::default()
+        };
+        assert!(update_entries(original.clone(), vec![server.clone(), server.clone()]).is_err());
+        assert!(update_entries(original.clone(), vec![ServerEntry::default()]).is_err());
+        let next = update_entries(original, vec![server]).unwrap();
+        assert_eq!(next.active_server, "two");
+        assert!(next.cms_config.innk_config.base_path.is_empty());
+        assert!(next.shortcuts.is_empty());
+        assert!(update_entries(next, Vec::new())
+            .unwrap()
+            .active_server
+            .is_empty());
+    }
 }

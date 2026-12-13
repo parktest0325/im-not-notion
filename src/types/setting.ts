@@ -5,6 +5,7 @@
 export type {
     SshConfig,
     HugoConfig,
+    InnkConfig,
     CmsConfig,
     AppConfig,
     ServerEntry,
@@ -22,6 +23,7 @@ export type {
 export { NodeType, HookEvent } from "./generated";
 
 import type { SshConfig, HugoConfig, CmsConfig, AppConfig, ServerEntry } from "./generated";
+import { SiteEngine } from "./generated";
 
 // 기본값이 포함된 객체 생성 함수
 export function createDefaultSshConfig(): SshConfig {
@@ -33,7 +35,11 @@ function createDefaultHugoConfig(): HugoConfig {
 }
 
 function createDefaultCmsConfig(): CmsConfig {
-    return { hugo_config: createDefaultHugoConfig() };
+    return {
+        engine: SiteEngine.Hugo,
+        hugo_config: createDefaultHugoConfig(),
+        innk_config: { base_path: "", config_path: "" },
+    };
 }
 
 export function createDefaultAppConfig(): AppConfig {

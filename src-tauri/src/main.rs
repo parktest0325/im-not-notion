@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod commands;
+mod local_preview;
 mod types;
 mod utils;
 mod services;
@@ -30,13 +31,17 @@ pub fn app_handle() -> Option<&'static tauri::AppHandle> {
     APP_HANDLE.get()
 }
 use commands::{
+    workspace_command::{
+        WorkspaceState, workspace_sites, workspace_open_local, workspace_open_server, workspace_close, workspace_list,
+        workspace_read, workspace_create, workspace_save, workspace_move, workspace_attach, workspace_image,
+    },
     file_command::{
-        get_file_content, get_file_tree, move_file_or_folder,
-        new_content_for_hugo, remove_file, save_file_content, save_file_image,
+        get_file_tree, move_file_or_folder,
+        new_content_for_hugo, remove_file,
         toggle_hidden_file, check_file_hidden, download_remote_files, sync_pasted_refs,
     },
     config_command::{
-        load_config, save_config, save_plugin_local_path, switch_server, check_connection,
+        load_config, save_servers, save_config, save_plugin_local_path, switch_server, check_connection,
         save_download_path, get_download_path,
     },
     ssh_command::{kill_server, start_server, check_server, execute_ssh, search_content_cmd},
@@ -66,7 +71,17 @@ use commands::{
 };
 
 fn main() -> Result<()> {
+    // B44. Isolate the test webview's preferences and make it easy to distinguish.
+    let mut context = tauri::generate_context!();
+    if local_preview::manifest_path()?.is_some() {
+        let config = context.config_mut();
+        config.identifier.push_str(".local");
+        for window in &mut config.app.windows {
+            window.title = "INN · 로컬 테스트".to_owned();
+        }
+    }
     tauri::Builder::default()
+        .manage(std::sync::Arc::new(WorkspaceState::default()))
         .plugin(shell_init())
         .plugin(dialog_init())
         .setup(|app| {
@@ -90,22 +105,27 @@ fn main() -> Result<()> {
                 app.set_menu(menu)?;
             }
 
-            // 앱 시작 시 설정 로드 (SSH 연결 포함)
-            if let Err(e) = load_config() {
-                eprintln!("Failed to load config: {:?}", e);
-            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            workspace_sites,
+            workspace_open_local,
+            workspace_open_server,
+            workspace_close,
+            workspace_list,
+            workspace_read,
+            workspace_create,
+            workspace_save,
+            workspace_move,
+            workspace_attach,
+            workspace_image,
             load_config,
+            save_servers,
             save_config,
             save_plugin_local_path,
             switch_server,
             check_connection,
             get_file_tree,
-            get_file_content,
-            save_file_content,
-            save_file_image,
             new_content_for_hugo,
             move_file_or_folder,
             remove_file,
@@ -156,7 +176,7 @@ fn main() -> Result<()> {
             save_download_path,
             get_download_path,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 
     Ok(())

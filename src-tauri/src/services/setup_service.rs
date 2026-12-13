@@ -5,14 +5,26 @@ use typeshare::typeshare;
 use crate::services::ssh_service::{get_channel_session, get_sftp_session, execute_ssh_command, execute_ssh_command_checked, get_server_home_path};
 use crate::utils::shell::quote as shq;
 
+// CMS-03. A new, unconfigured server can run Quick Setup. An existing innk
+// binding must first be changed explicitly in the site tab.
+fn require_hugo_site() -> Result<()> {
+    use crate::types::config::cms_config::SiteEngine;
+    let config = super::config_service::get_app_config()?;
+    anyhow::ensure!(config.cms_config.engine == SiteEngine::Hugo,
+        "사이트 설정에서 Hugo를 저장한 뒤 다시 여세요.");
+    Ok(())
+}
+
 /// channel 생성 + 명령 실행을 한 줄로 처리 (비0 종료가 정상인 확인용 명령)
 fn run_ssh(cmd: &str) -> Result<String> {
+    require_hugo_site()?;
     let mut channel = get_channel_session()?;
     execute_ssh_command(&mut channel, cmd)
 }
 
 /// channel 생성 + 명령 실행 + exit code 확인 (변경 작업용)
 fn run_ssh_checked(cmd: &str) -> Result<String> {
+    require_hugo_site()?;
     let mut channel = get_channel_session()?;
     execute_ssh_command_checked(&mut channel, cmd)
 }
@@ -137,6 +149,7 @@ pub fn install_hugo(os: &str, arch: &str, version: &str) -> Result<String> {
 /// Generate a unique site name using Greek alphabet
 /// Returns (name, full_path) tuple
 pub fn generate_site_name() -> Result<(String, String)> {
+    require_hugo_site()?;
     let home = get_server_home_path()?;
 
     let sftp = get_sftp_session()?;
@@ -224,6 +237,7 @@ pub fn install_theme(theme_url: &str, site_path: &str) -> Result<String> {
 /// Validate that a path contains a Hugo project
 /// Checks for hugo.toml, config.toml, hugo.yaml, config.yaml, hugo.json, config.json
 pub fn validate_hugo_project(path: &str) -> Result<bool> {
+    require_hugo_site()?;
     let sftp = get_sftp_session()?;
     let config_files = [
         "hugo.toml", "config.toml",

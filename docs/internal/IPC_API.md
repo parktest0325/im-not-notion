@@ -4,60 +4,45 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 
 ---
 
-## Config Commands (`config_command.rs`)
+## 작업 폴더와 설정
 
-### `load_config`
-- **Parameters**: none
-- **Returns**: `AppConfig`
-- **Description**: Local config (`~/.inn_config.json`) 로드 + SSH 접속 + Remote config (`~/.inn_server_config.json`) 로드
-- **Side Effects**: SSH 연결 수립, `APP_CONFIG` 및 `SSH_CLIENT` global state 초기화
+[호출 순서와 실패 처리](WORKSPACES.md) · [작업 명령](../../src-tauri/src/commands/workspace_command.rs) · [설정 명령](../../src-tauri/src/commands/config_command.rs) · [생성된 TypeScript 타입](../../src/types/generated.ts)
 
-### `save_config`
-- **Parameters**: `config: AppConfig`
-- **Returns**: `Result<(), String>`
-- **Description**: ClientConfig는 local에, ServerConfig는 SFTP로 remote에 저장
-- **Side Effects**: 비밀번호 암호화 후 저장, SSH 재연결
+매개변수 이름은 웹뷰에서 전달하는 형태다. 작업 명령의 오류는 `WorkspaceError`로 반환한다. `message`는 화면에 표시하며 `conflict`가 참이면 편집본을 유지하고 자동 저장을 멈춘다.
 
-### `save_plugin_local_path`
-- **Parameters**: `path: String`
-- **Returns**: `Result<(), String>`
-- **Description**: 플러그인 로컬 경로를 ClientConfig에만 저장
+| 작업 명령 | 매개변수 | 결과와 처리 |
+| --- | --- | --- |
+| `workspace_sites` | 없음 | `SavedSite[]`. ID, 표시 이름, 최근 사용 여부를 반환한다. B44 테스트 편집기에는 `preview_url`이 추가된다. |
+| `workspace_open_server` | `serverId` | 등록된 서버에 연결해 `OpenedWorkspace`를 반환한다. 테스트 편집기는 전용 설정에 등록된 로컬 폴더의 TOML을 읽는다. |
+| `workspace_open_local` | `root, config?` | 절대경로의 폴더와 선택적인 상대 TOML 경로로 `OpenedWorkspace`를 만든다. 테스트 편집기에서는 거부한다. |
+| `workspace_close` | `id` | 열린 작업을 종료한다. |
+| `workspace_list` | `id, directory` | `WorkspaceEntry[]`. 루트는 빈 문자열이다. |
+| `workspace_read` | `id, path` | `WorkspaceDocument`. 경로와 UTF-8 원문, 지문을 돌려준다. |
+| `workspace_create` | `id, path, title` | 엔진별 새 글을 저장하고 `WorkspaceDocument`를 돌려준다. |
+| `workspace_save` | `id, path, revision, text, manual` | `WorkspaceSave`. 저장된 문서와 후처리 성공 여부 `synced`를 전달한다. |
+| `workspace_move` | `id, path, revision, destination` | 새 경로로 이동한 `WorkspaceDocument`를 반환한다. 등록된 Hugo는 기존 트리에서 이동한다. |
+| `workspace_attach` | `id, path, revision, bytes` | 이미지 저장 후 본문에 사용할 링크 문자열을 돌려준다. |
+| `workspace_image` | `id, path, link` | 현재 작업 폴더의 이미지 미리보기용 data URL을 반환한다. |
 
-### `check_connection`
-- **Parameters**: none
-- **Returns**: `bool`
-- **Description**: SSH 연결 상태 확인
+`id`는 작업 폴더를 열 때마다 바뀐다. 등록한 서버의 `serverId`와 innk 글의 영구 UUID는 각기 별개다. `path`와 `directory`는 콘텐츠 폴더 기준 상대경로다. `revision`은 읽은 원문의 SHA-256 지문이다.
 
-### `switch_server`
-- **Parameters**: `servers: Vec<ServerEntry>`, `server_id: String`
-- **Returns**: `AppConfig`
-- **Description**: 활성 서버 전환 후 config 재로드
+| 설정 명령 | 매개변수 | 결과와 처리 |
+| --- | --- | --- |
+| `load_config` | 없음 | 설정 창용 `AppConfig`를 읽는다. SSH 연결을 시작하지 않는다. |
+| `save_servers` | `servers` | PC의 등록 목록을 저장하고 `AppConfig`를 돌려준다. |
+| `switch_server` | `serverId` | 설정 창에서 서버를 선택하여 원격 설정을 병합한 `AppConfig`를 받는다. |
+| `save_config` | `serverId, site` | 해당 서버의 `ServerConfig`를 검증하고 SFTP로 저장한 뒤 `AppConfig`를 돌려준다. |
+| `save_plugin_local_path`, `save_download_path` | `path` | 해당 PC 경로만 갱신한다. |
+| `get_download_path` | 없음 | 현재 다운로드 경로를 반환한다. |
+| `check_connection` | 없음 | SSH 연결 상태를 반환한다. |
 
----
-
-## File Commands (`file_command.rs`)
+## 등록된 Hugo 사이트의 파일 명령 (`file_command.rs`)
 
 ### `get_file_tree`
 - **Parameters**: none
 - **Returns**: `Vec<FileSystemNode>` (tree)
 - **Description**: content_paths + hidden_path를 SFTP로 탐색 후 merge된 트리 반환
 - **Note**: depth limit 5
-
-### `get_file_content`
-- **Parameters**: `file_path: String`
-- **Returns**: `String`
-- **Description**: SFTP로 파일 내용 읽기 (content/hidden 양쪽 탐색)
-
-### `save_file_content`
-- **Parameters**: `file_path: String`, `file_data: String`, `manual: bool`
-- **Returns**: `Result<bool, String>`
-- **Description**: SFTP로 파일 내용 쓰기
-- **Note**: `manual=true` 시 이미지 sync + hook 실행, `manual=false` 시 순수 저장만
-
-### `save_file_image`
-- **Parameters**: `file_path: String`, `file_name: String`, `file_data: Vec<u8>`
-- **Returns**: `String` (저장된 이미지 경로)
-- **Description**: 이미지를 서버의 image_path에 업로드
 
 ### `new_content_for_hugo`
 - **Parameters**: `file_path: String`
@@ -84,10 +69,9 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 - **Returns**: `bool`
 - **Description**: 파일이 hidden_path에 있는지 확인
 
-### `download_remote_file`
-- **Parameters**: `remote_path: String`, `local_path: String`
-- **Returns**: `Result<(), String>`
-- **Description**: 서버 파일을 로컬로 다운로드 (SFTP)
+### `download_remote_files`
+
+원격 경로와 로컬 경로의 쌍을 `items` 배열로 전달한다. 각 항목의 다운로드 성공 여부를 같은 순서로 반환한다.
 
 ### `sync_pasted_refs`
 - **Parameters**: `file_path: String`, `pasted_text: String`

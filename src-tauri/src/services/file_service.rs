@@ -8,6 +8,7 @@ use indexmap::IndexMap;
 use rand::Rng;
 
 use typeshare::typeshare;
+use im_not_notion::{sftp_file::write_checked, workspace::Conflict};
 
 use crate::services::ssh_service::{get_sftp_session, get_channel_session, execute_ssh_command, execute_ssh_command_checked, SftpHandle};
 use crate::services::config_service::get_hugo_config;
@@ -126,7 +127,7 @@ fn parse_find_output(output: &str, prefix: &str, root_name: &str, is_hidden: boo
 
         // Strip prefix → 상대경로 (예: "/subdir/file.md")
         let rel = match path.strip_prefix(prefix) {
-            Some(r) if !r.is_empty() => r,
+            Some(r) if r.starts_with('/') => r,
             _ => continue, // prefix 자체 또는 매칭 안 되는 줄 스킵
         };
 
@@ -249,7 +250,7 @@ fn parse_weight_output(output: &str, prefix: &str) -> HashMap<String, i32> {
 
         let trimmed = text.trim();
         let after_key = trimmed.strip_prefix("weight").unwrap_or(trimmed).trim();
-        let after_sep = after_key.trim_start_matches(|c: char| c == '=' || c == ':').trim();
+        let after_sep = after_key.trim_start_matches(['=', ':']).trim();
         if let Ok(w) = after_sep.parse::<i32>() {
             map.entry(rel).or_insert(w);
         }
@@ -271,7 +272,7 @@ fn parse_date_output(output: &str, prefix: &str) -> HashMap<String, String> {
 
         let trimmed = text.trim();
         let after_key = trimmed.strip_prefix("date").unwrap_or(trimmed).trim();
-        let after_sep = after_key.trim_start_matches(|c: char| c == '=' || c == ':').trim();
+        let after_sep = after_key.trim_start_matches(['=', ':']).trim();
         let date_str = after_sep.trim_matches('"').trim_matches('\'').trim();
         if !date_str.is_empty() {
             map.entry(rel).or_insert_with(|| date_str.to_string());
@@ -321,6 +322,33 @@ fn date_for(parent: &str, name: &str, node: &FileSystemNode, dates: &HashMap<Str
     dates.get(&key).cloned().unwrap_or_default()
 }
 
+// CMS-05. Some accounts expose only SFTP. Preserve sections and hidden paths even without
+// the optional shell command used to collect weights and dates in one round trip.
+fn sftp_section(sftp: &Sftp, path: &str, name: &str, hidden: bool, depth: usize) -> Result<FileSystemNode> {
+    let mut tree = FileSystemNode {
+        name: name.to_owned(), type_: NodeType::Directory, is_hidden: hidden, children: IndexMap::new(),
+    };
+    if depth == 0 { return Ok(tree); }
+    let entries = match sftp.readdir(Path::new(path)) {
+        Ok(entries) => entries,
+        Err(error) if matches!(error.code(), ssh2::ErrorCode::SFTP(2 | 10)) => return Ok(tree),
+        Err(error) => return Err(error.into()),
+    };
+    for (child, stat) in entries {
+        let Some(name) = child.file_name().and_then(|s| s.to_str()) else { continue };
+        if name.starts_with('.') { continue; }
+        let entry = if stat.is_dir() {
+            sftp_section(sftp, &format!("{path}/{name}"), name, hidden, depth - 1)?
+        } else if stat.is_file() && name.ends_with(".md") {
+            FileSystemNode {
+                name: name.into(), type_: NodeType::File, is_hidden: hidden, children: IndexMap::new(),
+            }
+        } else { continue };
+        tree.children.insert(name.into(), entry);
+    }
+    Ok(tree)
+}
+
 /// 파일 트리 구성: SSH find 1회 + grep 1회로 섹션별 트리 반환 (weight 정렬 + hidden 병합)
 pub fn build_file_tree() -> Result<Vec<FileSystemNode>> {
     let hugo_config = get_hugo_config()?;
@@ -331,6 +359,11 @@ pub fn build_file_tree() -> Result<Vec<FileSystemNode>> {
         all_paths.push(format!("{}/{}", hugo_config.hidden_path, section));
     }
     let (find_output, weights, dates) = fetch_files_and_weights(&hugo_config.base_path, &all_paths);
+    let fallback = find_output.trim().is_empty().then(get_sftp_session).transpose()?;
+    let section_tree = |path: &str, section: &str, hidden: bool| match &fallback {
+        Some(sftp) => sftp_section(sftp, path, section, hidden, FILE_TREE_MAX_DEPTH),
+        None => Ok(parse_find_output(&find_output, path, section, hidden)),
+    };
 
     let content_prefix = format!("{}/content", hugo_config.base_path);
     let mut sections = Vec::new();
@@ -338,17 +371,19 @@ pub fn build_file_tree() -> Result<Vec<FileSystemNode>> {
     for section in &hugo_config.content_paths {
         // 섹션 트리 파싱
         let section_abs = format!("{}/{}", content_prefix, section);
-        let mut tree = parse_find_output(&find_output, &section_abs, section, false);
+        let mut tree = section_tree(&section_abs, section, false)?;
 
         // weight 기준 정렬
         let section_prefix = format!("/{}", section);
         sort_tree(&mut tree, &section_prefix, &weights, &dates);
 
         // hidden 트리 파싱 + 병합
-        let hidden_abs = format!("{}/{}/{}", content_prefix, hugo_config.hidden_path, section);
-        let hidden_tree = parse_find_output(&find_output, &hidden_abs, section, true);
-        if !hidden_tree.children.is_empty() {
-            merge_tree(&mut tree, hidden_tree);
+        if !hugo_config.hidden_path.is_empty() {
+            let hidden_abs = format!("{}/{}/{}", content_prefix, hugo_config.hidden_path, section);
+            let hidden_tree = section_tree(&hidden_abs, section, true)?;
+            if !hidden_tree.children.is_empty() {
+                merge_tree(&mut tree, hidden_tree);
+            }
         }
 
         sections.push(tree);
@@ -367,68 +402,31 @@ pub fn read_content(file_path: &str) -> Result<String> {
         .or_else(|_| get_file(&sftp, Path::new(&hidden_path)))
 }
 
-/// 파일 내용 저장 (relativeFilePath 기반)
-/// manual=true: 수동 저장 → 이미지 sync + hooks 실행
-/// manual=false: 자동 저장 → 순수 저장만
-/// 반환값: sync 성공 여부 (true=전부 성공, false=저장은 됐지만 sync 실패)
-pub fn write_content(file_path: &str, data: &str, manual: bool) -> Result<bool> {
+/// CMS-07. Called only after a successful manual write in a configured Hugo workspace.
+pub fn after_hugo_save(file_path: &str, data: &str) -> Result<bool> {
     let (sftp, hugo_config) = sftp_and_config()?;
-    let content_path = hugo_config.content_abs(file_path);
-    let hidden_path = hugo_config.hidden_abs(file_path);
-
-    // hidden 파일이면 hidden 경로에 저장, 아니면 content 경로에 저장
-    let save_path = if sftp.stat(Path::new(&hidden_path)).is_ok() {
-        hidden_path
-    } else {
-        content_path
-    };
-    save_file(&sftp, Path::new(&save_path), data.to_string())?;
-
-    if manual {
-        // 이미지 정합성 동기화 (외부 참조 복사 + 고아 삭제)
-        if let Err(e) = sync_images_on_save(&sftp, &hugo_config, file_path, data) {
-            crate::emit_hook_actions(vec![crate::types::plugin::PluginResult {
-                success: false,
-                message: Some(format!("Image sync failed: {}", e)),
-                error: None,
-                actions: vec![crate::types::plugin::PluginAction::Toast {
-                    message: format!("Image sync failed: {}", e),
-                    toast_type: "warning".to_string(),
-                }],
-            }]);
-            return Ok(false);
-        }
-
-        if let Ok(results) = plugin_service::run_hooks(
-            HookEvent::AfterFileSave,
-            serde_json::json!({ "path": file_path }),
-        ) {
-            crate::emit_hook_actions(results);
-        }
+    // CMS-07. Do not overwrite edits made while copying external images.
+    if let Err(e) = sync_images_on_save(&sftp, &hugo_config, file_path, data) {
+        if e.is::<Conflict>() { return Err(e); }
+        crate::emit_hook_actions(vec![crate::types::plugin::PluginResult {
+            success: false,
+            message: Some(format!("Image sync failed: {}", e)),
+            error: None,
+            actions: vec![crate::types::plugin::PluginAction::Toast {
+                message: format!("Image sync failed: {}", e),
+                toast_type: "warning".to_string(),
+            }],
+        }]);
+        return Ok(false);
     }
 
+    if let Ok(results) = plugin_service::run_hooks(
+        HookEvent::AfterFileSave,
+        serde_json::json!({ "path": file_path }),
+    ) {
+        crate::emit_hook_actions(results);
+    }
     Ok(true)
-}
-
-/// 이미지 저장
-pub fn write_image(file_path: &str, file_name: &str, data: Vec<u8>) -> Result<String> {
-    let (sftp, hugo_config) = sftp_and_config()?;
-
-    // 이미지 디렉토리 밖으로 나가는 경로 차단
-    if file_path.split('/').any(|c| c == "..") || file_name.contains('/') || file_name.contains("..") {
-        anyhow::bail!("Invalid image path: {}/{}", file_path, file_name);
-    }
-
-    // TODO: extract image_ext from image raw data
-    let image_ext = "";
-    let ret_path = format!("{}/{}{}", file_path, file_name, image_ext);
-
-    save_image(
-        &sftp,
-        Path::new(&format!("{}/{}/{}", &hugo_config.base_path, &hugo_config.image_path, ret_path)),
-        data,
-    )?;
-    Ok(ret_path)
 }
 
 /// Hugo 새 콘텐츠 생성 (중복 이름 자동 처리)
@@ -619,7 +617,7 @@ pub fn toggle_hidden(path: &str, state: bool) -> Result<()> {
 /// 숨김 상태 확인
 pub fn check_hidden(path: &str) -> Result<bool> {
     let (sftp, hugo_config) = sftp_and_config()?;
-    Ok(sftp.stat(Path::new(&hugo_config.hidden_abs(path))).is_ok())
+    Ok(!hugo_config.hidden_path.is_empty() && sftp.stat(Path::new(&hugo_config.hidden_abs(path))).is_ok())
 }
 
 // ============================================================
@@ -727,7 +725,7 @@ fn update_image_refs_in_file(sftp: &Sftp, config: &HugoConfig, rel_path: &str, o
     }).to_string();
 
     if content != updated {
-        save_file(sftp, Path::new(&abs_path), updated)?;
+        write_checked(sftp, Path::new(&abs_path), updated.as_bytes(), Some(&content), 0o644)?;
     }
     Ok(())
 }
@@ -920,6 +918,7 @@ fn replace_image_ref(content: &str, old_ref: &str, new_ref: &str) -> String {
 /// 저장 시 이미지 정합성 동기화:
 /// 1. 외부 이미지 참조 → 내 디렉토리로 복사 + 참조 수정
 /// 2. 외부 URL → 다운로드 + 내 디렉토리에 저장 + 참조 수정
+///
 /// 고아 이미지는 삭제하지 않음 (플러그인에서 별도 처리)
 fn sync_images_on_save(sftp: &Sftp, config: &HugoConfig, file_path: &str, content: &str) -> Result<()> {
     if !file_path.ends_with(".md") {
@@ -990,7 +989,7 @@ fn sync_images_on_save(sftp: &Sftp, config: &HugoConfig, file_path: &str, conten
             continue;
         }
 
-        if let Err(_) = download_url_to_sftp(sftp, clean_url, Path::new(&dst_abs)) {
+        if download_url_to_sftp(sftp, clean_url, Path::new(&dst_abs)).is_err() {
             continue; // 다운로드 실패 → 해당 URL 스킵
         }
 
@@ -1007,7 +1006,7 @@ fn sync_images_on_save(sftp: &Sftp, config: &HugoConfig, file_path: &str, conten
         } else {
             content_path
         };
-        save_file(sftp, Path::new(&save_path), updated_content)?;
+        write_checked(sftp, Path::new(&save_path), updated_content.as_bytes(), Some(content), 0o644)?;
     }
 
     Ok(())
@@ -1214,13 +1213,6 @@ pub fn get_file(sftp: &Sftp, path: &Path) -> Result<String> {
 }
 
 
-pub fn save_file(sftp: &Sftp, path: &Path, content: String) -> Result<()> {
-    let mut file = sftp.create(path)?;
-    file.write_all(content.as_bytes())?;
-    Ok(())
-}
-
-
 /// 여러 원격 파일을 한 SFTP 세션으로 일괄 다운로드.
 /// 각 파일의 성공/실패를 개별 반환.
 pub fn download_remote_batch(items: Vec<(String, String)>) -> Vec<Result<(), String>> {
@@ -1243,13 +1235,4 @@ pub fn download_remote_batch(items: Vec<(String, String)>) -> Vec<Result<(), Str
             Ok(())
         })
         .collect()
-}
-
-pub fn save_image(sftp: &Sftp, path: &Path, image: Vec<u8>) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        mkdir_recursive(sftp, parent)?;
-    }
-    let mut file: ssh2::File = sftp.create(path)?;
-    file.write_all(&image)?;
-    Ok(())
 }

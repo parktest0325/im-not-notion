@@ -171,11 +171,11 @@ Phase 3+3.5 통합:
 
 | 호출처 | 위치 | 비고 |
 |--------|------|------|
-| `write_content(manual=true)` | line 162 | 수동 저장 시 — 변경 없음 |
+| `after_hugo_save` | [Hugo 파일 서비스](../../src-tauri/src/services/file_service.rs) | 등록된 Hugo 사이트의 수동 저장 |
 | `move_content` (단일 파일) | line 329 | Phase 3.5 — 통합 대상 |
 | `move_content` (폴더 내 파일) | line 352 | Phase 3.5 — 통합 대상 |
 
-`write_content`에서의 호출은 그대로 유지.
+수동 저장의 호출은 `workspace_save`에서 `after_hugo_save`를 거친다.
 `move_content`에서의 호출만 통합 로직으로 교체.
 
 ### 5.3 `move_file` parent 체크가 필요한 경우

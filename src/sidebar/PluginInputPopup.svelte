@@ -1,6 +1,8 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { addToast } from "../stores";
+  import { hugoTree } from "../workspace/session";
+  const { refreshList } = hugoTree();
   import { dispatchPluginActions } from "../pluginActions";
   import type { PluginManifest, InputField, PluginResult } from "../types/setting";
 
@@ -55,6 +57,7 @@
       }
 
       dispatchPluginActions(result.actions, {
+        refreshList,
         onShowResult,
         onDownloadFiles,
       });
@@ -88,7 +91,8 @@
                   <input
                     id={field.name}
                     type="checkbox"
-                    bind:checked={values[field.name]}
+                    checked={values[field.name] === true}
+                    on:change={(event) => (values[field.name] = event.currentTarget.checked)}
                   />
                   {field.label}
                 </label>

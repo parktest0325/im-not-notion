@@ -1,22 +1,23 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
+  import { SiteEngine, type ServerConfig } from "../types/generated";
   import DynamicField from "../component/DynamicField.svelte";
   import HugoSetup from "./HugoSetup.svelte";
-  import { createDefaultAppConfig, createDefaultSshConfig, createDefaultServerEntry, type AppConfig, type ServerEntry } from "../types/setting";
+  import { createDefaultAppConfig, createDefaultServerEntry, type AppConfig, type ServerEntry } from "../types/setting";
   import Popup from "../component/Popup.svelte";
-  import { url, contentPaths, hiddenPath, addToast, activeServerName, openTabs, relativeFilePath, selectedCursor, clearClosedTabs } from "../stores";
-  import { onMount } from "svelte";
+  import { addToast } from "../stores";
+  import { describe } from "../workspace/api";
   import { buildShortcutMap, getEffectiveShortcuts, eventToShortcutString, isRecordingShortcut, pluginShortcutDefs } from "../shortcut";
   import type { PluginInfo } from "../types/setting";
 
   export let show: boolean;
   export let closeSettings: () => void;
   export let onServerSwitch: () => void;
-
   const asFields = (obj: object): Record<string, string> =>
     obj as unknown as Record<string, string>;
 
-  let config: AppConfig;
+  let config: AppConfig = createDefaultAppConfig();
+  let loadError = "";
   let isLoading = true;
 
   // ── View state ──
@@ -24,7 +25,7 @@
   let view: "list" | "edit" = "list";
   let editingServer: ServerEntry | null = null;
   let isNewServer = false;
-  let editTab: "ssh" | "hugo" | "shortcuts" = "ssh";
+  let editTab: "ssh" | "site" | "shortcuts" = "ssh";
   let isSetupRunning = false;
   let isSwitching = false;
   let isConnected = true;
@@ -37,7 +38,6 @@
 
   // ── Config loading ──
 
-  onMount(loadConfig);
 
   $: if (show) {
     loadConfig();
@@ -45,81 +45,38 @@
     editingServer = null;
   }
 
+  function applyConfig(loaded: AppConfig) {
+    config = loaded;
+    isConnected = !!(config.cms_config.engine === SiteEngine.Innk
+      ? config.cms_config.innk_config.base_path : config.cms_config.hugo_config.base_path);
+    pluginShortcutDefs.set([]);
+    buildShortcutMap(config.shortcuts ?? {}, []);
+    refreshShortcutEntries();
+  }
+
   async function loadConfig() {
     isLoading = true;
+    loadError = "";
     try {
-      const loadedConfig: AppConfig = await invoke("load_config");
-      config = { ...createDefaultAppConfig(), ...loadedConfig };
-      if (!config.servers) config.servers = [];
-      url.set(config.cms_config.hugo_config.url);
-      contentPaths.set(config.cms_config.hugo_config.content_paths);
-      hiddenPath.set(config.cms_config.hugo_config.hidden_path);
-      const active = config.servers.find(s => s.id === config.active_server);
-      activeServerName.set(active?.name ?? "");
-      buildShortcutMap(config.shortcuts ?? {}, []);
-      refreshShortcutEntries();
-      // load_config 내부에서 이미 SSH 연결을 시도하므로,
-      // 설정이 성공적으로 로드되었으면 연결된 것으로 판단 (별도 check_connection 불필요)
-      isConnected = !!config.cms_config.hugo_config.base_path;
+      applyConfig(await invoke<AppConfig>("load_config"));
     } catch (error) {
-      console.error("Failed to load config:", error);
-      config = createDefaultAppConfig();
+      loadError = describe(error);
       isConnected = false;
-      addToast("Failed to load settings.");
     } finally {
       isLoading = false;
     }
   }
 
-  // ── Server switching ──
-
-  async function selectServer(id: string) {
-    if (config.active_server === id) return;
-    await connectServer(id);
-  }
-
-  async function reconnectServer() {
-    await connectServer(config.active_server);
-  }
-
-  /** 다른 서버로 실제 전환됐을 때 작업 상태 초기화 (탭/열린 파일) */
-  function resetWorkspaceAfterSwitch(prevId: string, newId: string) {
-    if (prevId === newId) return; // 같은 서버 재연결이면 유지
-    openTabs.set([]);
-    clearClosedTabs();
-    relativeFilePath.set("");
-    selectedCursor.set("");
-  }
-
   async function connectServer(id: string) {
-    const prevId = config.active_server;
+    if (isSwitching) return;
     isSwitching = true;
     try {
-      const newConfig: AppConfig = await invoke("switch_server", {
-        servers: config.servers,
-        serverId: id,
-      });
-      config = {
-        ...config,
-        active_server: id,
-        servers: newConfig.servers ?? config.servers,
-        cms_config: newConfig.cms_config,
-        shortcuts: newConfig.shortcuts,
-      };
-      url.set(config.cms_config.hugo_config.url);
-      contentPaths.set(config.cms_config.hugo_config.content_paths);
-      hiddenPath.set(config.cms_config.hugo_config.hidden_path);
-      const active = config.servers?.find(s => s.id === id);
-      activeServerName.set(active?.name ?? "");
-      isConnected = true;
-      refreshShortcutEntries();
-      addToast("Server connected.", "success");
-      resetWorkspaceAfterSwitch(prevId, id);
+      applyConfig(await invoke<AppConfig>("switch_server", { serverId: id }));
       onServerSwitch();
+      addToast("서버에 연결했습니다.", "success");
     } catch (error) {
-      console.error("Failed to connect server:", error);
       isConnected = false;
-      addToast(`Failed to connect: ${error}`);
+      addToast(describe(error));
     } finally {
       isSwitching = false;
     }
@@ -148,85 +105,57 @@
     view = "list";
   }
 
-  /// SSH 탭에서 Hugo/Shortcuts 탭으로 전환 시:
-  /// 현재 SSH 설정으로 서버 목록 업데이트 → 해당 서버로 전환(연결) → 서버 설정 로드
-  async function switchEditTab(tab: "ssh" | "hugo" | "shortcuts") {
-    if (tab === editTab) return;
+  // CMS-05. Saving the client list never writes any site's remote configuration.
+  async function saveEntries(servers: ServerEntry[]) {
+    applyConfig(await invoke<AppConfig>("save_servers", { servers }));
+  }
 
-    // SSH → 다른 탭으로 넘어갈 때: SSH 설정 저장 + 연결 + 서버 설정 로드
-    if (editTab === "ssh" && tab !== "ssh" && editingServer) {
+  async function persistConnection(entry: ServerEntry) {
+    const servers = config.servers ?? [];
+    const previous = servers.find(server => server.id === entry.id);
+    if (previous && JSON.stringify(previous) === JSON.stringify(entry)) return;
+    await saveEntries(previous ? servers.map(s => s.id === entry.id ? entry : s) : [...servers, entry]);
+    isNewServer = false;
+  }
+
+  async function switchEditTab(tab: "ssh" | "site" | "shortcuts") {
+    if (tab === editTab || isSwitching || !editingServer || isSetupRunning) return;
+    if (editTab === "ssh") {
       isSwitching = true;
       try {
-        // 서버 목록에 현재 편집 중인 서버 반영
-        if (!config.servers) config.servers = [];
-        if (isNewServer && !config.servers.find(s => s.id === editingServer!.id)) {
-          config.servers = [...config.servers, editingServer];
-          isNewServer = false;
-        } else {
-          config.servers = config.servers.map(s =>
-            s.id === editingServer!.id ? editingServer! : s
-          );
-        }
-
-        // 이 서버로 전환 (SSH 재연결 + 서버 설정 로드)
-        const prevActiveForTab = config.active_server;
-        const newConfig: AppConfig = await invoke("switch_server", {
-          servers: config.servers,
-          serverId: editingServer.id,
-        });
-        config.active_server = editingServer.id;
-        config.cms_config = newConfig.cms_config;
-        config.shortcuts = newConfig.shortcuts;
-        url.set(config.cms_config.hugo_config.url);
-        contentPaths.set(config.cms_config.hugo_config.content_paths);
-        hiddenPath.set(config.cms_config.hugo_config.hidden_path);
-        activeServerName.set(editingServer.name || editingServer.ssh_config.host);
-        refreshShortcutEntries();
-        resetWorkspaceAfterSwitch(prevActiveForTab, editingServer.id);
+        await persistConnection(editingServer);
+        applyConfig(await invoke<AppConfig>("switch_server", { serverId: editingServer.id }));
         onServerSwitch();
       } catch (error) {
-        console.error("Failed to connect with new SSH settings:", error);
-        addToast("Failed to connect. Check SSH settings.");
-        isSwitching = false;
-        return; // 탭 전환 취소
+        isConnected = false;
+        addToast(describe(error));
+        return;
       } finally {
         isSwitching = false;
       }
     }
-
     editTab = tab;
   }
 
   async function saveServer() {
-    if (!editingServer) return;
+    if (!editingServer || isSwitching || isSetupRunning) return;
     cancelRecording();
-
-    if (!config.servers) config.servers = [];
-
-    if (isNewServer) {
-      config.servers = [...config.servers, editingServer];
-      if (config.servers.length === 1) {
-        config.active_server = editingServer.id;
-      }
-    } else {
-      config.servers = config.servers.map(s =>
-        s.id === editingServer!.id ? editingServer! : s
-      );
-    }
-
-    // 저장
+    isSwitching = true;
     try {
-      await invoke("save_config", { config });
-      await loadConfig();
-      addToast("Settings saved.", "success");
+      if (editTab === "ssh") {
+        await persistConnection(editingServer);
+      } else {
+        const site: ServerConfig = { cms_config: config.cms_config, shortcuts: config.shortcuts };
+        applyConfig(await invoke<AppConfig>("save_config", { serverId: editingServer.id, site }));
+      }
       onServerSwitch();
+      addToast("설정을 저장했습니다.", "success");
+      backToList();
     } catch (error) {
-      console.error("Failed to save config:", error);
-      addToast("Failed to save settings.");
+      addToast(describe(error));
+    } finally {
+      isSwitching = false;
     }
-
-    view = "list";
-    editingServer = null;
   }
 
   function confirmDeleteServer(id: string) {
@@ -234,32 +163,18 @@
   }
 
   async function proceedDeleteServer(confirmed: boolean) {
+    if (isSwitching) return;
     if (confirmed && deletingServerId) {
-      if (!config.servers) { deletingServerId = null; return; }
-      const wasActive = config.active_server === deletingServerId;
-      config.servers = config.servers.filter(s => s.id !== deletingServerId);
-      if (wasActive) {
-        config.active_server = config.servers.length > 0 ? config.servers[0].id : "";
-      }
+      isSwitching = true;
       try {
-        if (wasActive && config.active_server) {
-          // active 서버를 지웠으면 남은 서버로 세션까지 전환
-          const newConfig: AppConfig = await invoke("switch_server", {
-            servers: config.servers,
-            serverId: config.active_server,
-          });
-          config = newConfig;
-          resetWorkspaceAfterSwitch("", config.active_server); // active 삭제 → 항상 초기화
-          onServerSwitch();
-        } else {
-          await invoke("save_config", { config });
-        }
-        addToast("Server deleted.", "success");
+        const wasActive = deletingServerId === config.active_server;
+        await saveEntries((config.servers ?? []).filter(server => server.id !== deletingServerId));
+        if (wasActive) onServerSwitch();
+        addToast("서버 목록에서 삭제했습니다.", "success");
       } catch (error) {
-        // 저장/전환 실패를 조용히 삼키면 UI와 설정 파일이 어긋난다
-        console.error("Failed to delete server:", error);
-        addToast("Failed to save after deleting server.");
-        await loadConfig();
+        addToast(describe(error));
+      } finally {
+        isSwitching = false;
       }
     }
     deletingServerId = null;
@@ -292,7 +207,7 @@
     } catch (_) {}
   }
 
-  $: if (view === "edit" && editTab === "shortcuts") {
+  $: if (view === "edit" && editTab === "shortcuts" && config.cms_config.engine === SiteEngine.Hugo) {
     loadPluginShortcuts();
   }
 
@@ -349,8 +264,10 @@
 
 <svelte:window on:keydown={handleShortcutRecord} />
 
-<Popup {show} {isLoading} closePopup={() => { if (!isSetupRunning) closeSettings(); }}>
-  {#if view === "list"}
+<Popup {show} {isLoading} closePopup={() => { if (!isSetupRunning && !isSwitching) closeSettings(); }}>
+  {#if loadError}
+    <p role="alert">{loadError}</p>
+  {:else if view === "list"}
     <!-- ═══ Server List View ═══ -->
     <h3 class="text-lg font-bold">Servers</h3>
     <div class="space-y-3 max-h-96 overflow-y-auto">
@@ -361,7 +278,7 @@
               class="server-radio"
               class:selected={server.id === config.active_server && isConnected}
               class:disconnected={server.id === config.active_server && !isConnected}
-              on:click={() => selectServer(server.id)}
+              on:click={() => connectServer(server.id)}
               disabled={isSwitching}
               title="Set as active server"
             >
@@ -375,19 +292,19 @@
             </div>
             <div class="server-actions">
               {#if server.id === config.active_server && !isConnected}
-                <button class="server-action-btn reconnect" on:click={reconnectServer} disabled={isSwitching} title="Reconnect">
+                <button class="server-action-btn reconnect" on:click={() => connectServer(config.active_server)} disabled={isSwitching} title="Reconnect">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
                   </svg>
                 </button>
               {/if}
-              <button class="server-action-btn" on:click={() => openEditServer(server)} title="Edit">
+              <button class="server-action-btn" on:click={() => openEditServer(server)} disabled={isSwitching || isSetupRunning} title="Edit">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
                   <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
                 </svg>
               </button>
-              <button class="server-action-btn delete" on:click={() => confirmDeleteServer(server.id)} title="Delete">
+              <button class="server-action-btn delete" on:click={() => confirmDeleteServer(server.id)} disabled={isSwitching || isSetupRunning} title="Delete">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <polyline points="3 6 5 6 21 6"/>
                   <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
@@ -411,7 +328,7 @@
         <div class="empty-state">No servers configured.</div>
       {/if}
 
-      <button class="add-server-btn" on:click={openAddServer}>
+      <button class="add-server-btn" on:click={openAddServer} disabled={isSwitching || isSetupRunning}>
         + Add Server
       </button>
     </div>
@@ -419,7 +336,7 @@
   {:else if view === "edit" && editingServer}
     <!-- ═══ Server Edit View ═══ -->
     <div class="edit-header">
-      <button class="back-btn" on:click={backToList} title="Back">
+      <button class="back-btn" on:click={backToList} disabled={isSwitching || isSetupRunning} title="Back">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <polyline points="15 18 9 12 15 6"/>
         </svg>
@@ -429,13 +346,13 @@
 
     <!-- 탭 버튼 -->
     <div class="flex space-x-4">
-      <button class="tab-button" class:active={editTab === "ssh"} on:click={() => switchEditTab("ssh")} disabled={isSwitching}>
+      <button class="tab-button" class:active={editTab === "ssh"} on:click={() => switchEditTab("ssh")} disabled={isSwitching || isSetupRunning}>
         SSH
       </button>
-      <button class="tab-button" class:active={editTab === "hugo"} on:click={() => switchEditTab("hugo")} disabled={isSwitching}>
-        Hugo
+      <button class="tab-button" class:active={editTab === "site"} on:click={() => switchEditTab("site")} disabled={isSwitching}>
+        사이트
       </button>
-      <button class="tab-button" class:active={editTab === "shortcuts"} on:click={() => switchEditTab("shortcuts")} disabled={isSwitching}>
+      <button class="tab-button" class:active={editTab === "shortcuts"} on:click={() => switchEditTab("shortcuts")} disabled={isSwitching || isSetupRunning}>
         Shortcuts
       </button>
     </div>
@@ -450,8 +367,26 @@
           {/each}
         </div>
 
-      {:else if editTab === "hugo"}
+      {:else if editTab === "site"}
         <div class="space-y-3">
+          <label class="flex items-center space-x-2">
+            <span class="block min-w-[120px]">블로그 서버</span>
+            <select class="flex-1 p-2 border rounded" bind:value={config.cms_config.engine}>
+              <option value={SiteEngine.Hugo}>Hugo</option>
+              <option value={SiteEngine.Innk}>innk</option>
+            </select>
+          </label>
+          {#if config.cms_config.engine === SiteEngine.Innk}
+            <label class="flex items-center space-x-2">
+              <span class="block min-w-[120px]">서버 실행 폴더</span>
+              <input class="flex-1 min-w-0" required placeholder="/srv/innk" bind:value={config.cms_config.innk_config.base_path}/>
+            </label>
+            <label class="flex items-center space-x-2">
+              <span class="block min-w-[120px]">설정 파일</span>
+              <input class="flex-1 min-w-0" placeholder="config.toml" bind:value={config.cms_config.innk_config.config_path}/>
+            </label>
+            <p class="text-xs">실행 폴더 기준의 TOML 경로입니다. 저장하면 이 서버에 연결할 때마다 설정의 content_dir을 엽니다.</p>
+          {:else}
           <HugoSetup bind:config bind:isSetupRunning />
           {#each Object.keys(config.cms_config.hugo_config).filter(k => k !== 'content_paths') as key}
             <DynamicField config={asFields(config.cms_config.hugo_config)} configKey={key} />
@@ -472,6 +407,7 @@
               placeholder="posts, projects"
             />
           </div>
+          {/if}
         </div>
 
       {:else if editTab === "shortcuts"}
@@ -508,7 +444,7 @@
       {/if}
     </div>
 
-    <button class="save-button" on:click={saveServer} disabled={isSetupRunning}>
+    <button class="save-button" on:click={saveServer} disabled={isSetupRunning || isSwitching}>
       Save
     </button>
   {/if}

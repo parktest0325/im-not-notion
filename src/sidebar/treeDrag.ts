@@ -19,6 +19,12 @@ let moveHandler: MoveHandler | null = null;
 
 export function registerMoveHandler(fn: MoveHandler) {
     moveHandler = fn;
+    return () => {
+        if (moveHandler === fn) {
+            moveHandler = null;
+            cleanup();
+        }
+    };
 }
 
 let pending: { path: string; x: number; y: number } | null = null;

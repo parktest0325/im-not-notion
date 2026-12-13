@@ -4,6 +4,16 @@
 
 ---
 
+## 작업 폴더별 적용 범위
+
+| 사이트 | 첨부 경로와 저장 절차 |
+| --- | --- |
+| innk와 일반 Markdown | 단일 글은 `이름.assets/`, `index.md` 묶음은 `images/` 아래에 저장한다. 글을 옮길 때 첨부도 옮긴다. |
+| 로컬 Hugo | `staticDir/blog/` 아래에 두고 `/blog/파일명`으로 참조한다. |
+| 등록된 Hugo | 기존 `image_path`와 섹션 경로를 사용한다. 이 문서의 동기화와 훅 절차는 이 사이트에만 적용한다. |
+
+[공통 이미지 처리](../../src-tauri/src/workspace/assets.rs) · [Hugo 후처리](../../src-tauri/src/services/file_service.rs) · [엔진별 편집 구현](WORKSPACES.md)
+
 ## 1. 이미지 기본 구조
 
 ### 1.1 저장 경로
@@ -13,10 +23,10 @@
 
 ```
 저장 위치 (서버 절대경로):
-  {base_path}/{image_path}/{section}/[폴더들...]/[파일명.md]/{UUID}
+  {base_path}/{image_path}/{section}/[폴더들...]/[파일명.md]/{UUID}.{확장자}
 
 링크 주소 (md 내 참조, 항상 / prefix):
-  /{section}/[폴더들...]/[파일명.md]/{UUID}
+  /{section}/[폴더들...]/[파일명.md]/{UUID}.{확장자}
 
 예시:
   저장: /home/user/mysite/static/images/posts/tech/article-a.md/a1b2c3
@@ -58,20 +68,10 @@ Hugo 프로젝트 (base_path: /home/user/mysite)
 
 ### 1.3 이미지 붙여넣기
 
-```
-에디터에서 이미지 붙여넣기:
-  1. 클립보드에서 이미지 데이터 추출
-  2. UUID 생성
-  3. save_file_image(filePath, fileName=UUID) 호출
-     → 서버 저장: {base_path}/{image_path}/{filePath}/{UUID}
-     → 반환: {filePath}/{UUID}
-  4. 에디터에 삽입: ![UUID](/{filePath}/{UUID})
-```
-
-링크 형태:
-- **항상 앞에 `/`를 붙인다** (절대 경로 스타일)
-- `![UUID이름](/posts/tech/article-a.md/a1b2c3)` 형태
-- `posts/...`가 아닌 `/posts/...`로 통일
+1. 편집기에서 선택하거나 붙여넣은 이미지를 바이트 배열로 읽는다.
+2. `workspace_attach`가 작업 ID, 파일 경로, 원문 지문과 이미지 바이트를 받는다. `Workspace::attach`가 이미지 형식과 원본 변경 여부를 확인하고 파일명을 생성한다.
+3. 등록된 Hugo 사이트에서는 `{base_path}/{image_path}/{filePath}/{UUID}.{확장자}`에 저장한다. 본문에 `![](/posts/tech/article-a.md/파일명.png)` 형태의 링크를 넣는다.
+4. 기존에 확장자가 없던 링크도 그대로 읽는다. `workspace_image`가 파일 형식을 확인해 데스크톱 미리보기용 data URL을 반환한다.
 
 ### 1.4 인식하는 이미지 참조 패턴
 
@@ -90,7 +90,7 @@ Hugo 프로젝트 (base_path: /home/user/mysite)
 
 ## 2. 파일 저장 시 이미지 동기화
 
-> 함수: `sync_images_on_save()` — `write_content(manual=true)` 에서만 실행
+`workspace_save`의 수동 저장에서 `after_hugo_save`를 거쳐 `sync_images_on_save`를 실행한다.
 
 ### 2.1 동작 요약
 
@@ -154,22 +154,10 @@ Hugo 프로젝트 (base_path: /home/user/mysite)
 
 ### 2.6 실행 흐름
 
-```
-write_content(file_path, data, manual=true):
-  1. hidden/content 경로 판별 → 올바른 경로에 data 저장
-  2. sync_images_on_save(file_path, data):
-     a. 이미지 참조 파싱
-     b. 외부참조 → 복사 + 링크 수정
-     c. 외부 URL → 다운로드 + 저장 + 링크 수정
-     d. 수정된 내용을 서버에 재저장
-  3. run_hooks(AfterFileSave)
-  4. 반환: Ok(true)
-
-프론트엔드:
-  - Ok(true): 서버에서 최신 파일 리로드 → 에디터 갱신 → "File saved."
-  - Ok(false): 에디터 유지 → "File saved, but image sync failed."
-  - Err: 에디터 유지 → "Failed to save file."
-```
+1. `workspace_save`에서 `Workspace::save`가 원본 지문과 숨김 경로를 확인하고 파일을 쓴다.
+2. 등록된 Hugo 서버의 수동 저장인 경우에만 `after_hugo_save`가 이미지 참조를 분석하고 복사나 외부 이미지 다운로드로 링크가 바뀌면 본문을 갱신한다.
+3. 동기화가 성공하면 `AfterFileSave` 훅을 시도한다. 파일을 다시 읽은 뒤 최신 문서와 `synced`를 돌려준다.
+4. `synced`가 거짓이면 글은 저장됐지만 이미지 동기화에 실패한 상태다. 글 쓰기 자체가 실패하면 편집본을 유지하고 오류를 표시한다.
 
 ---
 

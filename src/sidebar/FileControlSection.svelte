@@ -1,46 +1,9 @@
-<script context="module" lang="ts">
-    import { invoke } from "@tauri-apps/api/core";
-    import { writable } from "svelte/store";
-    import { isConnected, addToast, openTabs } from "../stores";
-    import { NodeType as NodeTypeM, type FileSystemNode } from "../types/setting";
-
-    let directoryStructure = writable<FileSystemNode[]>([]);
-
-    function collectFilePaths(nodes: FileSystemNode[], parent: string, out: Set<string>) {
-        for (const n of nodes) {
-            const p = `${parent}/${n.name}`;
-            if (n.type_ === NodeTypeM.Directory) {
-                collectFilePaths(n.children, p, out);
-            } else {
-                out.add(p);
-            }
-        }
-    }
-
-    export async function refreshList() {
-        try {
-            const data: FileSystemNode[] = await invoke("get_file_tree");
-            directoryStructure.set(data);
-            isConnected.set(true);
-            // 외부 변경(플러그인, 서버측 이동 등)으로 사라진 파일의 탭 정리
-            const valid = new Set<string>();
-            for (const sec of data) collectFilePaths(sec.children, `/${sec.name}`, valid);
-            openTabs.update((tabs) => tabs.filter((t) => valid.has(t)));
-        } catch (error) {
-            console.error("Failed to update file list:", error);
-            directoryStructure.set([]);
-            const connected: boolean = await invoke("check_connection");
-            isConnected.set(connected);
-            if (!connected) {
-                addToast("SSH connection lost.");
-            } else {
-                addToast("Failed to load file list.");
-            }
-        }
-    }
-</script>
-
 <script lang="ts">
+    import { invoke } from "@tauri-apps/api/core";
+    import { addToast } from "../stores";
+    import type { FileSystemNode } from "../types/setting";
+    import { hugoTree } from "../workspace/session";
+    const { directoryStructure, refreshList, canChange, mutate } = hugoTree();
     import { Search, RefreshCw, FilePlus, FolderPlus, ChevronsUpDown, ChevronsDownUp } from "lucide-svelte";
     import { treeExpandSignal, renameOpenTabs, treeContextMenu, closeTabsUnder, renamingPath } from "../stores";
     import ConfirmModal from "./ConfirmModal.svelte";
@@ -130,16 +93,18 @@
     }
 
     onDestroy(() => {
+        releaseMoveHandler();
         if (sectionHoverTimer) clearTimeout(sectionHoverTimer);
     });
 
     async function createInSection(event: MouseEvent, sectionName: string, createType: string) {
         event.stopPropagation();
+        if (!canChange()) return;
         try {
             const basePath = createType === "Directory"
                 ? `/${sectionName}/new_folder/_index.md`
                 : `/${sectionName}/new_file.md`;
-            const createdPath: string = await invoke("new_content_for_hugo", {
+            const createdPath: string = await mutate<string>("new_content_for_hugo", {
                 filePath: basePath,
             });
             selectedCursor.set(createdPath);
@@ -159,12 +124,12 @@
     async function menuCreate(createType: "File" | "Directory") {
         const menu = $treeContextMenu;
         treeContextMenu.set(null);
-        if (!menu) return;
+        if (!menu || !canChange()) return;
         try {
             const basePath = createType === "Directory"
                 ? menu.path + "/new_folder/_index.md"
                 : menu.path + "/new_file.md";
-            const createdPath: string = await invoke("new_content_for_hugo", {
+            const createdPath: string = await mutate<string>("new_content_for_hugo", {
                 filePath: basePath,
             });
             if (menu.isSection) {
@@ -212,9 +177,9 @@
     async function confirmDelete() {
         const target = pendingDeletePath;
         pendingDeletePath = null;
-        if (!target) return;
+        if (!target || !canChange()) return;
         try {
-            await invoke("remove_file", { path: target });
+            await mutate("remove_file", { path: target });
             closeTabsUnder(target);
             if ($relativeFilePath === target || $relativeFilePath.startsWith(target + "/")) {
                 selectedCursor.set("");
@@ -228,15 +193,15 @@
         }
     }
 
-    registerMoveHandler(async (src: string, dstDir: string) => {
+    const releaseMoveHandler = registerMoveHandler(async (src: string, dstDir: string) => {
         const name = src.split('/').pop();
         const dst = `${dstDir}/${name}`;
 
         // 같은 위치면 무시
-        if (src === dst) return;
+        if (src === dst || !canChange()) return;
 
         try {
-            await invoke('move_file_or_folder', { src, dst });
+            await mutate('move_file_or_folder', { src, dst });
             renameOpenTabs(src, dst); // 열려있는 탭 경로 갱신 (폴더면 하위 탭 포함)
             selectedCursor.set(dst);
             relativeFilePath.set(dst);

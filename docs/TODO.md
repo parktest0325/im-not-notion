@@ -7,6 +7,18 @@
 
 ## Feature
 
+### [F15] 서버별 Hugo·innk 편집
+
+- [x] **CMS-01~03** 기존 Hugo 설정을 호환하고 서버에 저장한 엔진으로 작성 규칙과 디렉터리를 결정한다.
+- [x] **CMS-04~05** 마지막 서버 연결, 로컬 TOML 판별, 작업 전환과 SFTP 글 관리를 구현한다.
+- [x] **CMS-06~08** 공통 편집기와 속성 양식, 지문 비교와 충돌 처리, 이미지 첨부와 이동을 검증한다.
+- [ ] **CMS-09~10** 플러그인별 지원 엔진을 검토하고, 기존 Hugo 전용 파일 작업의 중복을 확인한다.
+- [x] **CMS-11 · B44** [로컬 두 서버와 테스트 전용 편집기](../../../blog/docs/implementation/b44.md)를 묶고 설정 분리와 재시작을 확인한다.
+
+[사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](../../../blog/docs/plan/im-not-notion.md)
+
+여기부터는 이전 Hugo 중심의 작업 기록이다. 변경된 연결 및 파일 저장 명령은 [현재 IPC 목록](internal/IPC_API.md)을 기준으로 한다.
+
 ### [F1] Hugo Auto Setup — New Site / Connect Existing
 - **상태**: 완료
 

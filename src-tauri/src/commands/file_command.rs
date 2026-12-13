@@ -8,25 +8,6 @@ pub fn get_file_tree() -> Result<Vec<FileSystemNode>, InvokeError> {
 }
 
 #[tauri::command]
-pub fn get_file_content(file_path: &str) -> Result<String, InvokeError> {
-    file_service::read_content(file_path).into_invoke_err()
-}
-
-#[tauri::command]
-pub fn save_file_content(file_path: &str, file_data: &str, manual: bool) -> Result<bool, InvokeError> {
-    file_service::write_content(file_path, file_data, manual).into_invoke_err()
-}
-
-#[tauri::command]
-pub fn save_file_image(
-    file_path: &str,
-    file_name: &str,
-    file_data: Vec<u8>,
-) -> Result<String, InvokeError> {
-    file_service::write_image(file_path, file_name, file_data).into_invoke_err()
-}
-
-#[tauri::command]
 pub fn new_content_for_hugo(file_path: &str) -> Result<String, InvokeError> {
     file_service::create_content(file_path).into_invoke_err()
 }

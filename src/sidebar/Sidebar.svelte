@@ -1,11 +1,13 @@
 <script lang="ts">
   export let isMenuOpen: boolean;
   export let toggleMenu: () => void;
-  import { PanelLeftClose } from "lucide-svelte";
-  import Buttons from "./Buttons.svelte";
+  export let leaveWorkspace: (settings?: boolean) => void;
+  import { session } from "../workspace/session";
+  import WorkspaceFiles from "../workspace/WorkspaceFiles.svelte";
+  const { site } = session();
+  import { PanelLeftClose, FolderOpen } from "lucide-svelte";
   import FileControlSection from "./FileControlSection.svelte";
   import LogoSVG from '../resource/LogoSVG.svelte';
-  import { isConnected } from "../stores";
   import { currentTheme, cycleTheme } from "../theme";
 </script>
 
@@ -21,14 +23,21 @@
       </button>
     {/if}
   </div>
-  <div class="p-4">
-    <Buttons />
-  </div>
-  <div class="flex-grow overflow-y-auto p-4">
-    <FileControlSection {isConnected} />
-  </div>
+  {#if site.hugo_tools}
+    <div class="p-4">
+      {#await import("./Buttons.svelte") then controls}
+        <svelte:component this={controls.default} toggleSettings={() => leaveWorkspace(true)} />
+      {/await}
+    </div>
+    <div class="flex-grow overflow-y-auto p-4"><FileControlSection /></div>
+  {:else}
+    <WorkspaceFiles />
+  {/if}
   <!-- 연결 상태는 하단 StatusBar로 이동 -->
   <div class="p-4 flex items-center justify-end">
+    <button class="mr-auto flex gap-2 items-center" on:click={() => leaveWorkspace()}>
+      <FolderOpen size={15} /> 서버·폴더 변경
+    </button>
     <button
       on:click={cycleTheme}
       class="theme-btn"

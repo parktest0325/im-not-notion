@@ -33,6 +33,14 @@ ureq = "2"
 flate2 = "1"
 tar = "0.4"
 walkdir = "2"
+toml = "0.9"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
+serde_yaml_ng = "0.10"
+tempfile = "3"
+percent-encoding = "2"
+phc = "0.6"
+pulldown-cmark = { version = "0.13", default-features = false }
 
 [features]
 # This feature is used for production builds or when a dev server is not specified, DO NOT REMOVE!!

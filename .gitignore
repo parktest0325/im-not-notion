@@ -29,6 +29,7 @@ dist-ssr
 # Tauri build artifacts
 /src-tauri/gen/**
 /src-tauri/target/**
+/tests/__pycache__/
 
 # config
 cms_config.json

@@ -1,5 +1,9 @@
 # Getting Started
 
+## 첫 실행
+
+[서버 연결과 편집 가이드](WORKSPACES.md)에서 **서버 설정 → SSH → 사이트** 순서로 등록합니다. 마지막 서버가 있다면 앱이 자동으로 엽니다. 엔진을 지정하지 않은 구형 서버는 Hugo로 연결합니다. 로컬 사이트를 열려면 **로컬 폴더 열기**에서 사이트 루트와 필요한 경우 설정 파일의 상대경로를 지정합니다.
+
 ## 사전 요구사항
 
 | Tool | 용도 | 설치 |
@@ -77,7 +81,13 @@ xattr -d com.apple.quarantine /path/to/im-not-notion.app
 | `npm run tauri build` | 프로덕션 빌드 |
 | `npm run build` | Frontend만 빌드 (Vite) |
 | `npm run typeshare` | Rust 타입 → TypeScript 자동 생성 (`src/types/generated.ts`) |
-| `cargo check` | Backend 타입 체크 |
+| `cargo check --locked --manifest-path src-tauri/Cargo.toml` | Backend 타입 체크 |
+| `npm run check` · `npm test` | Svelte 검사와 글 속성 테스트 |
+| `cargo test --locked --manifest-path src-tauri/Cargo.toml` | 공통 편집기와 기존 설정의 회귀 검사 |
+| `python tests/loopback_sftp.py` | 임시 SFTP 서버에서 파일 교체와 서버 전환 확인 |
+| `npm run tauri build -- --no-bundle` | 설치 패키지 없이 실행 파일 빌드 |
+
+[검증 환경과 별도 통합 테스트](../internal/WORKSPACES.md)를 참고하세요. SFTP 테스트에만 Python과 `paramiko`가 필요합니다. 타입 재생성에는 `typeshare-cli`가 필요합니다.
 
 ---
 

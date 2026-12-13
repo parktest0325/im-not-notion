@@ -1,8 +1,8 @@
 import { addToast } from "./stores";
-import { refreshList } from "./sidebar/FileControlSection.svelte";
 import type { PluginAction } from "./types/setting";
 
 export interface PluginActionHandlers {
+  refreshList: () => Promise<void>;
   onShowResult?: (title: string, body: string, pages?: any[]) => void;
   onDownloadFiles?: (items: any[]) => void;
 }
@@ -15,7 +15,7 @@ export interface PluginActionHandlers {
  */
 export function dispatchPluginActions(
   actions: PluginAction[] | null | undefined,
-  handlers: PluginActionHandlers = {},
+  handlers: PluginActionHandlers,
 ): void {
   if (!actions) return;
   for (const action of actions) {
@@ -25,7 +25,7 @@ export function dispatchPluginActions(
         action.content.toast_type === "success" ? "success" : "error",
       );
     } else if (action.type === "refresh_tree") {
-      refreshList();
+      handlers.refreshList();
     } else if (action.type === "show_result" && action.content) {
       handlers.onShowResult?.(action.content.title, action.content.body ?? "", action.content.pages);
     } else if (action.type === "download_files" && action.content) {

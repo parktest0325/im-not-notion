@@ -13,7 +13,9 @@ use crate::services::ssh_service::{execute_ssh_command_checked, get_channel_sess
 pub struct FsEntry {
     pub name: String,
     pub is_dir: bool,
+    #[typeshare(serialized_as = "f64")]
     pub size: u64,
+    #[typeshare(serialized_as = "Option<f64>")]
     pub modified: Option<u64>,    // unix epoch seconds
 }
 

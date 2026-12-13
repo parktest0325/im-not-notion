@@ -3,6 +3,9 @@
   import { ChevronDown } from "lucide-svelte";
   import { openTabs, relativeFilePath, selectedCursor, pushClosedTab, popClosedTab } from "../stores";
   import { registerAction, unregisterAction } from "../shortcut";
+  import { session } from "../workspace/session";
+  import { addToast } from "../stores";
+  const { busy, dirty } = session();
 
   let tabsEl: HTMLDivElement | null = null;
   let overflowing = false;
@@ -26,13 +29,18 @@
   }
 
   function activate(path: string) {
-    if (path === $relativeFilePath) return;
+    if ($busy || path === $relativeFilePath) return;
     // 사이드바 클릭과 동일한 순서로 스토어 갱신 (unsaved 다이얼로그 흐름 재사용)
     selectedCursor.set(path.endsWith("/_index.md") ? path.slice(0, -"/_index.md".length) : path);
     relativeFilePath.set(path);
   }
 
   function closeTab(path: string) {
+    if ($busy) return;
+    if ($dirty && path === $relativeFilePath) {
+      addToast("저장하거나 Esc로 편집을 마친 뒤 탭을 닫으세요.", "info");
+      return;
+    }
     const tabs = $openTabs;
     const idx = tabs.indexOf(path);
     const next = tabs.filter((t) => t !== path);

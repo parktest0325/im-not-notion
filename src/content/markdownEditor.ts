@@ -1,0 +1,364 @@
+// CMS-04. The workspace editor and Hugo's existing preview use the same Markdown extensions.
+import { EditorView, keymap, drawSelection, Decoration, ViewPlugin } from "@codemirror/view";
+import type { DecorationSet, ViewUpdate } from "@codemirror/view";
+import { EditorSelection, RangeSetBuilder } from "@codemirror/state";
+import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from "@codemirror/commands";
+import { indentUnit, syntaxHighlighting, HighlightStyle, syntaxTree, LanguageDescription, StreamLanguage } from "@codemirror/language";
+import type { Language } from "@codemirror/language";
+import { search, searchKeymap } from "@codemirror/search";
+import { markdown } from "@codemirror/lang-markdown";
+import { languages } from "@codemirror/language-data";
+import { tags } from "@lezer/highlight";
+import { StyleModule } from "style-mod";
+
+// 앱 CSS 변수 기반 테마
+const innTheme = EditorView.theme({
+  "&": {
+    backgroundColor: "var(--content-bg-color)",
+    color: "var(--reverse-primary-color)",
+    height: "100%",
+    fontSize: "inherit",
+    border: "1px solid var(--border-color)",
+    borderRadius: "8px",
+  },
+  "&.cm-focused": {
+    outline: "none",
+  },
+  ".cm-scroller": {
+    fontFamily: "inherit",
+    lineHeight: "inherit",
+    overflow: "auto",
+  },
+  ".cm-content": {
+    padding: "1rem",
+    whiteSpace: "pre-wrap",
+    wordBreak: "break-all",
+    // drawSelection이 .cm-cursor를 그리므로 네이티브 캐럿은 숨김
+    caretColor: "transparent",
+  },
+  ".cm-line": {
+    padding: "0",
+  },
+  ".cm-gutters": {
+    display: "none",
+  },
+  ".cm-cursor": {
+    borderLeftColor: "var(--accent-color)",
+    borderLeftWidth: "3px",
+  },
+  ".cm-selectionBackground": {
+    backgroundColor: "rgba(45, 212, 191, 0.22) !important",
+  },
+  "&.cm-focused .cm-selectionBackground": {
+    backgroundColor: "rgba(45, 212, 191, 0.3) !important",
+  },
+  // 선택 레이어를 콘텐츠 위로 — 기본(-2)에서는 코드블록 줄의 불투명
+  // 배경에 가려 선택 영역이 보이지 않는다 (색이 반투명이라 텍스트 위에 얹혀도 자연스러움)
+  ".cm-selectionLayer": {
+    zIndex: "1 !important",
+    pointerEvents: "none",
+  },
+  // 검색 하이라이트
+  ".cm-searchMatch": {
+    backgroundColor: "var(--search-match-bg)",
+    borderRadius: "2px",
+  },
+  ".cm-searchMatch.cm-searchMatch-selected": {
+    backgroundColor: "var(--search-match-current-bg)",
+  },
+  // 검색 패널
+  ".cm-panel.cm-search": {
+    backgroundColor: "var(--search-bar-bg)",
+    borderBottom: "1px solid var(--search-bar-border)",
+    padding: "4px 8px",
+  },
+  ".cm-panel.cm-search input": {
+    backgroundColor: "var(--input-bg-color)",
+    color: "var(--reverse-primary-color)",
+    border: "1px solid var(--border-color)",
+    borderRadius: "3px",
+    padding: "2px 6px",
+    fontSize: "0.8rem",
+    outline: "none",
+  },
+  ".cm-panel.cm-search input:focus": {
+    borderColor: "var(--highlight-color)",
+  },
+  ".cm-panel.cm-search button": {
+    backgroundColor: "transparent",
+    color: "var(--reverse-primary-color)",
+    border: "1px solid var(--border-color)",
+    borderRadius: "3px",
+    padding: "2px 8px",
+    fontSize: "0.75rem",
+    cursor: "pointer",
+  },
+  ".cm-panel.cm-search button:hover": {
+    backgroundColor: "var(--button-hover-bg-color)",
+  },
+  ".cm-panel.cm-search label": {
+    color: "var(--reverse-secondary-color)",
+    fontSize: "0.75rem",
+  },
+  ".cm-panel.cm-search .cm-button": {
+    backgroundImage: "none",
+  },
+  // 인라인 이미지 위젯
+  ".cm-inline-img-wrap": {
+    position: "relative",
+    display: "block",
+    width: "fit-content",
+    maxWidth: "min(100%, 720px)",
+    margin: "0.5rem 0",
+  },
+  ".cm-inline-img": {
+    display: "block",
+    maxWidth: "100%",
+    maxHeight: "60vh",
+    borderRadius: "8px",
+    border: "1px solid var(--border-color)",
+  },
+  ".cm-inline-img-broken": {
+    opacity: "0.55",
+  },
+  // </> 로 열린 이미지 마크다운 코드 (숨김 파일과 같은 주황 계열)
+  ".cm-img-code-text": {
+    color: "var(--reverse-third-color)",
+  },
+  // ``` 코드블록 줄 배경 (배경과 구분되도록 테두리 포함)
+  ".cm-codeblock-line": {
+    backgroundColor: "var(--code-block-bg)",
+    borderLeft: "1px solid var(--code-block-border)",
+    borderRight: "1px solid var(--code-block-border)",
+    paddingLeft: "0.75rem",
+    paddingRight: "0.75rem",
+  },
+  ".cm-codeblock-first": {
+    borderTop: "1px solid var(--code-block-border)",
+    borderTopLeftRadius: "8px",
+    borderTopRightRadius: "8px",
+  },
+  ".cm-codeblock-last": {
+    borderBottom: "1px solid var(--code-block-border)",
+    borderBottomLeftRadius: "8px",
+    borderBottomRightRadius: "8px",
+  },
+  // 호버 시 나타나는 코드 편집 버튼
+  ".cm-img-code-btn": {
+    position: "absolute",
+    top: "8px",
+    right: "8px",
+    padding: "2px 8px",
+    fontSize: "11px",
+    fontFamily: "var(--font-mono)",
+    backgroundColor: "var(--popup-bg-color)",
+    color: "var(--reverse-secondary-color)",
+    border: "1px solid var(--border-color)",
+    borderRadius: "6px",
+    cursor: "pointer",
+    opacity: "0",
+    transition: "opacity 0.15s",
+    boxShadow: "var(--shadow-toast)",
+  },
+  ".cm-inline-img-wrap:hover .cm-img-code-btn": {
+    opacity: "0.95",
+  },
+  ".cm-img-code-btn:hover": {
+    backgroundColor: "var(--button-hover-bg-color)",
+  },
+});
+
+/** 선택 영역을 마커로 감싸거나(볼드/이탤릭/코드/밑줄), 이미 감싸져 있으면 제거 */
+function toggleWrap(v: EditorView, open: string, close: string = open): boolean {
+  const openLen = open.length;
+  const closeLen = close.length;
+  v.dispatch(
+    v.state.changeByRange((range) => {
+      const { from, to } = range;
+      const selText = v.state.sliceDoc(from, to);
+      // 선택 안에 마커 포함: "**text**" 전체를 선택한 경우 → 마커 제거
+      if (selText.length >= openLen + closeLen && selText.startsWith(open) && selText.endsWith(close)) {
+        return {
+          changes: { from, to, insert: selText.slice(openLen, selText.length - closeLen) },
+          range: EditorSelection.range(from, to - openLen - closeLen),
+        };
+      }
+      // 선택 밖에 마커가 감싸고 있는 경우: **|text|** → 마커 제거
+      const before = v.state.sliceDoc(Math.max(0, from - openLen), from);
+      const after = v.state.sliceDoc(to, Math.min(v.state.doc.length, to + closeLen));
+      if (before === open && after === close) {
+        return {
+          changes: [
+            { from: from - openLen, to: from },
+            { from: to, to: to + closeLen },
+          ],
+          range: EditorSelection.range(from - openLen, to - openLen),
+        };
+      }
+      // 감싸기
+      return {
+        changes: [
+          { from, insert: open },
+          { from: to, insert: close },
+        ],
+        range: EditorSelection.range(from + openLen, to + openLen),
+      };
+    }),
+  );
+  return true;
+}
+
+// --- 신택스 하이라이팅 (마크다운 + 코드블록 내부 언어) ---
+
+export const innHighlight = HighlightStyle.define([
+  { tag: tags.heading, color: "var(--accent-strong)", fontWeight: "700" },
+  { tag: tags.strong, fontWeight: "700" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.strikethrough, textDecoration: "line-through" },
+  { tag: [tags.link, tags.url], color: "var(--accent-color)" },
+  { tag: tags.quote, color: "var(--code-comment)" },
+  { tag: tags.keyword, color: "var(--code-keyword)" },
+  { tag: [tags.string, tags.special(tags.string)], color: "var(--code-string)" },
+  { tag: [tags.comment, tags.meta], color: "var(--code-comment)", fontStyle: "italic" },
+  { tag: [tags.number, tags.bool, tags.atom], color: "var(--code-number)" },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.className], color: "var(--code-fn)" },
+  { tag: [tags.typeName, tags.standard(tags.tagName), tags.tagName], color: "var(--code-type)" },
+  { tag: tags.propertyName, color: "var(--code-prop)" },
+  { tag: tags.operator, color: "var(--code-operator)" },
+  { tag: tags.punctuation, color: "var(--code-comment)" },
+  // ```tree 박스 문자 전용 (macroName 태그를 커넥터 색으로 전용)
+  { tag: tags.macroName, color: "var(--accent-color)" },
+]);
+
+// ```tree 전용 미니 하이라이터: 박스 문자(├ └ │ ─ …)와 ASCII 커넥터(+ - |)는
+// 액센트 teal, `xhci/` 처럼 /로 끝나는 디렉토리 이름은 타입 색으로 표시
+const treeLanguage = StreamLanguage.define({
+  token(stream) {
+    if (stream.match(/^[│├└┌┬┴┼─┐┤┘┃┣┗┏━+|-]+/)) return "macroName";
+    if (stream.match(/^\S+\//)) return "typeName";
+    stream.next();
+    return null;
+  },
+});
+
+// ```hexdump 전용: 줄 시작 오프셋은 숫자 색, ASCII 컬럼(|..| 또는 맨 뒤
+// 문자열)은 문자열 색, 컬럼 헤더/반복 표시(*)는 주석 색, 헥사 바이트는 기본 색
+const hexdumpLanguage = StreamLanguage.define({
+  token(stream) {
+    // 컬럼 인덱스 헤더: "0  1  2  3 ... F  0123456789ABCDEF"
+    if (stream.sol() && stream.match(/^\s*0\s+1\s+2\s+3\b.*$/)) return "comment";
+    if (stream.sol() && stream.match(/^[0-9a-fA-F]{4,}:?/)) return "number";
+    if (stream.sol() && stream.match(/^\*\s*$/)) return "comment";
+    if (stream.match(/^\|[^|]*\|?/)) return "string";
+    if (stream.eatSpace()) return null;
+    // 헥사 바이트 (2자리 또는 xxd식 4자리 묶음)
+    if (stream.match(/^[0-9a-fA-F]{2}(?:[0-9a-fA-F]{2})?(?=\s|$)/)) return null;
+    // 그 외 비공백 덩어리 = ASCII 컬럼
+    if (stream.match(/^\S+/)) return "string";
+    stream.next();
+    return null;
+  },
+});
+
+// 펜스 언어 별칭: language-data에 없는 이름을 지원 언어로 매핑
+const FENCE_LANG_ALIASES: Record<string, string> = {
+  armasm: "gas",
+  "arm-asm": "gas",
+  asm: "gas",
+  hex: "hexdump",
+};
+
+const CUSTOM_FENCE_LANGS: Record<string, Language> = {
+  tree: treeLanguage,
+  hexdump: hexdumpLanguage,
+};
+
+export function resolveFenceLanguage(info: string): { desc?: LanguageDescription; lang?: Language } | null {
+  const name = (FENCE_LANG_ALIASES[info.toLowerCase()] ?? info).trim();
+  if (!name) return null;
+  const custom = CUSTOM_FENCE_LANGS[name.toLowerCase()];
+  if (custom) return { lang: custom };
+  const desc = LanguageDescription.matchLanguageName(languages, name, true);
+  return desc ? { desc } : null;
+}
+
+// 프리뷰(비에디터)에서도 하이라이트 클래스가 동작하도록 스타일 모듈을 문서에 마운트
+// (에디터 안에서는 CM이 자동으로 마운트하지만, 프리뷰는 CM 밖에서 렌더링된다)
+if (innHighlight.module) {
+  StyleModule.mount(document, innHighlight.module);
+}
+
+// 코드블록(``` 펜스) 줄에 배경을 입혀 옵시디언처럼 블록으로 보이게
+function buildCodeBlockDecorations(view: EditorView): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>();
+  for (const { from, to } of view.visibleRanges) {
+    syntaxTree(view.state).iterate({
+      from,
+      to,
+      enter: (node) => {
+        if (node.name !== "FencedCode" && node.name !== "CodeBlock") return;
+        const startLine = view.state.doc.lineAt(node.from).number;
+        const endLine = view.state.doc.lineAt(node.to).number;
+        for (let l = startLine; l <= endLine; l++) {
+          const line = view.state.doc.line(l);
+          const cls = "cm-codeblock-line"
+            + (l === startLine ? " cm-codeblock-first" : "")
+            + (l === endLine ? " cm-codeblock-last" : "");
+          builder.add(line.from, line.from, Decoration.line({ class: cls }));
+        }
+        return false;
+      },
+    });
+  }
+  return builder.finish();
+}
+
+const codeBlockPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = buildCodeBlockDecorations(view);
+    }
+    update(u: ViewUpdate) {
+      // 파스 트리는 백그라운드에서 완성되므로 트리 갱신도 감지해야
+      // 최초 표시 시(스크롤 전)에도 코드블록이 그려진다
+      if (u.docChanged || u.viewportChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) {
+        this.decorations = buildCodeBlockDecorations(u.view);
+      }
+    }
+  },
+  { decorations: (v) => v.decorations },
+);
+
+
+export function markdownExtensions() {
+  return [
+    innTheme,
+    history(),
+    markdown({
+      codeLanguages: (info) => {
+        const resolved = resolveFenceLanguage(info);
+        return resolved?.lang ?? resolved?.desc ?? null;
+      },
+    }),
+    syntaxHighlighting(innHighlight),
+    codeBlockPlugin,
+    search(),
+    drawSelection(),
+    indentUnit.of("  "),
+    keymap.of([
+      // 마크다운 서식 토글
+      { key: "Mod-b", run: (v) => toggleWrap(v, "**") },
+      { key: "Mod-i", run: (v) => toggleWrap(v, "*") },
+      { key: "Mod-m", run: (v) => toggleWrap(v, "`") },
+      // 밑줄은 md 표준에 없어 HTML 태그 사용
+      { key: "Mod-u", run: (v) => toggleWrap(v, "<u>", "</u>") },
+      // Tab/Shift+Tab: 줄 맨 앞 스페이스 2칸 추가/제거 (여러 줄 지원)
+      { key: "Tab", run: indentMore, shift: indentLess },
+      ...searchKeymap,
+      ...defaultKeymap,
+      ...historyKeymap,
+    ]),
+    EditorView.lineWrapping,
+  ];
+}

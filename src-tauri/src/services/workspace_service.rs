@@ -1,0 +1,234 @@
+//! CMS-03/05. A connection resolves an engine in Rust. The launcher only sends a server ID.
+use super::{config_service, ssh_service::workspace_sftp};
+use crate::local_preview::{manifest_path, Manifest};
+use crate::types::config::{
+    cms_config::{HugoConfig, InnkConfig, SiteEngine},
+    AppConfig,
+};
+use anyhow::{ensure, Result};
+use im_not_notion::workspace::{Store, Workspace, WorkspaceInfo, WorkspaceProfile};
+use serde::Serialize;
+use std::collections::HashMap;
+use typeshare::typeshare;
+
+#[typeshare]
+#[derive(Serialize)]
+pub struct SavedSite {
+    id: String,
+    name: String,
+    recent: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview_url: Option<String>,
+}
+
+// B44. Bind local entries to the same workspace API without reading the SSH client.
+pub fn available_sites() -> Result<Vec<SavedSite>> {
+    if let Some(file) = manifest_path()? {
+        return Ok(Manifest::load(&file)?
+            .sites
+            .into_iter()
+            .map(|s| SavedSite {
+                id: s.id,
+                name: s.name,
+                recent: false,
+                preview_url: Some(format!("http://127.0.0.1:{}/", s.port)),
+            })
+            .collect());
+    }
+    Ok(sites(&config_service::get_app_config()?))
+}
+
+pub fn sites(config: &AppConfig) -> Vec<SavedSite> {
+    config
+        .servers
+        .iter()
+        .map(|s| SavedSite {
+            id: s.id.clone(),
+            name: if s.name.trim().is_empty() {
+                s.ssh_config.host.clone()
+            } else {
+                s.name.clone()
+            },
+            recent: s.id == config.active_server,
+            preview_url: None,
+        })
+        .collect()
+}
+
+#[typeshare]
+#[derive(Serialize)]
+pub struct OpenedWorkspace {
+    pub site: WorkspaceInfo,
+    pub root: String,
+    pub shortcuts: HashMap<String, Vec<String>>,
+    pub hugo: Option<HugoConfig>,
+    pub plugin_local_path: String,
+}
+
+impl OpenedWorkspace {
+    pub fn local(workspace: &Workspace, root: String) -> Self {
+        Self {
+            site: workspace.info.clone(),
+            root,
+            shortcuts: HashMap::new(),
+            hugo: None,
+            plugin_local_path: String::new(),
+        }
+    }
+}
+
+pub fn open_innk(site: &InnkConfig) -> Result<Workspace> {
+    let path = site.config_path.trim();
+    let config = (!path.is_empty()).then_some(path);
+    let store = Store::sftp(workspace_sftp()?, site.base_path.trim())?;
+    Workspace::open(store, WorkspaceProfile::Innk, config)
+}
+
+pub fn open_server(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
+    if let Some(file) = manifest_path()? {
+        let (workspace, root) = Manifest::load(&file)?.open(server_id)?;
+        let opened = OpenedWorkspace::local(&workspace, root);
+        return Ok((workspace, opened));
+    }
+    let active = config_service::connect_saved_server(server_id)?;
+    let site = active.cms_config;
+    let (mut workspace, root, hugo) = match site.engine {
+        SiteEngine::Innk => (
+            open_innk(&site.innk_config)?,
+            site.innk_config.base_path,
+            None,
+        ),
+        SiteEngine::Hugo => {
+            ensure!(
+                !site.hugo_config.base_path.is_empty(),
+                "서버 설정에서 사이트 탭을 열고 블로그 서버와 폴더를 등록하세요."
+            );
+            let hugo = site.hugo_config;
+            let store = Store::sftp(workspace_sftp()?, &hugo.base_path)?;
+            (
+                Workspace::configured_hugo(store, &hugo.hidden_path, &hugo.image_path)?,
+                hugo.base_path.clone(),
+                Some(hugo),
+            )
+        }
+    };
+    workspace.info.server_id = Some(server_id.into());
+    let opened = OpenedWorkspace {
+        site: workspace.info.clone(),
+        root,
+        shortcuts: active.shortcuts,
+        plugin_local_path: if hugo.is_some() {
+            active.plugin_local_path
+        } else {
+            String::new()
+        },
+        hugo,
+    };
+    Ok((workspace, opened))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::config::{ServerEntry, SshConfig};
+
+    #[test]
+    fn launcher_receives_only_names_ids_and_last_selection() {
+        let config = AppConfig {
+            active_server: "a".into(),
+            servers: vec![
+                ServerEntry {
+                    id: "a".into(),
+                    name: "작업실".into(),
+                    ssh_config: SshConfig {
+                        host: "test.local".into(),
+                        ..Default::default()
+                    },
+                },
+                ServerEntry {
+                    id: "b".into(),
+                    ssh_config: SshConfig {
+                        host: "second.local".into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            serde_json::to_value(sites(&config)).unwrap(),
+            serde_json::json!([
+                {"id":"a", "name":"작업실","recent":true},
+                {"id":"b", "name":"second.local","recent":false},
+            ])
+        );
+    }
+
+    #[test]
+    #[ignore = "python tests/loopback_sftp.py"]
+    fn saved_sites_follow_the_server_and_do_not_mix_settings() -> Result<()> {
+        use crate::types::config::ClientConfig;
+        use std::{env, fs};
+        let file = ClientConfig::get_config_path()?;
+        ensure!(!file.exists(), "test requires an empty temporary home");
+        let server = |id: &str, port: u16| ServerEntry {
+            id: id.into(),
+            name: format!("QA {id}"),
+            ssh_config: SshConfig {
+                host: "127.0.0.1".into(),
+                port: port.to_string(),
+                username: "editor".into(),
+                password: "test-only".into(),
+            },
+        };
+        let innk = server("innk", env::var("WORKSPACE_TEST_PORT")?.parse()?);
+        let hugo = server("hugo", env::var("WORKSPACE_HUGO_PORT")?.parse()?);
+        let config = config_service::save_servers(vec![hugo, innk])?;
+        assert_eq!(config.active_server, "hugo");
+        assert!(open_server("missing").is_err());
+        let (legacy, info) = open_server("hugo")?;
+        assert!(info.site.hugo_tools);
+        assert_eq!(info.hugo.unwrap().content_paths, ["blog"]);
+        assert_eq!(legacy.read("blog/same.md")?.text, "Hugo");
+        drop(legacy);
+        config_service::disconnect();
+
+        let (workspace, info) = open_server("innk")?;
+        assert_eq!(info.site.profile, WorkspaceProfile::Innk);
+        assert!(!info.site.hugo_tools && info.hugo.is_none());
+        assert_eq!(workspace.read("blog/same.md")?.text, "innk");
+        assert!(config_service::get_hugo_config().is_err());
+        assert!(crate::services::setup_service::validate_hugo_project("/site").is_err());
+        assert!(crate::services::plugin_service::list_all_plugins("").is_err());
+        let opened = serde_json::to_string(&info)?;
+        for term in [
+            "ssh_config",
+            "test-only",
+            "site_source",
+            "hugo_config",
+            "extension",
+        ] {
+            assert!(!opened.contains(term));
+        }
+        assert_eq!(ClientConfig::load_from_file()?.active_server, "innk");
+        drop(workspace);
+        let mut site = config_service::get_app_config()?.to_server_config();
+        site.shortcuts.insert("save".into(), vec!["Ctrl+S".into()]);
+        assert!(config_service::save_site("hugo", site.clone()).is_err());
+        let saved = config_service::save_site("innk", site.clone())?;
+        assert!(!serde_json::to_string(&saved)?.contains("site_source"));
+        config_service::disconnect();
+        let (workspace, info) = open_server("innk")?;
+        assert_eq!(info.shortcuts["save"], ["Ctrl+S"]);
+        drop(workspace);
+        config_service::disconnect();
+        let (workspace, info) = open_server("hugo")?;
+        assert!(info.shortcuts.is_empty());
+        assert_eq!(workspace.read("blog/same.md")?.text, "Hugo");
+        drop(workspace);
+        config_service::disconnect();
+        assert!(!fs::read_to_string(file)?.contains("test-only"));
+        Ok(())
+    }
+}

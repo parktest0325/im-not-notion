@@ -1,22 +1,15 @@
 <script lang="ts">
-    import SettingsPopup from "./SettingsPopup.svelte";
-        import RebootPopup from "./RebootPopup.svelte";
+  import RebootPopup from "./RebootPopup.svelte";
   import { Settings, SquareTerminal, FolderOpen, Puzzle, Power } from "lucide-svelte";
   import TerminalPopup from "./TerminalPopup.svelte";
   import PluginPanel from "./PluginPanel.svelte";
   import FileExplorerPopup from "./FileExplorerPopup.svelte";
-  import { getContext } from "svelte";
-  import { GLOBAL_FUNCTIONS } from "../context";
-
-  const { refreshList } = getContext<{ refreshList: () => void }>(GLOBAL_FUNCTIONS);
-
-  let bSetting: boolean;
+  export let toggleSettings: () => void;
   let bReboot: boolean;
   let bTerminal: boolean;
   let bPlugin: boolean;
   let bExplorer: boolean;
 
-  function toggleSettings() { bSetting = !bSetting; }
   function toggleReboot() { bReboot = !bReboot; }
   function toggleTerminal() { bTerminal = !bTerminal; }
   function togglePlugin() { bPlugin = !bPlugin; }
@@ -45,7 +38,6 @@
   </button>
 </div>
 
-<SettingsPopup show={bSetting} closeSettings={toggleSettings} onServerSwitch={refreshList} />
 <RebootPopup show={bReboot} closeReboot={toggleReboot} />
 <TerminalPopup show={bTerminal} closeTerminal={toggleTerminal} />
 <FileExplorerPopup show={bExplorer} closeExplorer={toggleExplorer} />

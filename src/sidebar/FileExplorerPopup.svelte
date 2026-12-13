@@ -333,8 +333,9 @@
     await saveSettings();
   }
 
-  function handleBackdropClick(e: MouseEvent) {
-    if (e.target === e.currentTarget) closeExplorer();
+  function focusRename(input: HTMLInputElement) {
+    input.focus();
+    input.select();
   }
 
   function fmtSize(bytes: number, isDir: boolean): string {
@@ -353,9 +354,9 @@
 <svelte:window on:click={closeContextMenu} />
 
 {#if show}
-<div class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center"
-     on:click={handleBackdropClick} role="dialog">
-  <div class="modal-surface rounded-lg w-[80vw] h-[80vh] max-w-5xl flex flex-col"
+<div class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center" role="dialog" aria-label="File explorer">
+  <button type="button" class="absolute inset-0 w-full h-full" aria-label="Close file explorer" on:click={closeExplorer}></button>
+  <div class="relative modal-surface rounded-lg w-[80vw] h-[80vh] max-w-5xl flex flex-col"
        class:ring-2={isDragOver} class:ring-blue-500={isDragOver}>
     <!-- Header -->
     <div class="flex items-center gap-2 px-4 py-3 border-b modal-divider">
@@ -410,7 +411,7 @@
                              if (e.key === "Enter") commitRename();
                              if (e.key === "Escape") renamingName = null;
                            }}
-                           autofocus />
+                           use:focusRename />
                   {:else}
                     {entry.name}
                   {/if}
@@ -438,7 +439,7 @@
   {@const menuName = contextMenu.name}
   <div class="fixed z-[100] modal-surface rounded shadow-lg text-xs min-w-[160px]"
        style="left: {contextMenu.x}px; top: {contextMenu.y}px"
-       on:click|stopPropagation role="menu">
+       role="group" aria-label="File actions">
     <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={downloadSelected}>
       ⬇ Download ({selected.size})
     </button>

@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "node --test tests/frontmatter.test.mjs",
     "tauri": "tauri",
     "typeshare": "typeshare ./src-tauri --lang=typescript --output-file=src/types/generated.ts"
   },
@@ -26,7 +27,8 @@
     "@xterm/xterm": "^6.0.0",
     "codemirror": "^6.0.2",
     "lucide-svelte": "^1.0.1",
-    "uuid": "^9.0.1"
+    "uuid": "^9.0.1",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@iconify/tailwind": "^0.1.4",

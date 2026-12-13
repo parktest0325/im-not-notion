@@ -1,24 +1,38 @@
-use tauri::command;
-use tauri::ipc::InvokeError;
+use super::workspace_command::{while_closed, Response, Shared};
 use crate::services::config_service::{
-    load_app_config, save_app_config,
+    self, get_download_path as get_dl_path, save_download_path as save_dl_path,
     save_plugin_local_path as save_plugin_path,
-    save_download_path as save_dl_path,
-    get_download_path as get_dl_path,
 };
-use crate::types::config::AppConfig;
+use crate::types::config::{AppConfig, ServerConfig, ServerEntry};
 use crate::utils::IntoInvokeError;
+use tauri::{command, ipc::InvokeError};
 
-/// 설정 로드: 로컬 + SSH 연결되어 있으면 서버 설정도 병합
+/// CMS-05. The full list is needed only in the settings dialog.
 #[command]
-pub fn load_config() -> Result<AppConfig, InvokeError> {
-    load_app_config().into_invoke_err()
+pub async fn load_config(state: Shared<'_>) -> Response<AppConfig> {
+    while_closed(state, config_service::get_app_config).await
 }
 
-/// 설정 저장: 로컬 저장 → SSH 연결 → 서버 저장
 #[command]
-pub fn save_config(config: AppConfig) -> Result<(), InvokeError> {
-    save_app_config(config).into_invoke_err()
+pub async fn save_servers(state: Shared<'_>, servers: Vec<ServerEntry>) -> Response<AppConfig> {
+    while_closed(state, move || config_service::save_servers(servers)).await
+}
+
+#[command]
+pub async fn switch_server(state: Shared<'_>, server_id: String) -> Response<AppConfig> {
+    while_closed(state, move || {
+        config_service::connect_saved_server(&server_id)
+    })
+    .await
+}
+
+#[command]
+pub async fn save_config(
+    state: Shared<'_>,
+    server_id: String,
+    site: ServerConfig,
+) -> Response<AppConfig> {
+    while_closed(state, move || config_service::save_site(&server_id, site)).await
 }
 
 /// 플러그인 로컬 경로 저장 (ClientConfig만 업데이트)
@@ -43,10 +57,4 @@ pub fn get_download_path() -> String {
 #[command]
 pub fn check_connection() -> bool {
     crate::services::ssh_service::is_ssh_connected()
-}
-
-/// 서버 전환: servers 목록 반영 → active_server 변경 → 재연결 → 서버 설정 로드
-#[command]
-pub fn switch_server(servers: Vec<crate::types::config::ServerEntry>, server_id: String) -> Result<AppConfig, InvokeError> {
-    crate::services::config_service::switch_server(servers, server_id).into_invoke_err()
 }

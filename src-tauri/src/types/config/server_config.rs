@@ -1,16 +1,16 @@
+use super::{cms_config::SiteEngine, CmsConfig};
+use anyhow::{ensure, Context, Result};
+use im_not_notion::{sftp_file::write_checked, workspace::Conflict};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use anyhow::{Result, Context};
+use serde_json::{json, Value};
 use ssh2::Sftp;
-use std::io::{Read, Write};
-use std::path::Path;
-
-use super::CmsConfig;
+use std::{collections::HashMap, io::Read, path::Path};
+use typeshare::typeshare;
 
 const SERVER_CONFIG_PATH: &str = ".inn_server_config.json";
 
-/// 서버(SSH)에 저장되는 설정
-/// 파일 위치: ~/.inn_server_config.json
+/// CMS-03/05. Site settings stored in the selected server's SFTP home.
+#[typeshare]
 #[derive(Serialize, Deserialize, Default, Debug, Clone)]
 pub struct ServerConfig {
     #[serde(default)]
@@ -20,41 +20,112 @@ pub struct ServerConfig {
 }
 
 impl ServerConfig {
-    pub fn load_from_sftp(sftp: &Sftp, home_path: &str) -> Result<Self> {
-        let config_path = format!("{}/{}", home_path, SERVER_CONFIG_PATH);
+    pub fn load_from_sftp(sftp: &Sftp, home_path: &str) -> Result<(Self, Option<String>)> {
+        let config_path = format!("{home_path}/{SERVER_CONFIG_PATH}");
         let path = Path::new(&config_path);
-
-        // 파일이 없으면 기본값 반환
-        if sftp.stat(path).is_err() {
-            return Ok(ServerConfig::default());
+        match sftp.lstat(path) {
+            Err(error) if matches!(error.code(), ssh2::ErrorCode::SFTP(2 | 10)) => {
+                return Ok((Self::default(), None))
+            }
+            Err(error) => return Err(error).context("서버 설정 파일을 확인할 수 없습니다."),
+            Ok(meta) => ensure!(meta.is_file(), "사이트 설정은 일반 파일이어야 합니다."),
         }
-
-        let mut file = sftp.open(path)
-            .context(format!("Failed to open server config: {}", config_path))?;
-
         let mut content = String::new();
-        file.read_to_string(&mut content)
-            .context("Failed to read server config")?;
-
-        let config: ServerConfig = serde_json::from_str(&content)
-            .context("Failed to deserialize ServerConfig from JSON")?;
-
-        Ok(config)
+        sftp.open(path)?.read_to_string(&mut content)?;
+        let config = serde_json::from_str(&content)
+            .context("서버의 .inn_server_config.json 파일을 확인하세요.")?;
+        Ok((config, Some(content)))
     }
 
-    pub fn save_to_sftp(&self, sftp: &Sftp, home_path: &str) -> Result<()> {
-        let config_path = format!("{}/{}", home_path, SERVER_CONFIG_PATH);
-        let path = Path::new(&config_path);
+    // Only change the selected engine and shortcuts. Preserve unrelated extension fields
+    // and a previous engine's settings, but never apply them to the current workspace.
+    fn encode(&self, previous: Option<&str>) -> Result<String> {
+        let mut value: Value = previous
+            .map(serde_json::from_str)
+            .transpose()?
+            .unwrap_or_else(|| json!({}));
+        let cms = &mut value["cms_config"];
+        cms["engine"] = serde_json::to_value(self.cms_config.engine)?;
+        let (name, fields) = match self.cms_config.engine {
+            SiteEngine::Innk => (
+                "innk_config",
+                serde_json::to_value(&self.cms_config.innk_config)?,
+            ),
+            SiteEngine::Hugo => (
+                "hugo_config",
+                serde_json::to_value(&self.cms_config.hugo_config)?,
+            ),
+        };
+        let selected = &mut cms[name];
+        for (key, field) in fields.as_object().context("잘못된 사이트 설정입니다.")? {
+            selected[key] = field.clone();
+        }
+        if self.cms_config.engine == SiteEngine::Hugo {
+            if let Some(object) = selected.as_object_mut() {
+                object.remove("content_path");
+            }
+        }
+        value["shortcuts"] = serde_json::to_value(&self.shortcuts)?;
+        Ok(serde_json::to_string_pretty(&value)?)
+    }
 
-        let mut file = sftp.create(path)
-            .context(format!("Failed to create server config: {}", config_path))?;
+    pub fn save_to_sftp(
+        &self,
+        sftp: &Sftp,
+        home_path: &str,
+        previous: Option<&str>,
+    ) -> Result<String> {
+        let config_path = format!("{home_path}/{SERVER_CONFIG_PATH}");
+        let content = self.encode(previous)?;
+        write_checked(
+            sftp,
+            Path::new(&config_path),
+            content.as_bytes(),
+            previous,
+            0o600,
+        )
+        .map_err(|error| {
+            if error.is::<Conflict>() {
+                error.context("서버 설정이 변경되었습니다. 사이트 탭을 다시 여세요.")
+            } else {
+                error
+            }
+        })?;
+        Ok(content)
+    }
+}
 
-        let content = serde_json::to_string_pretty(self)
-            .context("Failed to serialize ServerConfig to JSON")?;
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-        file.write_all(content.as_bytes())
-            .context("Failed to write server config")?;
-
-        Ok(())
+    #[test]
+    fn site_save_updates_only_the_selected_binding_and_shortcuts() {
+        let old =
+            r#"{"custom":42,"cms_config":{"hugo_config":{"content_path":"old","extra":true}}}"#;
+        let mut config: ServerConfig = serde_json::from_str(old).unwrap();
+        config.cms_config.engine = SiteEngine::Innk;
+        config.cms_config.innk_config.base_path = "/innk".into();
+        let serialized = config.encode(Some(old)).unwrap();
+        let value: Value = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(value["custom"], 42);
+        assert_eq!(value["cms_config"]["engine"], "innk");
+        assert_eq!(value["cms_config"]["hugo_config"]["content_path"], "old");
+        config.cms_config.engine = SiteEngine::Hugo;
+        let back: Value = serde_json::from_str(&config.encode(Some(&serialized)).unwrap()).unwrap();
+        assert_eq!(back["cms_config"]["innk_config"]["base_path"], "/innk");
+        assert_eq!(
+            back["cms_config"]["hugo_config"]["content_paths"],
+            json!(["old"])
+        );
+        assert_eq!(back["cms_config"]["hugo_config"]["extra"], true);
+        assert!(back["cms_config"]["hugo_config"]
+            .get("content_path")
+            .is_none());
+        assert!(
+            serde_json::from_str::<Value>(&config.encode(None).unwrap()).unwrap()["cms_config"]
+                .get("innk_config")
+                .is_none()
+        );
     }
 }

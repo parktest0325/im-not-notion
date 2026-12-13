@@ -4,9 +4,7 @@
     import { relativeFilePath, selectedCursor, draggingInfo, isEditingFileName, renamingPath, addToast, treeExpandSignal, treeContextMenu, renameOpenTabs } from "../stores";
     import { dropTargetPath, onNodePointerDown, HOVER_EXPAND_MS } from "./treeDrag";
     import { onDestroy } from "svelte";
-    import { type GlobalFunctions, GLOBAL_FUNCTIONS } from "../context";
-    import { invoke } from "@tauri-apps/api/core";
-    import { getContext } from "svelte";
+    import { hugoTree } from "../workspace/session";
     import { NodeType, type FileSystemNode } from "../types/setting";
     import FolderClose from '../resource/InvaderClose.svelte';
     import FolderOpen from '../resource/InvaderOpen.svelte';
@@ -15,8 +13,7 @@
     export let node: FileSystemNode;
     let filenameInput: HTMLInputElement;
 
-    // getContext를 사용하여 전역 함수를 가져옴
-    const { refreshList } = getContext<GlobalFunctions>(GLOBAL_FUNCTIONS);
+    const { refreshList, canChange, mutate } = hugoTree();
 
     const isExpanded = writable(false);
 
@@ -65,9 +62,10 @@
             isEditingFileName.set(false);
             event.preventDefault(); // 이벤트의 기본 동작 방지
             event.stopPropagation(); // 이벤트의 전파 방지
+            if (!canChange()) { editableName = node.name; return; }
             try {
                 const dstPath = path + editableName;
-                await invoke("move_file_or_folder", {
+                await mutate("move_file_or_folder", {
                     src: filePath,
                     dst: dstPath,
                 });

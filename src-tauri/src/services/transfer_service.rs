@@ -35,6 +35,7 @@ pub enum ConflictPolicy {
 pub struct ConflictItem {
     pub name: String,        // basename
     pub is_dir: bool,
+    #[typeshare(serialized_as = "f64")]
     pub size: u64,
 }
 
@@ -43,7 +44,9 @@ pub struct ConflictItem {
 pub struct TransferProgress {
     pub id: String,
     pub phase: String,           // "packing" | "uploading" | "extracting" | "downloading" | "cleanup" | "done" | "error"
+    #[typeshare(serialized_as = "f64")]
     pub current_bytes: u64,
+    #[typeshare(serialized_as = "f64")]
     pub total_bytes: u64,
     pub files_done: u32,
     pub files_total: u32,

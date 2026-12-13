@@ -142,7 +142,7 @@
       config.cms_config.hugo_config.content_paths = ["posts"];
       config.cms_config.hugo_config.image_path = "static";
       // URL 자동 세팅: https:// + SSH host
-      const activeServer = config.servers.find(s => s.id === config.active_server);
+      const activeServer = config.servers?.find(s => s.id === config.active_server);
       if (activeServer?.ssh_config?.host) {
         config.cms_config.hugo_config.url = `https://${activeServer.ssh_config.host}`;
       }
@@ -164,22 +164,14 @@
     successMessage = "";
 
     try {
-      // 1. Save current config (saves SSH settings + connects SSH)
-      await invoke("save_config", { config });
-
-      // 2. Reload config (loads server config from ~/.inn_server_config.json)
-      const loaded: AppConfig = await invoke("load_config");
-      config = { ...config, cms_config: loaded.cms_config };
-      config = config;
-
-      // 3. Validate loaded server config
+      // The site tab already loaded the saved server. Validation does not write settings.
       const hugo = config.cms_config.hugo_config;
       if (!hugo.base_path || !hugo.content_paths || hugo.content_paths.length === 0) {
         errorMessage = "Server config not found. ~/.inn_server_config.json is missing or incomplete.";
         return;
       }
 
-      // 4. Validate Hugo project exists at base_path
+      // Validate the existing project before saving.
       const isValid: boolean = await invoke("validate_hugo_project_cmd", { path: hugo.base_path });
       if (!isValid) {
         errorMessage = `Not a valid Hugo project at ${hugo.base_path}.`;

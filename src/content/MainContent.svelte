@@ -1,27 +1,33 @@
 <script lang="ts">
   import { isConnected, relativeFilePath, selectedCursor, isEditingContent, addToast, gotoLine, lastSavedAt, url } from "../stores";
   import { invoke } from "@tauri-apps/api/core";
-  import { v4 as uuidv4 } from "uuid";
+  import { ask } from "@tauri-apps/plugin-dialog";
+  import { ImagePlus, Settings2, Pencil, Save } from "lucide-svelte";
+  import { WorkspaceProfile } from "../types/generated";
+  import { session } from "../workspace/session";
+  import { bodyStart, imageChange } from "../workspace/frontmatter";
+  import { relative, describe, conflict } from "../workspace/api";
+  import Properties from "../workspace/Properties.svelte";
   import { tick, onMount, onDestroy } from "svelte";
   import { get } from "svelte/store";
   import SavePopup from "./SavePopup.svelte";
   import LogoSVG from "../resource/LogoSVG.svelte";
   import { registerAction, unregisterAction } from "../shortcut";
 
+  import { markdownExtensions, innHighlight, resolveFenceLanguage } from "./markdownEditor";
   // CodeMirror
-  import { EditorView, keymap, drawSelection, Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
+  import { EditorView, keymap, Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
   import type { DecorationSet, ViewUpdate } from "@codemirror/view";
-  import { EditorState, EditorSelection, Compartment, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
-  import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from "@codemirror/commands";
-  import { indentUnit } from "@codemirror/language";
-  import { search, searchKeymap, searchPanelOpen } from "@codemirror/search";
+  import { EditorState, Compartment, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
+  import { searchPanelOpen } from "@codemirror/search";
   import { markdown } from "@codemirror/lang-markdown";
-  import { languages } from "@codemirror/language-data";
-  import { syntaxHighlighting, HighlightStyle, syntaxTree, LanguageDescription, StreamLanguage } from "@codemirror/language";
-  import type { Language } from "@codemirror/language";
-  import { tags, highlightCode } from "@lezer/highlight";
-  import { StyleModule } from "style-mod";
+  import { syntaxTree } from "@codemirror/language";
+  import { highlightCode } from "@lezer/highlight";
 
+  const { api, site, current, busy, dirty, properties } = session();
+  let conflictMessage = "";
+  let autoSaveError = "";
+  let imageInput: HTMLInputElement;
   let fileContent: string = "";
   let editable: boolean = false;
   let showDialog: boolean = false;
@@ -53,203 +59,6 @@
   let view: EditorView | null = null;
   const editableCompartment = new Compartment();
 
-  // 앱 CSS 변수 기반 테마
-  const innTheme = EditorView.theme({
-    "&": {
-      backgroundColor: "var(--content-bg-color)",
-      color: "var(--reverse-primary-color)",
-      height: "100%",
-      fontSize: "inherit",
-      border: "1px solid var(--border-color)",
-      borderRadius: "8px",
-    },
-    "&.cm-focused": {
-      outline: "none",
-    },
-    ".cm-scroller": {
-      fontFamily: "inherit",
-      lineHeight: "inherit",
-      overflow: "auto",
-    },
-    ".cm-content": {
-      padding: "1rem",
-      whiteSpace: "pre-wrap",
-      wordBreak: "break-all",
-      // drawSelection이 .cm-cursor를 그리므로 네이티브 캐럿은 숨김
-      caretColor: "transparent",
-    },
-    ".cm-line": {
-      padding: "0",
-    },
-    ".cm-gutters": {
-      display: "none",
-    },
-    ".cm-cursor": {
-      borderLeftColor: "var(--accent-color)",
-      borderLeftWidth: "3px",
-    },
-    ".cm-selectionBackground": {
-      backgroundColor: "rgba(45, 212, 191, 0.22) !important",
-    },
-    "&.cm-focused .cm-selectionBackground": {
-      backgroundColor: "rgba(45, 212, 191, 0.3) !important",
-    },
-    // 선택 레이어를 콘텐츠 위로 — 기본(-2)에서는 코드블록 줄의 불투명
-    // 배경에 가려 선택 영역이 보이지 않는다 (색이 반투명이라 텍스트 위에 얹혀도 자연스러움)
-    ".cm-selectionLayer": {
-      zIndex: "1 !important",
-      pointerEvents: "none",
-    },
-    // 검색 하이라이트
-    ".cm-searchMatch": {
-      backgroundColor: "var(--search-match-bg)",
-      borderRadius: "2px",
-    },
-    ".cm-searchMatch.cm-searchMatch-selected": {
-      backgroundColor: "var(--search-match-current-bg)",
-    },
-    // 검색 패널
-    ".cm-panel.cm-search": {
-      backgroundColor: "var(--search-bar-bg)",
-      borderBottom: "1px solid var(--search-bar-border)",
-      padding: "4px 8px",
-    },
-    ".cm-panel.cm-search input": {
-      backgroundColor: "var(--input-bg-color)",
-      color: "var(--reverse-primary-color)",
-      border: "1px solid var(--border-color)",
-      borderRadius: "3px",
-      padding: "2px 6px",
-      fontSize: "0.8rem",
-      outline: "none",
-    },
-    ".cm-panel.cm-search input:focus": {
-      borderColor: "var(--highlight-color)",
-    },
-    ".cm-panel.cm-search button": {
-      backgroundColor: "transparent",
-      color: "var(--reverse-primary-color)",
-      border: "1px solid var(--border-color)",
-      borderRadius: "3px",
-      padding: "2px 8px",
-      fontSize: "0.75rem",
-      cursor: "pointer",
-    },
-    ".cm-panel.cm-search button:hover": {
-      backgroundColor: "var(--button-hover-bg-color)",
-    },
-    ".cm-panel.cm-search label": {
-      color: "var(--reverse-secondary-color)",
-      fontSize: "0.75rem",
-    },
-    ".cm-panel.cm-search .cm-button": {
-      backgroundImage: "none",
-    },
-    // 인라인 이미지 위젯
-    ".cm-inline-img-wrap": {
-      position: "relative",
-      display: "block",
-      width: "fit-content",
-      maxWidth: "min(100%, 720px)",
-      margin: "0.5rem 0",
-    },
-    ".cm-inline-img": {
-      display: "block",
-      maxWidth: "100%",
-      maxHeight: "60vh",
-      borderRadius: "8px",
-      border: "1px solid var(--border-color)",
-    },
-    ".cm-inline-img-broken": {
-      opacity: "0.55",
-    },
-    // </> 로 열린 이미지 마크다운 코드 (숨김 파일과 같은 주황 계열)
-    ".cm-img-code-text": {
-      color: "var(--reverse-third-color)",
-    },
-    // ``` 코드블록 줄 배경 (배경과 구분되도록 테두리 포함)
-    ".cm-codeblock-line": {
-      backgroundColor: "var(--code-block-bg)",
-      borderLeft: "1px solid var(--code-block-border)",
-      borderRight: "1px solid var(--code-block-border)",
-      paddingLeft: "0.75rem",
-      paddingRight: "0.75rem",
-    },
-    ".cm-codeblock-first": {
-      borderTop: "1px solid var(--code-block-border)",
-      borderTopLeftRadius: "8px",
-      borderTopRightRadius: "8px",
-    },
-    ".cm-codeblock-last": {
-      borderBottom: "1px solid var(--code-block-border)",
-      borderBottomLeftRadius: "8px",
-      borderBottomRightRadius: "8px",
-    },
-    // 호버 시 나타나는 코드 편집 버튼
-    ".cm-img-code-btn": {
-      position: "absolute",
-      top: "8px",
-      right: "8px",
-      padding: "2px 8px",
-      fontSize: "11px",
-      fontFamily: "var(--font-mono)",
-      backgroundColor: "var(--popup-bg-color)",
-      color: "var(--reverse-secondary-color)",
-      border: "1px solid var(--border-color)",
-      borderRadius: "6px",
-      cursor: "pointer",
-      opacity: "0",
-      transition: "opacity 0.15s",
-      boxShadow: "var(--shadow-toast)",
-    },
-    ".cm-inline-img-wrap:hover .cm-img-code-btn": {
-      opacity: "0.95",
-    },
-    ".cm-img-code-btn:hover": {
-      backgroundColor: "var(--button-hover-bg-color)",
-    },
-  });
-
-  /** 선택 영역을 마커로 감싸거나(볼드/이탤릭/코드/밑줄), 이미 감싸져 있으면 제거 */
-  function toggleWrap(v: EditorView, open: string, close: string = open): boolean {
-    const openLen = open.length;
-    const closeLen = close.length;
-    v.dispatch(
-      v.state.changeByRange((range) => {
-        const { from, to } = range;
-        const selText = v.state.sliceDoc(from, to);
-        // 선택 안에 마커 포함: "**text**" 전체를 선택한 경우 → 마커 제거
-        if (selText.length >= openLen + closeLen && selText.startsWith(open) && selText.endsWith(close)) {
-          return {
-            changes: { from, to, insert: selText.slice(openLen, selText.length - closeLen) },
-            range: EditorSelection.range(from, to - openLen - closeLen),
-          };
-        }
-        // 선택 밖에 마커가 감싸고 있는 경우: **|text|** → 마커 제거
-        const before = v.state.sliceDoc(Math.max(0, from - openLen), from);
-        const after = v.state.sliceDoc(to, Math.min(v.state.doc.length, to + closeLen));
-        if (before === open && after === close) {
-          return {
-            changes: [
-              { from: from - openLen, to: from },
-              { from: to, to: to + closeLen },
-            ],
-            range: EditorSelection.range(from - openLen, to - openLen),
-          };
-        }
-        // 감싸기
-        return {
-          changes: [
-            { from, insert: open },
-            { from: to, insert: close },
-          ],
-          range: EditorSelection.range(from + openLen, to + openLen),
-        };
-      }),
-    );
-    return true;
-  }
-
   function createEditorView() {
     if (view) {
       view.destroy();
@@ -259,49 +68,23 @@
 
     const state = EditorState.create({
       doc: fileContent,
+      selection: { anchor: targetLine < 0 ? bodyStart(fileContent) : 0 },
       extensions: [
         editableCompartment.of(EditorView.editable.of(editable)),
-        innTheme,
-        history(),
-        // codeLanguages: ``` 코드블록 내부를 언어별로 하이라이팅 (별칭/tree 포함)
-        markdown({
-          codeLanguages: (info) => {
-            const r = resolveFenceLanguage(info);
-            return r?.lang ?? r?.desc ?? null;
-          },
-        }),
-        syntaxHighlighting(innHighlight),
-        codeBlockPlugin,
-        search(),
-        // 커서/선택 영역을 CM이 직접 그리도록 (네이티브 캐럿은 1px 고정이라
-        // .cm-cursor 두께/색 스타일이 적용되지 않는다)
-        drawSelection(),
         // 이미지 문법을 실제 이미지로 렌더링 (</> 버튼으로 코드 편집)
         revealedImageRange,
         inlineImagePlugin,
-        // Tab 들여쓰기 단위: 스페이스 2칸
-        indentUnit.of("  "),
         keymap.of([
           // Ctrl+S / Cmd+S → 저장
           { key: "Mod-s", run: () => { if (editable) showDialog = true; return true; } },
-          // 마크다운 서식 토글
-          { key: "Mod-b", run: (v) => toggleWrap(v, "**") },
-          { key: "Mod-i", run: (v) => toggleWrap(v, "*") },
-          { key: "Mod-m", run: (v) => toggleWrap(v, "`") },
-          // 밑줄은 md 표준에 없어 HTML 태그 사용
-          { key: "Mod-u", run: (v) => toggleWrap(v, "<u>", "</u>") },
-          // Tab/Shift+Tab: 줄 맨 앞 스페이스 2칸 추가/제거 (여러 줄 지원)
-          { key: "Tab", run: indentMore, shift: indentLess },
           // Escape → exit edit (검색 패널이 열려있으면 searchKeymap이 먼저 닫도록 양보)
           { key: "Escape", run: (v) => {
             if (searchPanelOpen(v.state)) return false;
             if (editable) { tryExitEdit(); return true; }
             return false;
           }},
-          ...searchKeymap,
-          ...defaultKeymap,
-          ...historyKeymap,
         ]),
+        ...markdownExtensions(),
         // 문서 변경 감지
         EditorView.updateListener.of(update => {
           if (update.docChanged) {
@@ -314,8 +97,6 @@
         EditorView.domEventHandlers({
           paste: handlePaste,
         }),
-        // 줄바꿈
-        EditorView.lineWrapping,
       ],
     });
 
@@ -331,7 +112,7 @@
   //       and would cause infinite re-runs when createEditorView sets `view`.
 
   function handlePreviewDblClick(e: MouseEvent) {
-    if ($relativeFilePath != "") {
+    if ($current && $relativeFilePath != "") {
       const target = (e.target as HTMLElement).closest('[data-line]');
       targetLine = target ? parseInt(target.getAttribute('data-line')!) : 0;
       // 클릭한 줄의 뷰포트 내 상대 위치 (0=상단, 1=하단)
@@ -356,6 +137,10 @@
           view.focus();
           requestAnimationFrame(() => {
             if (!view) return;
+            if (targetLine < 0) {
+              view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) });
+              return;
+            }
             const lineNum = Math.min(targetLine + 1, view.state.doc.lines);
             const line = view.state.doc.line(lineNum);
             const vpHeight = view.scrollDOM.clientHeight;
@@ -406,7 +191,28 @@
 
   // --- Unsaved changes ---
 
+  $: $dirty = isContentChanged;
+
+  function applyProperties(next: string) {
+    if (!view) return;
+    // Replace only the changed range so Ctrl+Z and the cursor remain useful.
+    const old = view.state.doc.toString();
+    if (old === next) return;
+    let start = 0, end = 0;
+    const common = Math.min(old.length, next.length);
+    while (start < common && old[start] === next[start]) start++;
+    while (end < common - start && old[old.length-end-1] === next[next.length-end-1]) end++;
+    view.dispatch({ changes: { from: start, to: old.length-end, insert: next.slice(start, next.length-end) } });
+  }
+
+  async function reloadExternal() {
+    if (!await ask("편집한 내용을 버리고 저장된 파일을 다시 읽을까요?")) return;
+    editable = false;
+    await getFileContent(currentFilePath);
+  }
+
   function tryExitEdit() {
+    if ($busy) return;
     if (isContentChanged) {
       stopAutoSave();
       unsavedAction = "exit";
@@ -418,6 +224,11 @@
 
   function handleFilePathChange(newPath: string) {
     if (!newPath || newPath === currentFilePath) return;
+    if ($busy && currentFilePath) {
+      relativeFilePath.set(currentFilePath);
+      selectedCursor.set(currentFilePath);
+      return;
+    }
 
     if (editable && isContentChanged) {
       stopAutoSave();
@@ -509,6 +320,9 @@
     stopAutoSave();
     loadSeq++; // 진행 중인 로드 응답 무효화
     currentFilePath = "";
+    $current = null;
+    conflictMessage = "";
+    autoSaveError = "";
     fileContent = "";
     isContentChanged = false;
     editable = false;
@@ -650,7 +464,7 @@
     const inner = codeInnerLines(block);
     const lang = fenceLang(block.lines[0].text);
     const code = inner.map((l) => l.text).join("\n");
-    const key = `${lang} ${code}`;
+    const key = `${lang}\0${code}`;
     const cached = hlCache.get(key);
     if (cached) return cached;
     void scheduleHighlight(key, lang, code);
@@ -686,14 +500,30 @@
     }
   }
 
-  /** 상대 경로 이미지는 설정된 블로그 URL 기준으로 해석 */
-  function resolveImageSrc(src: string, baseUrl: string): string {
-    if (/^(https?:)?\/\//.test(src) || src.startsWith("data:")) return src;
-    try {
-      return new URL(src, baseUrl).toString();
-    } catch {
-      return src;
+  // CMS-08. Load local/remote attachments from the open workspace, including drafts.
+  type PreviewSource = { link: string; path: string };
+  function loadPreview(image: HTMLImageElement, source: PreviewSource) {
+    let generation = 0;
+    async function update({ link, path }: PreviewSource) {
+      const request = ++generation;
+      if (/^(https?:)?\/\//.test(link) || link.startsWith("data:image/")) {
+        image.src = link;
+        return;
+      }
+      try {
+        const src = await api.image(relative(path), link);
+        if (generation === request) image.src = src;
+      } catch {
+        if (generation !== request) return;
+        const base = get(url);
+        if (site.hugo_tools && base) {
+          try { image.src = new URL(link, base).toString(); return; } catch { /* show Markdown */ }
+        }
+        image.dispatchEvent(new Event("error"));
+      }
     }
+    update(source);
+    return { update, destroy: () => { generation++; } };
   }
 
   function onPreviewImgError(e: Event) {
@@ -704,128 +534,6 @@
     fallback.textContent = `![${img.alt}](${img.dataset.rawSrc ?? img.src})`;
     img.replaceWith(fallback);
   }
-
-  // --- 신택스 하이라이팅 (마크다운 + 코드블록 내부 언어) ---
-
-  const innHighlight = HighlightStyle.define([
-    { tag: tags.heading, color: "var(--accent-strong)", fontWeight: "700" },
-    { tag: tags.strong, fontWeight: "700" },
-    { tag: tags.emphasis, fontStyle: "italic" },
-    { tag: tags.strikethrough, textDecoration: "line-through" },
-    { tag: [tags.link, tags.url], color: "var(--accent-color)" },
-    { tag: tags.quote, color: "var(--code-comment)" },
-    { tag: tags.keyword, color: "var(--code-keyword)" },
-    { tag: [tags.string, tags.special(tags.string)], color: "var(--code-string)" },
-    { tag: [tags.comment, tags.meta], color: "var(--code-comment)", fontStyle: "italic" },
-    { tag: [tags.number, tags.bool, tags.atom], color: "var(--code-number)" },
-    { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.className], color: "var(--code-fn)" },
-    { tag: [tags.typeName, tags.standard(tags.tagName), tags.tagName], color: "var(--code-type)" },
-    { tag: tags.propertyName, color: "var(--code-prop)" },
-    { tag: tags.operator, color: "var(--code-operator)" },
-    { tag: tags.punctuation, color: "var(--code-comment)" },
-    // ```tree 박스 문자 전용 (macroName 태그를 커넥터 색으로 전용)
-    { tag: tags.macroName, color: "var(--accent-color)" },
-  ]);
-
-  // ```tree 전용 미니 하이라이터: 박스 문자(├ └ │ ─ …)와 ASCII 커넥터(+ - |)는
-  // 액센트 teal, `xhci/` 처럼 /로 끝나는 디렉토리 이름은 타입 색으로 표시
-  const treeLanguage = StreamLanguage.define({
-    token(stream) {
-      if (stream.match(/^[│├└┌┬┴┼─┐┤┘┃┣┗┏━+|-]+/)) return "macroName";
-      if (stream.match(/^\S+\//)) return "typeName";
-      stream.next();
-      return null;
-    },
-  });
-
-  // ```hexdump 전용: 줄 시작 오프셋은 숫자 색, ASCII 컬럼(|..| 또는 맨 뒤
-  // 문자열)은 문자열 색, 컬럼 헤더/반복 표시(*)는 주석 색, 헥사 바이트는 기본 색
-  const hexdumpLanguage = StreamLanguage.define({
-    token(stream) {
-      // 컬럼 인덱스 헤더: "0  1  2  3 ... F  0123456789ABCDEF"
-      if (stream.sol() && stream.match(/^\s*0\s+1\s+2\s+3\b.*$/)) return "comment";
-      if (stream.sol() && stream.match(/^[0-9a-fA-F]{4,}:?/)) return "number";
-      if (stream.sol() && stream.match(/^\*\s*$/)) return "comment";
-      if (stream.match(/^\|[^|]*\|?/)) return "string";
-      if (stream.eatSpace()) return null;
-      // 헥사 바이트 (2자리 또는 xxd식 4자리 묶음)
-      if (stream.match(/^[0-9a-fA-F]{2}(?:[0-9a-fA-F]{2})?(?=\s|$)/)) return null;
-      // 그 외 비공백 덩어리 = ASCII 컬럼
-      if (stream.match(/^\S+/)) return "string";
-      stream.next();
-      return null;
-    },
-  });
-
-  // 펜스 언어 별칭: language-data에 없는 이름을 지원 언어로 매핑
-  const FENCE_LANG_ALIASES: Record<string, string> = {
-    armasm: "gas",
-    "arm-asm": "gas",
-    asm: "gas",
-    hex: "hexdump",
-  };
-
-  const CUSTOM_FENCE_LANGS: Record<string, Language> = {
-    tree: treeLanguage,
-    hexdump: hexdumpLanguage,
-  };
-
-  function resolveFenceLanguage(info: string): { desc?: LanguageDescription; lang?: Language } | null {
-    const name = (FENCE_LANG_ALIASES[info.toLowerCase()] ?? info).trim();
-    if (!name) return null;
-    const custom = CUSTOM_FENCE_LANGS[name.toLowerCase()];
-    if (custom) return { lang: custom };
-    const desc = LanguageDescription.matchLanguageName(languages, name, true);
-    return desc ? { desc } : null;
-  }
-
-  // 프리뷰(비에디터)에서도 하이라이트 클래스가 동작하도록 스타일 모듈을 문서에 마운트
-  // (에디터 안에서는 CM이 자동으로 마운트하지만, 프리뷰는 CM 밖에서 렌더링된다)
-  if (innHighlight.module) {
-    StyleModule.mount(document, innHighlight.module);
-  }
-
-  // 코드블록(``` 펜스) 줄에 배경을 입혀 옵시디언처럼 블록으로 보이게
-  function buildCodeBlockDecorations(view: EditorView): DecorationSet {
-    const builder = new RangeSetBuilder<Decoration>();
-    for (const { from, to } of view.visibleRanges) {
-      syntaxTree(view.state).iterate({
-        from,
-        to,
-        enter: (node) => {
-          if (node.name !== "FencedCode" && node.name !== "CodeBlock") return;
-          const startLine = view.state.doc.lineAt(node.from).number;
-          const endLine = view.state.doc.lineAt(node.to).number;
-          for (let l = startLine; l <= endLine; l++) {
-            const line = view.state.doc.line(l);
-            const cls = "cm-codeblock-line"
-              + (l === startLine ? " cm-codeblock-first" : "")
-              + (l === endLine ? " cm-codeblock-last" : "");
-            builder.add(line.from, line.from, Decoration.line({ class: cls }));
-          }
-          return false;
-        },
-      });
-    }
-    return builder.finish();
-  }
-
-  const codeBlockPlugin = ViewPlugin.fromClass(
-    class {
-      decorations: DecorationSet;
-      constructor(view: EditorView) {
-        this.decorations = buildCodeBlockDecorations(view);
-      }
-      update(u: ViewUpdate) {
-        // 파스 트리는 백그라운드에서 완성되므로 트리 갱신도 감지해야
-        // 최초 표시 시(스크롤 전)에도 코드블록이 그려진다
-        if (u.docChanged || u.viewportChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) {
-          this.decorations = buildCodeBlockDecorations(u.view);
-        }
-      }
-    },
-    { decorations: (v) => v.decorations },
-  );
 
   // --- 에디터 모드 인라인 이미지 (옵시디언 라이브 프리뷰 방식) ---
   // 항상 이미지로 표시. 이미지에 호버하면 </> 버튼이 나타나고,
@@ -859,14 +567,14 @@
     constructor(
       readonly rawSrc: string,
       readonly alt: string,
-      readonly resolved: string,
+      readonly path: string,
       readonly withButton: boolean,
       readonly matchLen: number,
     ) {
       super();
     }
     eq(other: InlineImageWidget) {
-      return other.resolved === this.resolved
+      return other.path === this.path && other.rawSrc === this.rawSrc
         && other.alt === this.alt
         && other.withButton === this.withButton
         && other.matchLen === this.matchLen;
@@ -877,7 +585,6 @@
 
       const img = document.createElement("img");
       img.className = "cm-inline-img";
-      img.src = this.resolved;
       img.alt = this.alt;
       img.loading = "lazy";
       img.onerror = () => {
@@ -886,6 +593,7 @@
         fallback.textContent = `![${this.alt}](${this.rawSrc})`;
         img.replaceWith(fallback);
       };
+      loadPreview(img, { link: this.rawSrc, path: this.path });
       wrap.append(img);
 
       if (this.withButton) {
@@ -917,7 +625,6 @@
     const atomic = new RangeSetBuilder<Decoration>();
     const { state } = view;
     const revealed = state.field(revealedImageRange);
-    const baseUrl = get(url);
     for (const { from, to } of view.visibleRanges) {
       const text = state.doc.sliceString(from, to);
       for (const m of text.matchAll(IMAGE_MD_RE)) {
@@ -935,13 +642,13 @@
             end,
             end,
             Decoration.widget({
-              widget: new InlineImageWidget(m[2], m[1], resolveImageSrc(m[2], baseUrl), false, m[0].length),
+              widget: new InlineImageWidget(m[2], m[1], currentFilePath, false, m[0].length),
               side: 1,
             }),
           );
         } else {
           const collapsed = Decoration.replace({
-            widget: new InlineImageWidget(m[2], m[1], resolveImageSrc(m[2], baseUrl), true, m[0].length),
+            widget: new InlineImageWidget(m[2], m[1], currentFilePath, true, m[0].length),
           });
           deco.add(start, end, collapsed);
           atomic.add(start, end, collapsed);
@@ -998,13 +705,16 @@
 
   async function getFileContent(filePath: string) {
     const seq = ++loadSeq;
+    $current = null;
+    conflictMessage = "";
+    autoSaveError = "";
+    fileContent = "";
     try {
-      const content: string = await invoke("get_file_content", {
-        filePath,
-      });
+      const doc = await api.read(relative(filePath));
       // 응답 대기 중 다른 파일로 전환됐으면 폐기 (다른 파일에 덮어쓰기 방지)
       if (seq !== loadSeq) return;
-      fileContent = content;
+      $current = doc;
+      fileContent = doc.text.replace(/\r\n/g, "\n");
       isConnected.set(true);
       syncEditorContent();
       // syncEditorContent의 dispatch가 updateListener를 태우므로 이후에 초기화
@@ -1019,23 +729,15 @@
       }
     } catch (error) {
       if (seq !== loadSeq) return;
-      console.error("Failed to get file content", error);
-      fileContent = "";
-      syncEditorContent();
       isContentChanged = false;
       gotoLine.set(0);
-      const connected: boolean = await invoke("check_connection");
-      isConnected.set(connected);
-      if (!connected) {
-        addToast("SSH connection lost.");
-      } else {
-        addToast("Failed to load file.");
-      }
+      addToast(describe(error));
+      relativeFilePath.set("");
     }
   }
 
   function startAutoSave() {
-    if (!autoSaveTimer) {
+    if (!autoSaveTimer && !conflictMessage) {
       autoSaveTimer = setInterval(() => {
         saveContent(false, currentFilePath);
       }, autoSaveInterval);
@@ -1054,76 +756,74 @@
   type SaveResult = "ok" | "sync_failed" | "save_failed";
 
   async function saveContent(manual: boolean = false, savePath?: string): Promise<SaveResult> {
-    if (!manual && !isContentChanged) {
-      return "ok";
-    }
-    // 에디터에서 최신 내용 가져오기
-    if (view) {
-      fileContent = view.state.doc.toString();
-    }
+    if (!manual && !isContentChanged) return "ok";
+    const doc = $current;
+    if (!doc || doc.path !== relative(savePath ?? currentFilePath) || $busy || conflictMessage) return "save_failed";
+    if (view) fileContent = view.state.doc.toString();
     const genAtSave = changeGen;
+    const seq = loadSeq;
+    const input = doc.text.includes("\r\n") ? fileContent.replace(/\n/g, "\r\n") : fileContent;
+    $busy = true;
     try {
-      const syncOk = await invoke<boolean>("save_file_content", {
-        filePath: savePath ?? $relativeFilePath,
-        fileData: fileContent,
-        manual,
-      });
-      // 저장 응답 대기 중 추가 입력이 없었을 때만 dirty 해제
+      const { document, synced } = await api.save(doc, input, manual);
+      if (seq !== loadSeq) return "save_failed";
+      $current = document;
+      autoSaveError = "";
       if (changeGen === genAtSave) {
+        fileContent = document.text.replace(/\r\n/g, "\n");
+        syncEditorContent();
         isContentChanged = false;
+      } else if (input !== document.text) {
+        conflictMessage = "저장 중 원문이 바뀌었습니다. 편집본을 복사한 뒤 파일을 다시 읽으세요.";
+        stopAutoSave();
       }
       isConnected.set(true);
       lastSavedAt.set(new Date());
-      return syncOk ? "ok" : "sync_failed";
+      return synced ? "ok" : "sync_failed";
     } catch (error) {
-      console.error("Failed to save content:", error);
-      const connected: boolean = await invoke("check_connection");
-      isConnected.set(connected);
-      if (!connected) {
-        addToast("SSH connection lost.");
+      if (seq !== loadSeq) return "save_failed";
+      if (conflict(error)) {
+        conflictMessage = describe(error);
+        stopAutoSave();
       } else {
-        addToast("Failed to save file.");
+        autoSaveError = describe(error);
+        if (manual) addToast(autoSaveError);
       }
       return "save_failed";
-    }
+    } finally { $busy = false; }
+  }
+
+  async function attach(file: File, editor: EditorView) {
+    const doc = $current;
+    if (!doc || $busy || conflictMessage) return;
+    $busy = true;
+    try {
+      const savedPath = await api.attach(doc, file);
+      if (editor !== view || doc.path !== $current?.path) return;
+      const { from, to } = editor.state.selection.main;
+      const changes = imageChange(editor.state.doc.toString(), from, to, savedPath);
+      editor.dispatch({
+        changes,
+        selection: { anchor: changes.from + changes.insert.length },
+        scrollIntoView: true,
+      });
+      editor.focus();
+    } catch (error) {
+      if (conflict(error)) { conflictMessage = describe(error); stopAutoSave(); }
+      else addToast(describe(error));
+    } finally { $busy = false; }
   }
 
   // --- Image paste ---
 
   function handlePaste(event: ClipboardEvent, cmView: EditorView): boolean {
-    const items = event.clipboardData?.items;
-
-    if (items) {
-      const item = items[0];
-
-      if (item.type.indexOf("image") !== -1) {
-        event.preventDefault();
-        // async 처리를 별도로 분리 — 동기적으로 true 반환해야 CM이 기본 동작 차단
-        (async () => {
-          try {
-            const fileData = await readFileAsArrayBuffer(item.getAsFile()!);
-            const currentPosition = cmView.state.selection.main.head;
-
-            const uuidValue = uuidv4();
-            const savedPath = await invoke("save_file_image", {
-              filePath: currentFilePath,
-              fileName: uuidValue,
-              fileData: Array.from(fileData),
-            });
-
-            const insertText = `\n![${uuidValue}](${savedPath})`;
-            cmView.dispatch({
-              changes: { from: currentPosition, insert: insertText },
-            });
-            isContentChanged = true;
-          } catch (e) {
-            console.error("Image paste failed:", e);
-            addToast("Failed to save image.");
-          }
-        })();
-        return true;
-      }
+    const image = Array.from(event.clipboardData?.files ?? []).find(file => file.type.startsWith("image/"));
+    if (image) {
+      event.preventDefault();
+      attach(image, cmView);
+      return true;
     }
+    if (!site.hugo_tools) return false;
 
     // 텍스트 붙여넣기: 외부 이미지 참조가 있으면 가로채서 sync 후 삽입
     const pastedText = event.clipboardData?.getData("text/plain");
@@ -1135,6 +835,7 @@
             filePath: currentFilePath,
             pastedText,
           });
+          if (view !== cmView) return;
           const pos = cmView.state.selection.main.head;
           cmView.dispatch({
             changes: { from: pos, insert: synced },
@@ -1143,6 +844,7 @@
           addToast("Image links synced.", "success");
         } catch (e) {
           // sync 실패 시 원본 텍스트 그대로 삽입
+          if (view !== cmView) return;
           const pos = cmView.state.selection.main.head;
           cmView.dispatch({
             changes: { from: pos, insert: pastedText },
@@ -1179,22 +881,8 @@
     return false;
   }
 
-  async function readFileAsArrayBuffer(file: File): Promise<Uint8Array> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (reader.result instanceof ArrayBuffer) {
-          resolve(new Uint8Array(reader.result));
-        } else {
-          reject(new Error("File reading resulted in null"));
-        }
-      };
-      reader.onerror = () => reject(reader.error);
-      reader.readAsArrayBuffer(file);
-    });
-  }
-
   onDestroy(() => {
+    loadSeq++;
     stopAutoSave();
     if (view) { view.destroy(); view = null; }
     unregisterAction("save");
@@ -1210,8 +898,7 @@
   handleSave={async () => {
     const result = await saveContent(true, currentFilePath);
     showDialog = false;
-    if (result === "ok") {
-      await getFileContent(currentFilePath);
+    if (result === "ok" && !isContentChanged) {
       addToast("File saved.", "success");
       editable = false;
     } else if (result === "sync_failed") {
@@ -1235,7 +922,34 @@
 <!-- 콘텐츠 영역은 D2Coding 16px 유지 (UI 크롬과 분리)
      flex-1 + min-h-0: TopBar를 제외한 남은 공간만 차지 (h-full이면
      TopBar 높이만큼 넘쳐 상태바를 뚫고 이중 스크롤이 생긴다) -->
-<div class="relative flex-1 min-h-0 w-full">
+{#if $current}
+  <div class="document-actions">
+    <span>{isContentChanged ? "변경 사항 있음" : "저장됨"}</span>
+    {#if editable}
+      <input type="file" hidden bind:this={imageInput} accept="image/jpeg,image/png,image/gif,image/webp"
+        on:change={() => {
+          const image = imageInput.files?.[0];
+          if (image && view) attach(image, view);
+          imageInput.value = "";
+        }}/>
+      <button disabled={$busy || !!conflictMessage} on:click={() => imageInput.click()}><ImagePlus size={14}/>이미지</button>
+      {#if site.profile !== WorkspaceProfile.Markdown}
+        <button aria-pressed={$properties} on:click={() => $properties = !$properties}><Settings2 size={14}/>글 속성</button>
+      {/if}
+      <button class="btn-primary" disabled={$busy || !!conflictMessage} on:click={() => saveContent(true, currentFilePath)}><Save size={14}/>저장</button>
+    {:else}
+      <button on:click={() => { targetLine = -1; editable = true; }}><Pencil size={14}/>편집</button>
+    {/if}
+  </div>
+  {#if conflictMessage || autoSaveError}
+    <div class="save-warning" role="alert">
+      {conflictMessage || autoSaveError}
+      {#if conflictMessage}<button on:click={reloadExternal}>파일 다시 읽기</button>{/if}
+    </div>
+  {/if}
+{/if}
+<div class="document-body">
+<div class="relative flex-1 min-w-0 min-h-0">
 {#if currentFilePath && fileContent.includes("```")}
   <button
     class="code-wrap-btn"
@@ -1295,9 +1009,9 @@
             {@const hasImg = pl.segments.some((s) => s.type === "img")}
             {@const toks = mdLines[idx] ?? []}
             {#if highlightLine === pl.i + 1}
-              <div data-line={pl.i} class="highlight-line" bind:this={highlightEl}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<img class="preview-img" src={resolveImageSrc(seg.src, $url)} data-raw-src={seg.src} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} />{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
+              <div data-line={pl.i} class="highlight-line" bind:this={highlightEl}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<img class="preview-img" use:loadPreview={{ link: seg.src, path: currentFilePath }} data-raw-src={seg.src} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} />{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
             {:else}
-              <div data-line={pl.i}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<img class="preview-img" src={resolveImageSrc(seg.src, $url)} data-raw-src={seg.src} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} />{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
+              <div data-line={pl.i}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<img class="preview-img" use:loadPreview={{ link: seg.src, path: currentFilePath }} data-raw-src={seg.src} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} />{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
             {/if}
           {/each}
         {/if}
@@ -1307,7 +1021,23 @@
 </div>
 </div>
 
+{#if editable && $properties && $current && site.profile !== WorkspaceProfile.Markdown}
+  <div class="inspector">
+    <Properties {site} path={$current.path} text={fileContent} apply={applyProperties} disabled={!!conflictMessage}/>
+  </div>
+{/if}
+</div>
+
 <style>
+  .document-actions,.save-warning { display:flex; align-items:center; gap:7px; padding:7px 12px; border-bottom:1px solid var(--border-color); font-size:12px; }
+  .document-actions span { margin-right:auto; }
+  .document-actions button { display:flex; align-items:center; padding:5px 9px; gap:6px; }
+  .document-actions button[aria-pressed=true] { color:var(--accent-strong); background-color:var(--accent-tint); }
+  .document-actions button:disabled { opacity:.5; }
+  .save-warning { color:var(--error-color); justify-content:space-between; overflow-wrap:anywhere; }
+  .document-body { display:flex; min-height:0; flex:1; position:relative; }
+  .inspector { width:245px; max-width:100%; min-height:0; }
+  @media(max-width:880px) { .inspector { position:absolute; top:0; bottom:0; right:0; z-index:10; box-shadow:-10px 0 24px #182f3c0d; } }
   .code-wrap-btn {
     position: absolute;
     top: 0.5rem;

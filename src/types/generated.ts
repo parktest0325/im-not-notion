@@ -16,6 +16,11 @@ export interface ServerEntry {
 	ssh_config: SshConfig;
 }
 
+export enum SiteEngine {
+	Hugo = "hugo",
+	Innk = "innk",
+}
+
 export interface HugoConfig {
 	url: string;
 	hugo_cmd_path: string;
@@ -25,8 +30,15 @@ export interface HugoConfig {
 	hidden_path: string;
 }
 
+export interface InnkConfig {
+	base_path: string;
+	config_path: string;
+}
+
 export interface CmsConfig {
+	engine: SiteEngine;
 	hugo_config: HugoConfig;
+	innk_config: InnkConfig;
 }
 
 /**
@@ -40,6 +52,12 @@ export interface AppConfig {
 	shortcuts?: Record<string, string[]>;
 	plugin_local_path?: string;
 	download_path?: string;
+}
+
+export interface ConflictItem {
+	name: string;
+	is_dir: boolean;
+	size: number;
 }
 
 export interface DownloadItem {
@@ -60,11 +78,42 @@ export interface FileSystemNode {
 	children: FileSystemNode[];
 }
 
+export interface FsEntry {
+	name: string;
+	is_dir: boolean;
+	size: number;
+	modified?: number;
+}
+
 export interface InputField {
 	name: string;
 	type: string;
 	label: string;
 	default?: string;
+}
+
+export enum WorkspaceProfile {
+	Markdown = "markdown",
+	Hugo = "hugo",
+	Innk = "innk",
+}
+
+export interface WorkspaceInfo {
+	id: string;
+	server_id?: string;
+	hugo_tools: boolean;
+	profile: WorkspaceProfile;
+	content_dir: string;
+	config_file?: string;
+	shared_password: boolean;
+}
+
+export interface OpenedWorkspace {
+	site: WorkspaceInfo;
+	root: string;
+	shortcuts: Record<string, string[]>;
+	hugo?: HugoConfig;
+	plugin_local_path: string;
 }
 
 export type Trigger = 
@@ -99,6 +148,39 @@ export interface PluginInfo {
 	installed: boolean;
 	enabled: boolean;
 	synced: boolean;
+}
+
+/** 플러그인 실행 중 진행률 이벤트 (`plugin:progress`). */
+export interface PluginProgress {
+	plugin: string;
+	phase?: string;
+	current?: number;
+	total?: number;
+	message?: string;
+}
+
+export enum PromptKind {
+	Confirm = "confirm",
+	Select = "select",
+	Input = "input",
+}
+
+export interface PromptItem {
+	value: string;
+	label: string;
+	description?: string;
+}
+
+/** 사용자 응답이 필요한 플러그인 메시지 (`plugin:prompt`). */
+export interface PluginPrompt {
+	plugin: string;
+	id: string;
+	kind: PromptKind;
+	title: string;
+	message?: string;
+	items?: PromptItem[];
+	multiple?: boolean;
+	default_value?: string;
 }
 
 export type PluginAction = 
@@ -138,43 +220,62 @@ export interface ResultPage {
 	body: string;
 }
 
+export interface SavedSite {
+	id: string;
+	name: string;
+	recent: boolean;
+	preview_url?: string;
+}
+
+/** CMS-03/05. Site settings stored in the selected server's SFTP home. */
+export interface ServerConfig {
+	cms_config?: CmsConfig;
+	shortcuts?: Record<string, string[]>;
+}
+
+export interface TransferProgress {
+	id: string;
+	phase: string;
+	current_bytes: number;
+	total_bytes: number;
+	files_done: number;
+	files_total: number;
+	current_file: string;
+	error?: string;
+}
+
+export interface WorkspaceDocument {
+	path: string;
+	text: string;
+	revision: string;
+}
+
+export interface WorkspaceEntry {
+	name: string;
+	path: string;
+	directory: boolean;
+}
+
+export interface WorkspaceError {
+	message: string;
+	conflict: boolean;
+}
+
+export interface WorkspaceSave {
+	document: WorkspaceDocument;
+	synced: boolean;
+}
+
+export enum ConflictPolicy {
+	Overwrite = "overwrite",
+	Skip = "skip",
+	Rename = "rename",
+}
+
 export enum HookEvent {
 	AfterFileMove = "AfterFileMove",
 	AfterFileSave = "AfterFileSave",
 	AfterFileDelete = "AfterFileDelete",
 	AfterFileCreate = "AfterFileCreate",
-}
-
-/** 플러그인 실행 중 진행률 이벤트 (`plugin:progress`). */
-export interface PluginProgress {
-	plugin: string;
-	phase?: string;
-	current?: number;
-	total?: number;
-	message?: string;
-}
-
-export enum PromptKind {
-	Confirm = "confirm",
-	Select = "select",
-	Input = "input",
-}
-
-export interface PromptItem {
-	value: string;
-	label: string;
-	description?: string;
-}
-
-/** 사용자 응답이 필요한 플러그인 메시지 (`plugin:prompt`). */
-export interface PluginPrompt {
-	plugin: string;
-	id: string;
-	kind: PromptKind;
-	title: string;
-	message?: string;
-	items: PromptItem[];
-	multiple: boolean;
-	default_value?: string;
 }
 

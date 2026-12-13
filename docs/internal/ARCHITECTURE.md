@@ -1,5 +1,7 @@
 # Architecture
 
+[현재 서버별 편집 구현](WORKSPACES.md) · [파일 열기와 설정](../guide/WORKSPACES.md) · [명령과 반환 타입](IPC_API.md)
+
 ## 1. Tech Stack
 
 ### Frontend
@@ -10,7 +12,9 @@
 | Vite | 5.0.0 | Build tool / dev server (port 5573) |
 | Tailwind CSS | 3.4.1 | Utility-first CSS |
 | PostCSS | 8.4.35 | CSS processing |
-| svelte-icons | 2.1.0 | Icon library |
+| lucide-svelte | 1.x | Icon library |
+| CodeMirror | 6.x | Markdown editor |
+| yaml | 2.x | Source ranges for YAML property editing |
 | uuid | 9.0.1 | UUID generation |
 
 ### Backend
@@ -21,7 +25,9 @@
 | ssh2 | 0.9.4 | SSH/SFTP client |
 | serde + serde_json | 1.x | JSON serialization |
 | aes-gcm | 0.10.3 | AES-256-GCM encryption |
-| sha2 | 0.10.8 | SHA-256 hashing (key derivation) |
+| sha2 | 0.10.8 | SHA-256 document revisions and key derivation |
+| pulldown-cmark | 0.13 | Markdown link offsets for asset moves |
+| toml + serde_yaml_ng | 0.9 + 0.10 | Site settings and innk metadata |
 | base64 | 0.22.0 | Base64 encoding |
 | dirs-next | 2 | Cross-platform home directory |
 | indexmap | 2.10.0 | Ordered JSON maps |
@@ -58,10 +64,16 @@ im-not-notion/
 
 ```
 src/
-├── main.ts                 # App entry point
-├── App.svelte              # Root component (layout: sidebar + topbar + content)
+├── main.ts                 # Mounts workspace/Launcher.svelte
+├── App.svelte              # One instance per opened workspace
 ├── stores.ts               # Svelte writable stores (global state)
-├── context.ts              # GLOBAL_FUNCTIONS context (symbol + interface)
+├── workspace/
+│   ├── Launcher.svelte      # Saved server IDs, last server and local root
+│   ├── session.ts           # Editor state scoped to one workspace
+│   ├── api.ts               # IPC via workspace ID and document revision
+│   ├── WorkspaceFiles.svelte, FileTree.svelte  # Local and innk tree
+│   ├── hugoTree.ts          # Registered Hugo section state and refresh
+│   └── Properties.svelte, frontmatter.ts      # YAML editing by source range
 ├── theme.ts                # Theme toggle logic (system/light/dark, localStorage)
 ├── shortcut.ts             # Keyboard shortcut registry (registerAction/unregisterAction)
 ├── app.css                 # Global styles (Tailwind directives)
@@ -85,7 +97,7 @@ src/
 │   ├── TreeNode.svelte         # Recursive file tree node (context menu: create/delete/rename)
 │   ├── PluginPanel.svelte      # Plugin management UI
 │   ├── HugoSetup.svelte        # Hugo setup wizard (New Site / Connect Existing)
-│   ├── SettingsPopup.svelte    # Settings dialog (SSH tab + Hugo tab)
+│   ├── SettingsPopup.svelte    # SSH, site and shortcut settings
 │   ├── PluginInputPopup.svelte # Manual plugin input form
 │   ├── PluginResultPopup.svelte # ShowResult result display popup
 │   ├── PluginDownloadPopup.svelte # Plugin download files popup
@@ -95,7 +107,8 @@ src/
 │   └── RebootPopup.svelte      # Server reboot controls
 │
 ├── content/
-│   ├── MainContent.svelte      # Text editor + auto-save (5s interval)
+│   ├── MainContent.svelte      # CodeMirror editor and preview, auto-save every 5s
+│   ├── markdownEditor.ts      # CodeMirror extensions and highlighting
 │   └── SavePopup.svelte        # Save confirmation dialog
 │
 ├── topbar/
@@ -123,12 +136,15 @@ src-tauri/
 │
 └── src/
     ├── main.rs             # Entry: Tauri builder + IPC handler registration
-    ├── lib.rs              # Library root (module declarations)
+    ├── lib.rs              # Shared editor library
+    ├── sftp_file.rs        # Checked remote replacement for posts and site settings
+    ├── workspace/          # mod.rs, store.rs, assets.rs, profile.rs and profile/{hugo,innk}.rs
     │
     ├── commands/           # Tauri IPC command handlers (frontend에서 invoke)
     │   ├── mod.rs
-    │   ├── config_command.rs   # load_config, save_config, switch_server, check_connection
-    │   ├── file_command.rs     # get_file_tree, get/save_file_content, move, remove, toggle
+    │   ├── config_command.rs   # Settings dialog and server connections
+    │   ├── workspace_command.rs # Workspace ID, revision checks, file operations
+    │   ├── file_command.rs     # Hugo sections, archetype, move, remove, toggle
     │   ├── ssh_command.rs      # start_server, kill_server, execute_ssh
     │   ├── setup_command.rs    # check_prerequisites ~ install_theme (10 commands)
     │   ├── pty_command.rs      # start/write/resize/stop PTY
@@ -137,6 +153,7 @@ src-tauri/
     ├── services/           # Business logic layer
     │   ├── mod.rs
     │   ├── config_service.rs   # Config load/save (local + remote SFTP)
+    │   ├── workspace_service.rs # Saved server ID to opened site
     │   ├── ssh_service.rs      # SSH session singleton (Mutex), channel/SFTP operations
     │   ├── file_service.rs     # File tree, read/write, image sync, tree merge
     │   ├── setup_service.rs    # Hugo installation, site creation, theme install
@@ -153,7 +170,7 @@ src-tauri/
     │       ├── server_config.rs    # ServerConfig (remote ~/.inn_server_config.json)
     │       ├── server_entry.rs     # ServerEntry (multi-server management)
     │       ├── ssh_config.rs       # SshConfig (host, port, username, encrypted password)
-    │       └── cms_config.rs       # CmsConfig > HugoConfig (paths, url, hidden_path)
+    │       └── cms_config.rs       # SiteEngine, CmsConfig, HugoConfig, InnkConfig
     │
     └── utils/              # Utility modules
         ├── mod.rs
@@ -165,127 +182,53 @@ src-tauri/
 
 ## 3. Architecture Overview
 
-```
-┌──────────────────────────────────────────────────────┐
-│                    Tauri Desktop App                   │
-│                                                       │
-│  ┌─────────────────┐       ┌───────────────────────┐ │
-│  │   Frontend       │       │   Backend (Rust)       │ │
-│  │   (Webview)      │       │                        │ │
-│  │                  │  IPC  │  commands/              │ │
-│  │  Svelte + TS     │◄─────►│    ├ config_command    │ │
-│  │  Tailwind CSS    │       │    ├ file_command      │ │
-│  │                  │       │    ├ ssh_command        │ │
-│  │  Stores:         │       │    ├ setup_command     │ │
-│  │   relativeFile   │       │    ├ pty_command       │ │
-│  │   isConnected    │       │    └ plugin_command    │ │
-│  │   ...            │       │                        │ │
-│  └─────────────────┘       │  services/             │ │
-│                             │    ├ config_service    │ │
-│                             │    ├ ssh_service       │ │
-│                             │    ├ file_service      │ │
-│                             │    ├ setup_service     │ │
-│                             │    ├ pty_service       │ │
-│                             │    └ plugin_service    │ │
-│                             │                        │ │
-│                             │  utils/                │ │
-│                             │    ├ crypto            │ │
-│                             │    └ error             │ │
-│                             └──────────┬────────────┘ │
-└──────────────────────────────────────┼────────────────┘
-                                       │ SSH / SFTP
-                              ┌────────▼────────┐
-                              │  Remote Server   │
-                              │  (Hugo Blog)     │
-                              │                  │
-                              │  ~/.inn_server_  │
-                              │    config.json   │
-                              │  ~/.inn_plugins/ │
-                              │  /content/...    │
-                              │  /static/images/ │
-                              └─────────────────┘
+```text
+Tauri webview
+  Launcher → workspace_sites → PC의 등록 목록 또는 INN.local.json
+  ├─ 서버 선택 → workspace_open_server(serverId) → SFTP 홈의 사이트 설정
+  ├─ 테스트 패키지 → workspace_open_server(serverId) → 등록된 로컬 폴더의 TOML
+  └─ 폴더 열기 → workspace_open_local(root, config) → 로컬 TOML 판별
+                                ↓
+  App / CodeMirror ↔ workspace_command ↔ Workspace
+                                             ├─ profile  글 규칙
+                                             ├─ store    로컬 파일 또는 SFTP
+                                             └─ assets   이미지와 글 이동
 ```
 
----
+각 사이트는 자기 파일을 읽어 렌더링한다. 앱이 열려 있지 않아도 Hugo와 innk를 실행할 수 있다. 두 엔진 간의 자동 변환이나 글 동기화는 수행하지 않는다.
 
 ## 4. Component Hierarchy
 
+```text
+Launcher
+├── SettingsPopup
+│   └── HugoSetup  (Hugo 사이트 설정)
+└── App            (열린 작업 ID로 구분)
+    ├── Sidebar
+    │   ├── WorkspaceFiles → FileTree
+    │   └── FileControlSection → TreeNode, Buttons  (등록된 Hugo)
+    ├── TopBar → TabBar
+    ├── MainContent → CodeMirror, Properties, SavePopup
+    └── StatusBar, Toast
 ```
-App
-├── Sidebar
-│   ├── Logo
-│   ├── Buttons  ──> SettingsPopup, TerminalPopup, RebootPopup
-│   │                 └── HugoSetup (inside SettingsPopup)
-│   ├── FileControlSection
-│   │   └── TreeNode (recursive)
-│   ├── PluginPanel
-│   │   ├── PluginInputPopup
-│   │   ├── PluginResultPopup
-│   │   └── PluginDownloadPopup
-│   ├── Theme toggle button
-│   └── Connection status indicator
-├── TopBar
-│   ├── File path display
-│   ├── Hide/Show toggle
-│   └── Open in browser
-├── MainContent
-│   ├── Textarea editor
-│   └── SavePopup
-└── Toast (global notification)
-```
-
----
 
 ## 5. Data Flow
 
-### 5.1 앱 시작 & 설정 로드
-```
-App mount
-  → invoke("load_config")
-  → config_service::load_config()
-      → Read ~/.inn_config.json (local, SSH credentials)
-      → Decrypt password (AES-256-GCM, device UUID key)
-      → SSH connect to server
-      → SFTP read ~/.inn_server_config.json (remote, Hugo config)
-      → Return AppConfig to frontend
-  → Stores update (url, contentPath, hiddenPath, isConnected)
-```
+### 5.1 앱 시작과 설정
 
-### 5.2 파일 목록 조회
-```
-FileControlSection
-  → invoke("get_file_tree")
-  → file_service::build_file_tree()
-      → SFTP stat content_paths (multiple sections)
-      → Recursive directory listing (depth limit: 5)
-      → SFTP stat hidden_path
-      → Recursive directory listing (depth limit: 5)
-      → merge_trees(public_tree, hidden_tree)
-      → Return Vec<FileSystemNode>
-  → TreeNode recursive rendering
-```
+`workspace_sites`는 서버 이름, ID와 최근 사용 여부를 돌려준다. 서버에 접속할 때 `connect_saved_server`가 연결된 홈에서 `.inn_server_config.json`을 읽는다. `workspace_open_server`는 `OpenedWorkspace`에 사이트 정보, 실행 폴더, 단축키와 필요한 경우 Hugo 도구 설정을 담는다. `save_servers`는 PC의 등록 목록, `save_config`는 활성 서버의 사이트 설정을 갱신한다.
 
-### 5.3 파일 편집 & 저장
-```
-TreeNode click
-  → relativeFilePath store update
-  → MainContent reactive: invoke("get_file_content", relativeFilePath)
-  → User edits textarea
-  → Auto-save timer (5s) or manual save
-  → invoke("save_file_content", relativeFilePath, content, manual)
-  → manual=true: SFTP write + image sync + hooks
-  → manual=false: SFTP write only
-```
+### 5.2 파일 목록
 
-### 5.4 파일 숨기기/보이기 (Draft toggle)
-```
-TopBar hide/show toggle
-  → invoke("toggle_hidden_file", path, hidden)
-  → file_service: SFTP move file between content/ and hidden_content/
-  → Refresh file list
-```
+일반 트리는 펼친 폴더에서 `workspace_list`를 호출한다. 등록한 Hugo 서버는 `get_file_tree`를 통해 공개 섹션과 숨김 폴더를 병합한다. 명령을 사용할 수 없는 환경에서는 SFTP로 섹션을 읽는다. `hugoTree`는 해당 세션에서만 늦게 도착한 응답과 새 탭을 구분한다.
 
----
+### 5.3 파일 편집과 저장
+
+`workspace_read`는 UTF-8 원문과 SHA-256 지문을 반환한다. CodeMirror 입력과 속성 양식은 같은 버퍼를 갱신한다. 5초 자동 저장과 수동 저장은 `workspace_save`를 사용한다. 등록한 Hugo 사이트의 수동 저장에서만 `after_hugo_save`로 이미지 동기화와 훅을 시도한다. [저장 충돌과 복구](WORKSPACES.md)에 실패 경로가 있다.
+
+### 5.4 숨김과 공개 범위
+
+등록한 Hugo 사이트의 `toggle_hidden_file`은 콘텐츠와 숨김 디렉터리 사이에서 파일을 옮긴다. Hugo의 `draft` 필드는 별도로 편집한다. innk는 `visibility`와 보호 설정을 Markdown에 기록한다. 접근과 목록 노출은 innk 서버가 판단한다.
 
 ## 6. State Management
 
@@ -299,9 +242,12 @@ isEditingFileName  // 파일명 수정 모드 여부
 draggingInfo       // Drag & Drop 상태 추적
 ```
 
+`provideSession`은 작업 ID, 현재 문서, 변경 여부, 작업 진행 상태와 글 속성 패널을 한 편집기에 묶는다. 닫을 때 탭, 최근에 닫은 탭, 경로와 선택 상태를 정리한다.
+
 ### Backend Global State
 ```rust
-// Lazy static singletons (Mutex-guarded)
+// WorkspaceState is managed by Tauri. Other caches belong to the desktop process.
+WorkspaceState.active: Mutex<Option<Workspace>>
 APP_CONFIG: Lazy<Mutex<Option<AppConfig>>>   // In-memory config cache
 SSH_CLIENT: Lazy<Mutex<Option<Session>>>     // Global SSH session
 APP_HANDLE: OnceLock<AppHandle>              // Tauri app handle (for emit)
@@ -314,14 +260,14 @@ APP_HANDLE: OnceLock<AppHandle>              // Tauri app handle (for emit)
 | File | Location | Description |
 |------|----------|-------------|
 | `~/.inn_config.json` | Local machine | SSH credentials (password AES-256-GCM encrypted), multi-server entries |
-| `~/.inn_server_config.json` | Remote server (via SFTP) | Hugo CMS config (paths, URL, hidden path), keyboard shortcuts |
+| `~/.inn_server_config.json` | Remote server (via SFTP) | Engine binding, selected site paths and keyboard shortcuts |
 
 ### Configuration Split
-- **ClientConfig** (local only): SSH credentials → encrypted password, server list
-- **ServerConfig** (remote only): Hugo paths → no sensitive data, shortcuts
-- **AppConfig**: unified frontend-facing struct combining both, marked with `#[typeshare]`
 
----
+- `ClientConfig`는 로컬 접속 목록과 마지막 서버 ID를 저장한다.
+- `ServerConfig`는 서버 홈의 사이트 설정과 단축키를 저장한다.
+- `AppConfig`는 설정 창의 통합 타입이다. 비교용 서버 원문은 Rust에만 보관한다.
+- `OpenedWorkspace`는 편집기에서 사용한다. 접속 정보나 공통 보호 해시를 포함하지 않는다.
 
 ## 8. Security
 
@@ -329,7 +275,7 @@ APP_HANDLE: OnceLock<AppHandle>              // Tauri app handle (for emit)
 - Algorithm: AES-256-GCM
 - Key derivation: SHA-256(device UUID)
   - macOS: `IOPlatformUUID` via `ioreg`
-  - Windows: `WMI` UUID via `wmic`
+  - Windows uses the local MachineGuid
 - IV: Random 12 bytes, stored as `iv:ciphertext` in base64
 - Scope: Machine-locked (cannot decrypt on different device)
 

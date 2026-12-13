@@ -1,5 +1,7 @@
 # Server Initial Setup Guide
 
+이 문서의 설치 도구와 디렉터리 예시는 기존 Hugo 환경을 기준으로 합니다. 이미 실행 중인 innk에 글을 쓰려면 [사이트 연결 가이드](WORKSPACES.md)의 SFTP 연결과 실행 폴더 지정 절차를 따르세요.
+
 > im-not-notion 사용 전 서버 초기 세팅 가이드
 >
 > 목표: SSH 접속 가능한 일반 유저 계정 생성 + root SSH 접속 차단

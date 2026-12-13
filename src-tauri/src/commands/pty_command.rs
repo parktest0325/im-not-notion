@@ -6,6 +6,7 @@ use crate::utils::IntoInvokeError;
 #[tauri::command]
 pub fn start_pty_cmd(cols: u32, rows: u32, on_event: Channel<String>) -> Result<(), InvokeError> {
     let config = get_app_config().into_invoke_err()?;
+    config.cms_config.hugo().into_invoke_err()?;
     let ssh = config.get_active_ssh_config()
         .ok_or_else(|| InvokeError::from("No active server SSH config".to_string()))?;
 

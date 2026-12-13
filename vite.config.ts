@@ -5,6 +5,17 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 export default defineConfig(async () => ({
   base: '',
   plugins: [svelte()],
+  build: {
+    rollupOptions: {
+      output: {
+        // Keep the editor's shared runtime separate from language packs loaded on demand.
+        manualChunks: {
+          "editor-view": ["@codemirror/state", "@codemirror/view"],
+          "editor-markdown": ["@codemirror/lang-markdown", "@codemirror/language", "@codemirror/search", "@codemirror/commands"],
+        },
+      },
+    },
+  },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

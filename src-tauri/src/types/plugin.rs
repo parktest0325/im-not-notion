@@ -40,6 +40,7 @@ pub enum Trigger {
 
 #[typeshare]
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[expect(clippy::enum_variant_names, reason = "AfterFile names form the shared plugin.json and generated TypeScript protocol")]
 pub enum HookEvent {
     AfterFileMove,
     AfterFileSave,

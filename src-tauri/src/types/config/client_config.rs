@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::path::PathBuf;
+#[cfg(not(test))]
 use dirs_next::home_dir;
 use anyhow::{Result, Context};
 use rand::{distributions::Alphanumeric, thread_rng, Rng};
@@ -38,7 +39,14 @@ impl ClientConfig {
     }
 
     pub fn get_config_path() -> Result<PathBuf> {
+        // B44. The portable test executable must never read or update the user's client file.
+        crate::local_preview::require_regular_app()?;
+        #[cfg(not(test))]
         let home = home_dir().context("Failed to determine home directory")?;
+        // Never open a developer's real server list from a unit test.
+        #[cfg(test)]
+        let home = PathBuf::from(std::env::var_os("WORKSPACE_TEST_HOME")
+            .context("Use tests/loopback_sftp.py for server settings tests")?);
         Ok(home.join(".inn_config.json"))
     }
 
@@ -96,21 +104,11 @@ impl ClientConfig {
         };
 
         let config_file_path = Self::get_config_path()?;
-        let file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&config_file_path)
-            .context(format!("Failed to create config file: {:?}", config_file_path))?;
-
-        serde_json::to_writer_pretty(file, &save_config)?;
+        let parent = config_file_path.parent().context("설정 폴더를 확인하세요.")?;
+        let mut pending = tempfile::NamedTempFile::new_in(parent)?;
+        serde_json::to_writer_pretty(&mut pending, &save_config)?;
+        pending.as_file().sync_all()?;
+        pending.persist(config_file_path)?;
         Ok(())
-    }
-
-    /// active_server에 해당하는 ServerEntry의 SshConfig 반환
-    pub fn get_active_ssh_config(&self) -> Option<SshConfig> {
-        self.servers.iter()
-            .find(|s| s.id == self.active_server)
-            .map(|s| s.ssh_config.clone())
     }
 }

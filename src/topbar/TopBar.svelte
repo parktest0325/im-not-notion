@@ -1,18 +1,18 @@
 <script lang="ts">
   export let isMenuOpen: boolean;
   export let toggleMenu: () => void;
+  export let previewUrl: string | undefined;
   import { PanelLeftOpen, ExternalLink, ChevronRight } from "lucide-svelte";
   import { relativeFilePath, url, hiddenPath, fullFilePath, addToast, isEditingContent } from "../stores";
-  import { type GlobalFunctions, GLOBAL_FUNCTIONS } from "../context";
   import { invoke } from "@tauri-apps/api/core";
   import { open } from "@tauri-apps/plugin-shell";
-  import { getContext } from "svelte";
   import TabBar from "./TabBar.svelte";
+  import { session } from "../workspace/session";
+  const { site, tree } = session();
 
   let isHidden = false;
   let isLoading = false;
 
-  const { refreshList } = getContext<GlobalFunctions>(GLOBAL_FUNCTIONS);
 
   function handleOpenPage() {
     let cleanedPath = $fullFilePath
@@ -31,7 +31,9 @@
 
   async function checkHidden() {
     try {
-      isHidden = await invoke("check_file_hidden", { path: $relativeFilePath });
+      const path = $relativeFilePath;
+      const value = await invoke<boolean>("check_file_hidden", { path });
+      if (path === $relativeFilePath) isHidden = value;
     } catch (error) {
       console.error("Failed to check hidden status:", error);
       isHidden = false;
@@ -40,13 +42,13 @@
   }
 
   async function toggleHidden() {
-    if (!$relativeFilePath || isLoading) return;
+    if (!$relativeFilePath || isLoading || !tree?.canChange()) return;
 
     isLoading = true;
     try {
-      await invoke("toggle_hidden_file", { path: $relativeFilePath, state: isHidden });
+      await tree.mutate("toggle_hidden_file", { path: $relativeFilePath, state: isHidden });
       isHidden = !isHidden;
-      await refreshList();
+      await tree.refreshList();
       addToast(isHidden ? "File hidden." : "File visible.", "success");
     } catch (error) {
       console.error("Failed to toggle hidden status:", error);
@@ -58,13 +60,13 @@
 
   $: if ($relativeFilePath) {
     // 파일 선택 시 숨김 상태를 확인하고 전체 경로를 설정
-    checkHidden();
+    if (site.hugo_tools) checkHidden();
 
     // relativeFilePath가 갱신되면 전체 파일 경로 갱신
     // relativeFilePath에 섹션이 포함됨: e.g. "/posts/my-post/_index.md"
-    const newPath = (isHidden ? `/${$hiddenPath}` : '') + $relativeFilePath;
+    const newPath = (site.hugo_tools && isHidden ? `/${$hiddenPath}` : '') + $relativeFilePath;
     fullFilePath.set(newPath);
-  }
+  } else fullFilePath.set("");
 </script>
 
 <!-- 메인 행: [사이드바 토글] [탭들 ...] [Hide/Show] [브라우저 열기] -->
@@ -76,7 +78,13 @@
   {/if}
   <div class="tabs-host"><TabBar /></div>
   <div class="actions">
-    {#if $relativeFilePath && !$relativeFilePath.endsWith('_index.md')}
+    {#if previewUrl}
+      <button class="vis-btn preview" title={previewUrl}
+        on:click={() => previewUrl && open(previewUrl).catch(() => addToast("테스트 서버 주소를 열 수 없습니다."))}>
+        <ExternalLink size={13}/>사이트 보기
+      </button>
+    {/if}
+    {#if site.hugo_tools && $relativeFilePath && !$relativeFilePath.endsWith('_index.md')}
       <button
         on:click={toggleHidden}
         class="vis-btn"
@@ -86,7 +94,7 @@
         {isHidden ? "Show" : "Hide"}
       </button>
     {/if}
-    {#if $relativeFilePath}
+    {#if site.hugo_tools && $relativeFilePath}
       <button class="icon-action" on:click={handleOpenPage} title="Open in browser">
         <ExternalLink size={14} />
       </button>
@@ -166,6 +174,7 @@
     box-shadow: none;
     transition: background-color 0.15s;
   }
+  .preview { display:flex; align-items:center; gap:5px; }
 
   /* 브레드크럼 줄: 에디터 배경 위에 얇게 */
   .crumbbar {

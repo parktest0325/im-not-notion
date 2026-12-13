@@ -17,6 +17,7 @@ const PLUGIN_DIR: &str = "$HOME/.inn_plugins";
 
 /// ~ 를 실제 홈 경로로 치환
 fn resolve_plugin_dir() -> Result<String> {
+    get_hugo_config()?;
     let home = get_server_home_path()?;
     Ok(format!("{}/.inn_plugins", home))
 }
@@ -189,6 +190,7 @@ fn compute_local_hash(plugin_dir: &Path) -> String {
 
 /// 로컬 + 서버 플러그인 병합 리스트
 pub fn list_all_plugins(local_path: &str) -> Result<Vec<PluginInfo>> {
+    get_hugo_config()?;
     let server_plugins = discover_server_plugins().unwrap_or_default();
     let local_plugins = discover_local_plugins(local_path).unwrap_or_default();
 
@@ -566,6 +568,7 @@ pub fn run_hooks(event: HookEvent, data: Value) -> Result<Vec<PluginResult>> {
 
 /// crontab 사용 가능 여부 확인
 fn check_crontab_available() -> Result<()> {
+    get_hugo_config()?;
     let mut channel = get_channel_session()?;
     let output = execute_ssh_command(&mut channel, "which crontab 2>/dev/null && echo OK")?;
     if !output.contains("OK") {
@@ -629,6 +632,7 @@ pub fn unregister_single_cron(plugin_name: &str, label: &str) -> Result<()> {
 
 /// 등록된 cron 목록 조회 → "pluginName:label" 형태 반환
 pub fn list_registered_crons() -> Result<Vec<String>> {
+    get_hugo_config()?;
     let mut channel = get_channel_session()?;
     let output = execute_ssh_command(&mut channel, "crontab -l 2>/dev/null")?;
     let mut result = Vec::new();
@@ -646,6 +650,7 @@ pub fn list_registered_crons() -> Result<Vec<String>> {
 
 /// 플러그인의 모든 cron 제거 (disable/uninstall 용)
 pub fn unregister_cron(plugin_name: &str) -> Result<()> {
+    get_hugo_config()?;
     validate_plugin_name(plugin_name)?;
     let mut channel = get_channel_session()?;
     // `:` 종결자로 플러그인 이름 경계를 고정 — `foo` 해제가 `foo-bar`의

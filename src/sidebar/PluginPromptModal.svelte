@@ -69,7 +69,7 @@
         <!-- nothing extra; confirm = ok/cancel buttons -->
       {:else if prompt.kind === PromptKind.Select}
         <div class="space-y-1">
-          {#each prompt.items as item}
+          {#each prompt.items ?? [] as item}
             <label class="flex items-start gap-2 px-2 py-1.5 rounded hover-surface cursor-pointer text-xs">
               <input
                 type={prompt.multiple ? "checkbox" : "radio"}

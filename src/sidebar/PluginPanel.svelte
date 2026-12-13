@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { session, hugoTree } from "../workspace/session";
+  const { refreshList } = hugoTree();
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import Popup from "../component/Popup.svelte";
@@ -9,7 +11,7 @@
   import PluginPromptModal from "./PluginPromptModal.svelte";
   import { addToast, triggerPluginShortcut } from "../stores";
   import { dispatchPluginActions } from "../pluginActions";
-  import type { PluginInfo, InputField, DownloadItem, AppConfig, PluginResult } from "../types/setting";
+  import type { PluginInfo, InputField, DownloadItem, PluginResult } from "../types/setting";
   import type { PluginProgress, PluginPrompt } from "../types/generated";
   import { registerAction, unregisterAction, pluginShortcutDefs, buildShortcutMap } from "../shortcut";
   import { onMount, onDestroy } from "svelte";
@@ -19,7 +21,7 @@
 
   let plugins: PluginInfo[] = [];
   let isLoading = true;
-  let localPath = "";
+  let localPath = session().pluginPath;
   let searchQuery = "";
 
   $: filteredPlugins = searchQuery.trim()
@@ -45,6 +47,7 @@
   // lifetime, so fast-path triggers (no input form) still receive events.
   let progress: PluginProgress | null = null;
   let prompt: PluginPrompt | null = null;
+  let disposed = false;
   let unlistenProgress: UnlistenFn | null = null;
   let unlistenPrompt: UnlistenFn | null = null;
 
@@ -58,20 +61,16 @@
 
   // 마운트 시 저장된 경로 복원 → 플러그인 로드 → 숏컷 등록
   onMount(async () => {
-    try {
-      const config: AppConfig = await invoke("load_config");
-      if (config.plugin_local_path) {
-        localPath = config.plugin_local_path;
-      }
-    } catch (_) {}
     loadPlugins();
 
     unlistenProgress = await listen<PluginProgress>("plugin:progress", (e) => {
       progress = e.payload;
     });
+    if (disposed) { unlistenProgress(); return; }
     unlistenPrompt = await listen<PluginPrompt>("plugin:prompt", (e) => {
       prompt = e.payload;
     });
+    if (disposed) unlistenPrompt();
   });
 
   async function onPromptRespond(e: CustomEvent<{ id: string; value: any }>) {
@@ -157,6 +156,7 @@
     isLoading = true;
     try {
       const raw: PluginInfo[] = await invoke("list_plugins", { localPath });
+      if (disposed) return;
       plugins = raw.sort((a, b) => {
         // server(installed) first, local-only second, then alphabetical
         const rank = (p: PluginInfo) => p.installed ? 0 : 1;
@@ -186,6 +186,8 @@
   }
 
   onDestroy(() => {
+    disposed = true;
+    pluginShortcutDefs.set([]);
     for (const id of registeredActionIds) {
       unregisterAction(id);
     }
@@ -251,7 +253,9 @@
         } else {
           addToast(result.error ?? "Plugin failed.");
         }
+        if (disposed) return;
         dispatchPluginActions(result.actions, {
+          refreshList,
           onShowResult: handleShowResult,
           onDownloadFiles: handleDownloadFiles,
         });
@@ -424,7 +428,7 @@
                 <button class="icon-btn" title="Open in VS Code"
                   on:click={() => openInEditor(p.manifest.name)}
                 ><svg width="14" height="14" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <mask id="m-{p.manifest.name}" mask-type="alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+                  <mask id="m-{p.manifest.name}" style="mask-type: alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
                     <path fill-rule="evenodd" clip-rule="evenodd" d="M70.9119 99.3171C72.4869 99.9307 74.2828 99.8914 75.8725 99.1264L96.4608 89.2197C98.6242 88.1787 100 85.9892 100 83.5872V16.4133C100 14.0113 98.6242 11.8218 96.4608 10.7808L75.8725 0.874054C73.7862 -0.130386 71.3446 0.11025 69.5135 1.44315L29.2715 33.0719L12.1227 19.8564C10.5077 18.5823 8.21637 18.6902 6.72622 20.1132L1.29044 25.3263C-0.429983 26.9674 -0.430892 29.7481 1.28853 31.3904L16.1318 45.2548L1.28853 59.1192C-0.430892 60.7616 -0.429983 63.5765 1.29044 65.2176L6.72622 70.4307C8.21637 71.8537 10.5077 71.9273 12.1227 70.6532L29.2715 57.4377L69.5135 89.0665C69.9254 89.4142 70.4013 89.6771 70.9119 89.8405V99.3171ZM75.0152 27.2989L45.1091 50.2548L75.0152 73.2107V27.2989Z" fill="white"/>
                   </mask>
                   <g mask="url(#m-{p.manifest.name})">
