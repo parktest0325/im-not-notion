@@ -358,13 +358,15 @@ AI를 활용한 문서 작성 보조 플러그인.
 ---
 
 ### [F11] move_content SFTP 최적화
-- **상태**: 대기
 
-파일 이동 시 SFTP 왕복 15~18회 → 10~12회로 절감.
-- [ ] Phase 3 + 3.5 통합 (같은 파일 read/write 중복 제거)
-- [ ] `update_image_refs` 순수 함수 추출
-- [ ] `move_file` parent 체크 파라미터화
-- 상세: [MOVE_CONTENT_OPTIMIZATION.md](./internal/MOVE_CONTENT_OPTIMIZATION.md)
+**완료** · CMS-08 / B43
+
+- [x] 각 글의 참조 변환과 이미지 복사를 한 번의 본문 처리로 통합했다. 충돌 확인용 원문 비교는 유지한다.
+- [x] `rebase_images`로 경로 변환을 분리하고 등록된 Hugo 서버의 붙여넣기와 저장에서 동기화 코드를 공유한다.
+- [x] 같은 폴더 안에서 이름만 바꾸면 부모 폴더 조회를 생략한다.
+- [x] 임시 SFTP 서버에서 두 번째 파일의 저장을 거부해 첫 번째 파일의 참조와 이동된 경로가 복구되는지 검사한다.
+
+[구현과 검증](./internal/MOVE_CONTENT_OPTIMIZATION.md)
 
 ---
 

@@ -337,3 +337,44 @@ fn move_only_rewrites_real_links_not_technical_examples_or_metadata() {
     );
     assert_eq!(moved.text, expected.replace('\n', "\r\n"));
 }
+
+// CMS-08, B43. A Markdown URL is encoded once, the file uses the unescaped name.
+#[test]
+fn registered_hugo_uses_the_same_image_path_for_preview_and_upload() {
+    let dir = tempdir().unwrap();
+    fs::create_dir(dir.path().join("content")).unwrap();
+    for (root, expected) in [("", "static"), ("/assets/photos/", "assets/photos")] {
+        let site = Workspace::configured_hugo(Store::local(dir.path()).unwrap(), "", root).unwrap();
+        let path = format!("blog/한 글 #1 ({}%).md", expected.len());
+        let post = site.create(&path, "한 글").unwrap();
+        let jpg = b"\xff\xd8\xff\xe0";
+        let url = site.attach(&path, &post.revision, jpg).unwrap();
+        assert!(url.contains("%20") && url.contains("%23") && url.contains("%25"));
+        assert!(!url.contains([' ', '(', ')', '#']));
+        let name = url.rsplit('/').next().unwrap();
+        assert!(name.ends_with(".jpg"));
+        let file = dir.path().join(expected).join(&path).join(name);
+        assert_eq!(fs::read(file).unwrap(), jpg);
+        assert!(site
+            .image(&path, &format!("{url}#center"))
+            .unwrap()
+            .starts_with("data:image/jpeg;base64,"));
+    }
+}
+
+#[test]
+fn moving_attachments_never_carries_an_unrelated_article() {
+    let (root, site) = site();
+    let post = site.create("entry.md", "Entry").unwrap();
+    let link = site.attach(&post.path, &post.revision, IMG).unwrap();
+    let folder = root.path().join("articles/entry.assets/sub");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("other.md"), "other").unwrap();
+    assert!(site
+        .move_post(&post.path, &post.revision, "moved.md")
+        .is_err());
+    assert!(site.image(&post.path, &link).is_ok());
+    assert_eq!(site.read("entry.md").unwrap().revision, post.revision);
+    assert!(folder.join("other.md").exists());
+    assert!(!root.path().join("articles/moved.assets").exists());
+}

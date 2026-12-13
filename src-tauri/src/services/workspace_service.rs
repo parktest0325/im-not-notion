@@ -191,6 +191,29 @@ mod tests {
         assert!(info.site.hugo_tools);
         assert_eq!(info.hugo.unwrap().content_paths, ["blog"]);
         assert_eq!(legacy.read("blog/same.md")?.text, "Hugo");
+
+        // CMS-08, B43. Legacy sites may omit both image_path and hidden_path.
+        use crate::services::file_service::{move_content, sync_pasted_refs};
+        let post = legacy.create("blog/old name.md", "Hugo images")?;
+        let url = legacy.attach(&post.path, &post.revision, b"\x89PNG\r\n\x1a\n")?;
+        let sample = format!("![pic]({url}#center)");
+        let text = format!("{}{}", post.text, sample);
+        legacy.save(&post.path, &post.revision, text)?;
+        let copied = sync_pasted_refs("/blog/second.md", &sample)?;
+        assert!(copied.starts_with("![pic](/blog/second.md/"));
+        move_content("/blog/old name.md", "/blog/new #1.md")?;
+        let moved = legacy.read("blog/new #1.md")?;
+        let new_url = url.replace("old%20name", "new%20%231");
+        assert!(moved.text.contains(&format!("({new_url}#center)")));
+        assert!(legacy
+            .image(&moved.path, &new_url)?
+            .starts_with("data:image/png;"));
+        // The test server refuses the second rewrite. The first and both paths must recover.
+        assert!(move_content("/blog/group", "/blog/retry").is_err());
+        for file in ["a", "blocked"] {
+            let restored = legacy.read(&format!("blog/group/{file}.md"))?;
+            assert!(restored.text.contains("/blog/group/"));
+        }
         drop(legacy);
         config_service::disconnect();
 

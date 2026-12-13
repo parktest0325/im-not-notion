@@ -1,20 +1,25 @@
 //! CMS-01/03. Legacy SSH installations provide a binding without a site TOML.
-use super::{read_dir, Layout, WorkspaceProfile};
+use super::{read_dir, ImageLayout, Layout, WorkspaceProfile};
 use anyhow::{ensure, Context, Result};
 
+pub fn hugo_image_dir(images: &str) -> &str {
+    match images.trim_matches('/') {
+        "" => "static",
+        dir => dir,
+    }
+}
+
 pub(super) fn registered(hidden: &str, images: &str) -> Result<Layout> {
-    let images = images.trim_matches('/');
     let hidden = hidden.trim_matches('/');
     Ok(Layout {
         profile: WorkspaceProfile::Hugo,
         content: "content".into(),
-        static_dir: Some(read_dir(if images.is_empty() { "static" } else { images })?),
+        images: ImageLayout::HugoSections(read_dir(hugo_image_dir(images))?),
         hidden_dir: if hidden.is_empty() {
             None
         } else {
             Some(read_dir(hidden)?)
         },
-        hugo_tools: true,
         ..Layout::plain()
     })
 }
@@ -37,7 +42,7 @@ pub(super) fn layout(path: &str, table: &toml::Table) -> Result<Layout> {
     Ok(Layout {
         profile: WorkspaceProfile::Hugo,
         content: directory(table, "contentDir", "content")?,
-        static_dir: Some(directory(table, "staticDir", "static")?),
+        images: ImageLayout::HugoStatic(directory(table, "staticDir", "static")?),
         config: Some(path.to_string()),
         ..Layout::plain()
     })

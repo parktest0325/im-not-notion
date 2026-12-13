@@ -15,7 +15,7 @@
 | CMS-05 원격 연결 | 서버 ID → 등록 정보 → SFTP 홈의 사이트 설정 → 작업 폴더로 연결한다. 사이트를 변경하거나 저장하는 명령은 편집기가 닫힌 상태에서만 수행한다. | [설정 화면](../../src/sidebar/SettingsPopup.svelte) · [설정 서비스](../../src-tauri/src/services/config_service.rs) · [작업 명령](../../src-tauri/src/commands/workspace_command.rs) |
 | CMS-06 글 속성 | `Workspace::create`가 초안을 만든다. 양식은 YAML의 값 범위만 교체하고 원문에 반영한다. 저장할 때 `prepare_save`가 엔진별 조건을 확인한다. | [Workspace](../../src-tauri/src/workspace/mod.rs) · [필드 정의와 편집](../../src/workspace/frontmatter.ts) · [속성 패널](../../src/workspace/Properties.svelte) |
 | CMS-07 충돌 | `WorkspaceDocument`의 경로, 원문과 SHA-256 지문을 유지한다. 저장·이동·첨부 직전에 다시 확인한다. 다른 버전이면 `WorkspaceError.conflict`가 참이다. | [IPC 호출](../../src/workspace/api.ts) · [워크스페이스](../../src-tauri/src/workspace/mod.rs) · [SFTP 파일 교체](../../src-tauri/src/sftp_file.rs) |
-| CMS-08 이미지와 경로 | `attach`가 이미지 형식을 검사하고 본문 링크를 돌려준다. `image`는 허용된 경로의 이미지 바이트를 data URL로 돌려준다. `move_post`가 글과 첨부를 옮긴다. | [첨부 처리](../../src-tauri/src/workspace/assets.rs) · [공통 트리](../../src/workspace/WorkspaceFiles.svelte) · [Hugo 동기화](IMAGE_SYNC.md) |
+| CMS-08 이미지와 경로 | `attach`가 이미지 형식을 검사하고 본문 링크를 돌려준다. `image`는 허용된 경로의 이미지 바이트를 data URL로 돌려준다. `move_post`가 글과 첨부를 옮긴다. | [첨부 처리](../../src-tauri/src/workspace/assets.rs) · [이동](../../src-tauri/src/workspace/move_post.rs) · [링크](../../src-tauri/src/workspace/links.rs) · [공통 트리](../../src/workspace/WorkspaceFiles.svelte) · [Hugo 동기화](IMAGE_SYNC.md) |
 
 ## CMS-11 · B44 로컬 테스트 패키지
 
@@ -39,8 +39,9 @@
 - innk는 제목, 날짜 형식, 공개 속성, 시리즈 순서, 보호 설정과 기존 UUID를 확인한다. 새 일반 글은 작성할 때 ID를 생성한다. ID가 없는 기존 글은 첫 저장에서만 추가한다. 서버가 먼저 ID를 추가했다면 다시 읽게 한다. 프로젝트에는 자동 발급하지 않는다.
 - 저장 요청은 원문 버전과 편집본을 전달한다. 임시 파일을 완성하고 기존 원문과 다시 비교한다. 로컬에서는 파일 교체를 사용한다. 기존 위치 덮어쓰기를 지원하지 않는 SFTP v3에서는 기존 파일을 임시 보관하고 새 파일을 놓는다. 교체가 실패하면 원본을 복구한다. 이 과정은 여러 번의 원격 요청을 포함하며 서버 간 분산 잠금을 제공하지 않는다.
 - 저장 중 추가로 입력한 글자는 저장 응답으로 덮지 않는다. 원격 파일의 동시 변경이나 삭제는 충돌로 분류하고 자동 저장을 중단한다. 통신 오류와 검증 실패는 별도로 표시한다.
-- 글을 이동할 때 `foo.md`와 `foo/index.md`의 URL 충돌, 기존 파일이나 첨부 폴더, 프로젝트와 일반 글의 구분을 확인한다. 단일 글의 전용 첨부 폴더가 있다면 이동하고 `change_links`가 Markdown 파서의 실제 링크와 참조 정의 위치만 바꾼다. 코드 예제, YAML, 너비 속성과 줄바꿈을 보존한다. 오류가 나면 원래 위치로 돌아가며 복구할 수 없으면 오류를 보고한다. `index.md` 묶음은 다른 글을 포함하지 않은 경우에 폴더 단위로 이동한다.
-- 등록된 Hugo는 기존 폴더 생성, 숨김, 이동과 [파일 서비스](../../src-tauri/src/services/file_service.rs)의 `after_hugo_save`를 유지한다. 수동 저장에서만 기존 이미지 동기화와 성공 후 훅 실행을 시도한다. 이미지 참조를 고쳐 다시 쓸 때도 `write_checked`로 본문 충돌을 검사한다. 로컬 Hugo와 innk에서는 이 경로를 사용하지 않는다.
+- `Layout`은 사이트를 열 때 한 가지 `ImageLayout`을 정한다. Markdown·innk는 `Adjacent`, 로컬 Hugo는 `HugoStatic`, 기존 서버 설정으로 연 Hugo는 `HugoSections`를 사용한다. `attach`와 `image`가 `image_file`에서 같은 저장 위치를 구한다. 확장자와 미리보기 형식은 `image_format`에서 함께 정한다. 링크에 들어가는 경로만 인코딩하며 파일명은 원래 문자를 유지한다.
+- 글을 이동할 때 `foo.md`와 `foo/index.md`의 URL 충돌, 기존 파일이나 첨부 폴더, 프로젝트와 일반 글의 구분을 확인한다. 단일 글의 전용 첨부 폴더에 다른 글이 없는지 `check_articles`로 확인한 뒤 함께 옮긴다. `change_links`가 Markdown 파서의 실제 링크와 참조 정의 위치만 바꾼다. 코드 예제, YAML, 너비 속성과 줄바꿈을 보존한다. 오류가 나면 원래 위치로 돌아가며 복구할 수 없으면 오류를 보고한다. `index.md` 묶음은 다른 글을 포함하지 않은 경우에 폴더 단위로 이동한다.
+- 등록된 Hugo는 기존 폴더 생성, 숨김, 이동과 [파일 서비스](../../src-tauri/src/services/file_service.rs)의 `after_hugo_save`를 유지한다. 붙여넣기와 수동 저장은 [sync_images](../../src-tauri/src/services/file_service/images.rs)를 공유한다. 자동 저장은 이 후처리와 훅을 건너뛴다. [글 이동과 복구](MOVE_CONTENT_OPTIMIZATION.md)는 원래 경로와 섹션이 생략된 이전 경로를 한 번에 갱신한다. 이미지 참조를 고쳐 다시 쓸 때도 `write_checked`로 본문 충돌을 검사한다. 로컬 Hugo와 innk에서는 이 경로를 사용하지 않는다.
 
 ## 검증
 
@@ -56,7 +57,7 @@ python tests/loopback_sftp.py
 ```
 
 - [로컬 테스트](../../src-tauri/tests/workspace.rs)는 글 생성, 경로 제한, 원본 충돌, 첨부와 이동을 검사한다. [속성 테스트](../../tests/frontmatter.test.mjs)는 실제 TypeScript 모듈에서 변경 전후의 문자열을 비교한다.
-- [임시 SFTP 서버](../../tests/loopback_sftp.py)가 [파일 교체·복구](../../src-tauri/tests/sftp.rs)와 [서버 전환](../../src-tauri/src/services/workspace_service.rs)의 별도 테스트를 실행한다. 두 서버에서 같은 글 경로를 사용해 설정이나 본문이 섞이는지 확인한다. 양쪽 연결을 닫은 뒤에도 원본 폴더에서 이동한 글과 첨부 바이트, 교체 실패 시 복구한 글, 서버별 설정을 다시 검사한다.
+- [임시 SFTP 서버](../../tests/loopback_sftp.py)가 [파일 교체·복구](../../src-tauri/tests/sftp.rs)와 [서버 전환](../../src-tauri/src/services/workspace_service.rs)의 별도 테스트를 실행한다. 두 서버에서 같은 글 경로를 사용해 설정이나 본문이 섞이는지 확인한다. 글 경로의 공백·`#`과 숨김·이미지 경로를 생략한 Hugo 설정으로도 이동을 확인한다. 폴더에서 두 번째 글의 참조 갱신을 거부하고 첫 글이 복구됐는지 서버가 확인한다. 양쪽 연결을 닫은 뒤에도 원본 폴더에서 이동한 글과 첨부 바이트, 교체 실패 시 복구한 글, 서버별 설정을 다시 검사한다.
 - [두 엔진 검사](../../../../blog/tools/check_workspace.py)는 innk 저장소 루트에서 `python tools/check_workspace.py`로 실행한다. [파일 생성 테스트](../../src-tauri/tests/render_sites.rs)로 임시 사이트에 글을 쓰고 실제 Hugo 렌더링과 innk HTTP 응답을 대조한다. 이 검사는 별도 저장소와 실행 파일이 필요하므로 독립 명령으로 실행한다.
 
 ## 새로운 엔진을 연결할 때

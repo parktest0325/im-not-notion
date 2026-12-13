@@ -32,9 +32,10 @@ def sftp_result(fn):
 
 
 class Files(paramiko.SFTPServerInterface):
-    def __init__(self, server, root):
+    def __init__(self, server, root, events):
         super().__init__(server)
         self.root = root.resolve()
+        self.events = events
 
     def local(self, name):
         path = (self.root / name.lstrip("/")).resolve()
@@ -73,6 +74,13 @@ class Files(paramiko.SFTPServerInterface):
         source = self.local(old)
         if source.name.startswith(".inn-") and target.name == "blocked.md" and source.read_bytes().endswith(b"reject"):
             return paramiko.SFTP_PERMISSION_DENIED
+        if self.events is not None and source.name.startswith(".inn-") and target.parent.name == "retry":
+            data = source.read_bytes()
+            if target.name == "blocked.md" and b"/blog/retry/" in data:
+                self.events.append("rejected second")
+                return paramiko.SFTP_PERMISSION_DENIED
+            if target.name == "a.md":
+                self.events.append("updated first" if b"/blog/retry/" in data else "restored first")
         source.rename(target)
         return paramiko.SFTP_OK
 
@@ -88,7 +96,7 @@ class Files(paramiko.SFTPServerInterface):
 
 
 @contextmanager
-def fixture(root):
+def fixture(root, events=None):
     key = paramiko.RSAKey.generate(2048)
     stop = threading.Event()
     sessions = []
@@ -109,7 +117,7 @@ def fixture(root):
                 options.kex = tuple(k for k in options.kex if "group-exchange" not in k)
                 sessions.append(connection)
                 connection.add_server_key(key)
-                connection.set_subsystem_handler("sftp", paramiko.SFTPServer, Files, root=root)
+                connection.set_subsystem_handler("sftp", paramiko.SFTPServer, Files, root=root, events=events)
                 connection.start_server(event=threading.Event(), server=Account())
 
         thread = threading.Thread(target=serve, daemon=True)
@@ -162,7 +170,15 @@ def main():
             (home / "site/content/blog/same.md").write_text(text, encoding="utf-8")
             (home / binding).write_text(json.dumps(config), encoding="utf-8")
         (innk / "site/config.toml").write_text('content_dir = "content"\n', encoding="utf-8")
-        with fixture(innk) as primary, fixture(hugo) as second:
+        group = hugo / "site/content/blog/group"
+        group.mkdir()
+        originals = {}
+        for name in ("a", "blocked"):
+            data = f"![pic](/blog/group/{name}.md/img.png)".encode()
+            originals[name] = data
+            (group / f"{name}.md").write_bytes(data)
+        events = []
+        with fixture(innk) as primary, fixture(hugo, events) as second:
             subprocess.run(
                 ["cargo", "test", "--manifest-path", "src-tauri/Cargo.toml", "--locked",
                  "--bin", "im_not_notion", "saved_sites_follow_the_server", "--", "--ignored"],
@@ -175,7 +191,17 @@ def main():
         assert (innk / "site/content/blog/same.md").read_bytes() == b"innk"
         assert (hugo / "site/content/blog/same.md").read_bytes() == b"Hugo"
         assert not list(root.rglob(".inn-*")), "temporary files remain"
-        print("SFTP OK - posts, moved image, rollback and separate site settings verified on disk")
+        images = hugo / "site/static/blog"
+        moved_image, = (images / "new #1.md").glob("*.png")
+        assert not (images / "old name.md").exists()
+        assert moved_image.read_bytes() == (images / "second.md" / moved_image.name).read_bytes() == b"\x89PNG\r\n\x1a\n"
+        updated = (hugo / "site/content/blog/new #1.md").read_text(encoding="utf-8")
+        assert f"/blog/new%20%231.md/{moved_image.name}#center" in updated
+        assert events == ["updated first", "rejected second", "restored first"], events
+        assert not (group.parent / "retry").exists()
+        for name, data in originals.items():
+            assert (group / f"{name}.md").read_bytes() == data
+        print("SFTP OK - post moves, encoded Hugo images, rollback and separate settings verified on disk")
 
 
 if __name__ == "__main__":

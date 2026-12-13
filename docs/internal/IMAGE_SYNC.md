@@ -1,8 +1,6 @@
 # 이미지 관리 기능 명세
 
-> 구현 파일: `src-tauri/src/services/file_service.rs`
-
----
+CMS-08 · B43 [첨부와 미리보기](../../src-tauri/src/workspace/assets.rs) · [Markdown 경로 처리](../../src-tauri/src/workspace/links.rs) · [Hugo 동기화](../../src-tauri/src/services/file_service/images.rs) · [이동과 복구](MOVE_CONTENT_OPTIMIZATION.md)
 
 ## 작업 폴더별 적용 범위
 
@@ -73,70 +71,29 @@ Hugo 프로젝트 (base_path: /home/user/mysite)
 3. 등록된 Hugo 사이트에서는 `{base_path}/{image_path}/{filePath}/{UUID}.{확장자}`에 저장한다. 본문에 `![](/posts/tech/article-a.md/파일명.png)` 형태의 링크를 넣는다.
 4. 기존에 확장자가 없던 링크도 그대로 읽는다. `workspace_image`가 파일 형식을 확인해 데스크톱 미리보기용 data URL을 반환한다.
 
-### 1.4 인식하는 이미지 참조 패턴
+### 1.4 이미지 참조
 
-두 가지 패턴을 모두 인식하고 **동일하게** 처리한다:
+등록된 Hugo 서버의 `image_path`가 비어 있으면 `static`을 쓴다. 실제 폴더는 원래 이름을 사용한다. `encode_path`는 공백과 `#` 같은 문자를 Markdown의 경로에서 인코딩한다. 파일을 열 때는 프래그먼트와 쿼리를 분리하고 `decode_path`로 경로를 복원한 뒤 검사한다.
 
-| 패턴 | 예시 | 처리 |
-|------|------|------|
-| Markdown | `![alt](/posts/tech/a.md/uuid)` | 경로 파싱 + 복사/이동 + 치환 |
-| HTML | `<img src="/posts/tech/a.md/uuid">` | 경로 파싱 + 복사/이동 + 치환 |
-| 외부 URL (md) | `![alt](https://example.com/img.png)` | 다운로드 + 로컬 저장 + 치환 |
-| 외부 URL (html) | `<img src="https://example.com/img.png">` | 다운로드 + 로컬 저장 + 치환 |
-
-저장, 이동, 플러그인 모든 동작에서 두 패턴을 동일하게 처리한다.
-
----
+[rewrite_images](../../src-tauri/src/workspace/links.rs)가 Markdown 파서에서 인라인 이미지, 이미지가 사용한 참조 정의, HTML `img`의 `src` 위치를 가져온다. 일반 링크, 코드 예제, YAML과 TOML 머리말은 제외한다. 제목과 줄바꿈은 유지하고 원래 경로 부분만 바꾼다.
 
 ## 2. 파일 저장 시 이미지 동기화
 
-`workspace_save`의 수동 저장에서 `after_hugo_save`를 거쳐 `sync_images_on_save`를 실행한다.
+### 2.1 호출 순서
 
-### 2.1 동작 요약
+등록된 Hugo 서버의 수동 저장은 `after_hugo_save`에서 `sync_images_on_save`를 호출한다. 붙여넣기와 이동에서도 같은 `sync_images`와 `sync_refs`로 참조를 처리한다. 한 번의 처리에서 같은 파일을 여러 번 가리켜도 복사나 다운로드는 한 번 시도하고 각 링크의 프래그먼트는 보존한다.
 
-수동 저장 시 파일 내 모든 이미지 참조를 분석하여:
-1. **외부참조** (다른 글의 이미지) → 내 디렉토리로 복사 + 링크 업데이트
-2. **외부 URL** (`http(s)://`) → 다운로드 + 내 디렉토리에 저장 + 링크 업데이트
-3. 저장 후 에디터에서 파일을 다시 읽어옴 (에디터에는 업데이트 전 내용이 있으므로)
+### 2.2 다른 글의 이미지
 
-### 2.2 외부참조 복사
+자신의 첨부 폴더에 있는 이미지는 유지한다. 다른 글의 파일은 `copy_local`로 복사한다. 이름이 같은 파일은 바이트를 비교한다. 내용도 같으면 재사용하고 다르면 UUID와 기존 확장자로 새 파일을 만든다. 원본이 없고 같은 이름의 목적지 파일만 있으면 그 파일을 가리킨다.
 
-```
-상황:
-  /posts/tech/article-a.md 에서 다른 글의 이미지를 참조:
-  ![img](/posts/life/_index.md/j0k1l2)
+### 2.3 외부 URL
 
-동작:
-  1. 참조 경로가 내 prefix (posts/tech/article-a.md/)로 시작하지 않음 → 외부참조
-  2. 원본 이미지를 내 디렉토리로 복사:
-     {image}/posts/life/_index.md/j0k1l2 → {image}/posts/tech/article-a.md/j0k1l2
-  3. 링크 업데이트:
-     ![img](/posts/life/_index.md/j0k1l2) → ![img](/posts/tech/article-a.md/j0k1l2)
-  4. 수정된 md 내용을 서버에 저장
+`copy_external`이 HTTP와 HTTPS 이미지의 URL에서 프래그먼트를 뺀 값으로 SHA-256 앞 12자리와 유효한 확장자를 구한다. 이미 받은 파일은 재사용한다. 복사나 다운로드에 실패하면 원래 링크를 유지한다.
 
-주의: 원본 이미지는 삭제하지 않는다 (다른 글에서 참조 중일 수 있음)
-```
+### 2.4 남은 이미지
 
-### 2.3 외부 URL 다운로드
-
-```
-상황:
-  ![photo](https://example.com/image.png)
-
-동작:
-  1. URL에서 이미지 다운로드
-  2. 파일명을 UUID로 생성하여 내 이미지 디렉토리에 저장
-  3. 링크 업데이트:
-     ![photo](https://example.com/image.png) → ![photo](/posts/tech/article-a.md/{UUID})
-```
-
-### 2.4 고아 이미지 정책
-
-**저장 시 고아 이미지를 삭제하지 않는다.**
-
-이유: 다른 글에서도 같은 이미지를 참조할 수 있기 때문에, 고아 상태로 두는 한이 있더라도 삭제하면 안 된다.
-
-고아 이미지 정리는 `fix-image-link` 플러그인에서 수동으로 처리한다.
+편집기가 사용하지 않는 이미지를 자동 삭제하지 않는다. 정리가 필요하면 아래의 `fix-image-link` 플러그인 동작과 범위를 확인한다.
 
 ### 2.5 자동저장 제외
 
@@ -228,56 +185,9 @@ handlePaste(clipboardData):
 3. 외부참조 (다른 파일 참조)도 파일 저장과 동일한 방법으로 복사 + 업데이트
 4. 폴더 이동 시 하위 파일 전체에 일괄 적용
 
-### 4.2 트랜잭션 흐름
+### 4.2 적용 범위와 오류 처리
 
-```
-move_content(src, dst):
-  Phase 1: content/hidden 파일을 dst로 이동 (rename)
-    → 실패 시: 에러 반환
-
-  Phase 2: 이미지 디렉토리를 dst로 이동 (rename)
-    → 실패 시: Phase 1 롤백 → 에러 반환
-
-  Phase 3: 이미지 참조 업데이트
-    a. 이동된 파일 내 자기참조: old_prefix → new_prefix
-    b. 외부참조: 다른 글의 이미지 → 내 디렉토리로 복사 + 링크 수정
-    → 실패 시: Phase 1,2 롤백 → 에러 반환
-
-  Hook 실행
-```
-
-### 4.3 참조 업데이트 범위
-
-이동 시 참조 업데이트 대상:
-
-| 대상 | 방법 |
-|------|------|
-| 이동된 파일 자체 (단일 파일) | old_prefix → new_prefix 치환 |
-| 이동된 폴더 내 모든 md 파일 | 하위 파일 전체에 old_prefix → new_prefix 치환 |
-
-```
-예시: article-a.md를 /posts/tech/ → /posts/dev/로 이동
-
-article-a.md 내부:
-  ![img](/posts/tech/article-a.md/uuid) → ![img](/posts/dev/article-a.md/uuid)
-```
-
-### 4.4 Hidden 토글
-
-hidden으로 변경되는 경우 글의 실제 경로(content → hidden 또는 반대)는 이동되지만,
-이미지는 동일한 경로(`{image_path}/{section}/...`)를 사용하므로 이미지 이동이 필요 없다.
-
-단, 파일 내에 외부참조가 있다면 저장 시(2절)의 로직과 동일하게 처리한다.
-
-### 4.5 롤백 보장
-
-| 실패 단계 | 결과 |
-|-----------|------|
-| Phase 1 (content 이동) | 에러 반환 |
-| Phase 2 (이미지 이동) | Phase 1 롤백, 원본 유지 |
-| Phase 3 (참조 업데이트) | Phase 1,2 롤백, 원본 유지 |
-
----
+[이동과 복구 절차](MOVE_CONTENT_OPTIMIZATION.md)에 따라 이동한 파일만 갱신한다. 이동한 폴더에서는 각 글의 자기 참조와 외부 이미지 복사를 같은 본문에서 처리한다. 복사 실패는 해당 링크만 유지하고, 본문 읽기나 교체 실패는 먼저 수정한 글과 이동한 경로를 역순으로 복구한다. 이동 범위 밖의 문서까지 검색해 수정하지 않는다.
 
 ## 5. 에러 처리
 
@@ -287,7 +197,7 @@ hidden으로 변경되는 경우 글의 실제 경로(content → hidden 또는 
 
 ```
 동작:
-  1. 원본과 대상의 파일 해시(SHA-256)를 비교
+  1. 원본과 대상의 파일 바이트를 비교
   2. 동일한 파일이면: 복사 스킵, 링크만 업데이트
   3. 다른 파일이면: 새로운 UUID 이름으로 복사, 링크를 새 이름으로 업데이트
 ```
@@ -439,7 +349,7 @@ verify에서만 감지되고 fix로 해결되지 않는 항목:
 | M2 | 파일 다른 폴더로 이동 | 이미지 폴더 이동 + 내부 링크 업데이트 |
 | M3 | 폴더 이름 변경 | 하위 모든 md의 이미지 폴더 + 링크 일괄 업데이트 |
 | M4 | 폴더 채로 다른 위치로 이동 | 하위 전체 이미지 + 링크 일괄 업데이트 |
-| M5 | 이동 후 외부참조 존재 | Phase 3.5에서 외부참조 복사 + 링크 수정 |
+| M5 | 이동 후 외부참조 존재 | 이동한 글에서 참조 복사와 경로 갱신을 함께 수행 |
 | M6 | Hidden 파일의 폴더 이동 | hidden_base 먼저 체크 → 이미지 경로에 hidden_path 미포함 |
 | M7 | Legacy 이미지 경로 (섹션 없음) | legacy → 새 형식으로 변환 + 링크 업데이트 |
 
@@ -514,19 +424,9 @@ verify에서만 감지되고 fix로 해결되지 않는 항목:
   링크 영향 없음 (깨지지 않음)
 ```
 
-### 10.4 이동 중 Phase 3 실패 (참조 업데이트 실패)
+### 10.4 이동 중 참조 갱신 실패
 
-```
-상황:
-  Phase 1, 2 성공 → Phase 3(참조 업데이트) 실패
-
-결과:
-  Phase 1, 2 롤백 → 원본 상태 유지
-  링크 영향 없음 (깨지지 않음)
-
-주의: Phase 3.5(외부참조 sync)는 실패해도 롤백하지 않음
-  → 복사된 이미지가 고아로 남을 수 있지만 기존 링크는 깨지지 않음
-```
+저장 전에 원문이 바뀌면 갱신을 중단한다. 앞서 수정한 글은 편집기가 쓴 상태와 일치할 때만 복구하고 이동한 파일과 폴더를 되돌린다. 연결이 끊기거나 다른 사용자가 다시 수정하면 복구가 일부 실패할 수 있다. 오류에 나온 경로를 확인한다. 복사된 첨부 파일은 남을 수 있다.
 
 ### 10.5 동일 URL 내용 변경
 
@@ -542,18 +442,9 @@ verify에서만 감지되고 fix로 해결되지 않는 항목:
   → 의도적 동작: 한번 다운로드 후에는 로컬 복사본 사용
 ```
 
-### 10.6 Markdown title 문법
+### 10.6 Markdown 이미지 제목
 
-```
-상황:
-  ![alt](/path/uuid "이미지 설명") — Markdown title 구문
-
-결과:
-  경로를 `/path/uuid "이미지 설명"`으로 파싱
-  파일 찾기 실패 → 스킵 (깨지지는 않지만 sync 안됨)
-
-참고: 앱의 에디터는 이 형식을 생성하지 않으므로 실질적 영향 없음
-```
+`![alt](/path/image.png "이미지 설명")`에서 경로만 바꾼다. 이미지 설명은 목적지에 포함하지 않는다.
 
 ### 10.7 대소문자 불일치 (Linux 서버)
 
@@ -638,21 +529,21 @@ verify에서만 감지되고 fix로 해결되지 않는 항목:
 
 ## 구현 함수 요약
 
-### Rust 내장 (file_service.rs)
+### Rust 내장 모듈
 
 | 함수 | 역할 |
 |------|------|
 | `image_abs(config, rel)` | 이미지 절대경로: `{base_path}/{image_path}/{rel}` |
 | `strip_section_prefix(config, rel)` | 섹션 접두사 제거 (legacy 경로 변환) |
 | `find_image_dir(sftp, config, rel)` | 새 경로 → legacy 경로 순서로 이미지 디렉토리 검색 |
-| `parse_all_image_refs(content)` | md 내 이미지 참조 추출 (로컬 + 외부 URL, `![](...)` + `<img>`) |
-| `copy_file_checked(sftp, src, dst)` | 해시 비교 복사 (Copied / Skipped / Renamed) |
+| `destinations` | 실제 Markdown 이미지, 참조 정의와 HTML 이미지 위치 수집 |
+| `copy_file_checked(sftp, src, dst)` | 바이트 비교 복사 (Copied / Skipped / Renamed) |
 | `download_url_to_sftp(sftp, url, dst)` | URL 다운로드 → SFTP 업로드 |
 | `generate_url_filename(url)` | URL → sha256 해시 12자 + 확장자 파일명 |
-| `replace_image_ref(content, old, new)` | md 내 특정 이미지 참조 치환 |
+| `rewrite_images` | 원문에서 이미지의 목적지만 변경 |
 | `sync_images_on_save()` | 저장 시: 외부참조 복사 + 외부 URL 다운로드 |
 | `sync_images_on_move()` | 이동 시: 이미지 참조 prefix 일괄 치환 |
-| `update_image_refs_in_file()` | md 내 이미지 참조 경로 prefix 치환 (starts_with 기반) |
+| `rebase_images` | 섹션 포함 경로와 이전 경로를 한 번에 변환 |
 | `find_md_files_recursive()` | SFTP 폴더 내 모든 .md 파일 재귀 수집 |
 | `read_file_bytes(sftp, path)` | SFTP 파일을 바이트로 읽기 |
 

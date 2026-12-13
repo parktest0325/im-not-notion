@@ -1,14 +1,17 @@
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use ssh2::Sftp;
 use std::io::prelude::*;
 use indexmap::IndexMap;
-use rand::Rng;
 
 use typeshare::typeshare;
-use im_not_notion::{sftp_file::write_checked, workspace::Conflict};
+use im_not_notion::workspace::Conflict;
+
+mod images;
+pub use images::sync_pasted_refs;
+use images::{find_image_dir, image_abs, sync_images_on_move, sync_images_on_save};
 
 use crate::services::ssh_service::{get_sftp_session, get_channel_session, execute_ssh_command, execute_ssh_command_checked, SftpHandle};
 use crate::services::config_service::get_hugo_config;
@@ -392,16 +395,6 @@ pub fn build_file_tree() -> Result<Vec<FileSystemNode>> {
     Ok(sections)
 }
 
-/// 파일 내용 읽기 (relativeFilePath 기반)
-pub fn read_content(file_path: &str) -> Result<String> {
-    let (sftp, hugo_config) = sftp_and_config()?;
-    let content_path = hugo_config.content_abs(file_path);
-    let hidden_path = hugo_config.hidden_abs(file_path);
-
-    get_file(&sftp, Path::new(&content_path))
-        .or_else(|_| get_file(&sftp, Path::new(&hidden_path)))
-}
-
 /// CMS-07. Called only after a successful manual write in a configured Hugo workspace.
 pub fn after_hugo_save(file_path: &str, data: &str) -> Result<bool> {
     let (sftp, hugo_config) = sftp_and_config()?;
@@ -477,114 +470,64 @@ pub fn remove_content(path: &str) -> Result<()> {
     Ok(())
 }
 
-/// 파일/폴더 이동 (rename + 실패 시 rollback)
-/// 1. content/hidden rename
-/// 2. 이미지 디렉토리 rename → 실패 시 1 되돌리기
-/// 3. 참조 업데이트 → 실패 시 2,1 되돌리기
-pub fn move_content(src: &str, dst: &str) -> Result<()> {
-    let (sftp, hugo_config) = sftp_and_config()?;
+// CMS-08, B43. A missing path is expected when one tree has no copy of a post.
+fn exists(sftp: &Sftp, path: &str) -> Result<bool> {
+    match sftp.stat(Path::new(path)) {
+        Ok(_) => Ok(true),
+        Err(e) if matches!(e.code(), ssh2::ErrorCode::SFTP(2 | 10)) => Ok(false),
+        Err(e) => Err(e.into()),
+    }
+}
 
-    if path_exists(&sftp, &hugo_config, dst) {
-        bail!("Destination already exists: {}", dst);
+pub fn move_content(src: &str, dst: &str) -> Result<()> {
+    let (sftp, config) = sftp_and_config()?;
+    let mut candidates = vec![(config.content_abs(src), config.content_abs(dst))];
+    if !config.hidden_path.trim_matches('/').is_empty() {
+        candidates.push((config.hidden_abs(src), config.hidden_abs(dst)));
     }
 
-    // === Phase 1: Rename content/hidden ===
-    let content_src = hugo_config.content_abs(src);
-    let content_dst = hugo_config.content_abs(dst);
-    let hidden_src = hugo_config.hidden_abs(src);
-    let hidden_dst = hugo_config.hidden_abs(dst);
-
-    let content_exists = sftp.stat(Path::new(&content_src)).is_ok();
-    let hidden_exists = sftp.stat(Path::new(&hidden_src)).is_ok();
-
-    if !content_exists && !hidden_exists {
+    // Check all destinations before the first rename, including the old sectionless layout.
+    let mut moves = Vec::new();
+    for (from, to) in candidates {
+        if exists(&sftp, &to)? {
+            bail!("Destination already exists: {}", dst);
+        }
+        if exists(&sftp, &from)? {
+            moves.push((from, to));
+        }
+    }
+    if moves.is_empty() {
         bail!("Source does not exist: {}", src);
     }
-
-    if content_exists {
-        move_file(&sftp, Path::new(&content_src), Path::new(&content_dst))?;
-    }
-    if hidden_exists {
-        if let Err(e) = move_file(&sftp, Path::new(&hidden_src), Path::new(&hidden_dst)) {
-            // 롤백: content rename 되돌리기
-            if content_exists {
-                move_file(&sftp, Path::new(&content_dst), Path::new(&content_src)).ok();
-            }
-            return Err(anyhow::anyhow!("Failed to move hidden: {}", e));
+    if let Some(from) = find_image_dir(&sftp, &config, src)? {
+        let to = image_abs(&config, dst);
+        if exists(&sftp, &to)? {
+            bail!("이미지 폴더가 이미 존재합니다. {}", dst);
         }
+        moves.push((from, to));
     }
 
-    // === Phase 2: Rename image directory ===
-    if src != dst {
-        let dst_img = image_abs(&hugo_config, dst);
-        // 새 경로 → legacy 경로 순서로 이미지 디렉토리 검색
-        let found_src_img = find_image_dir(&sftp, &hugo_config, src);
-
-        if let Some((src_img, _is_legacy)) = &found_src_img {
-            if let Err(e) = move_file(&sftp, Path::new(src_img), Path::new(&dst_img)) {
-                // 롤백: content/hidden rename 되돌리기
-                if hidden_exists {
-                    move_file(&sftp, Path::new(&hidden_dst), Path::new(&hidden_src)).ok();
-                }
-                if content_exists {
-                    move_file(&sftp, Path::new(&content_dst), Path::new(&content_src)).ok();
-                }
-                return Err(anyhow::anyhow!("Failed to move images: {}", e));
+    let mut completed = 0;
+    let moved = (|| {
+        for (from, to) in &moves {
+            move_file(&sftp, Path::new(from), Path::new(to))?;
+            completed += 1;
+        }
+        sync_images_on_move(&sftp, &config, src, dst)
+    })();
+    if let Err(error) = moved {
+        let mut failed = vec![];
+        for (from, to) in moves[..completed].iter().rev() {
+            if move_file(&sftp, Path::new(to), Path::new(from)).is_err() {
+                failed.push(from.as_str());
             }
         }
-
-        // === Phase 3: Update image refs ===
-        // legacy 이미지를 이동한 경우, md 참조도 legacy→new 로 업데이트 필요
-        if let Err(e) = sync_images_on_move(&sftp, &hugo_config, src, dst) {
-            // 롤백: 이미지 + content/hidden rename 되돌리기
-            if let Some((src_img, _)) = &found_src_img {
-                if sftp.stat(Path::new(&dst_img)).is_ok() {
-                    move_file(&sftp, Path::new(&dst_img), Path::new(src_img)).ok();
-                }
-            }
-            if hidden_exists {
-                move_file(&sftp, Path::new(&hidden_dst), Path::new(&hidden_src)).ok();
-            }
-            if content_exists {
-                move_file(&sftp, Path::new(&content_dst), Path::new(&content_src)).ok();
-            }
-            return Err(anyhow::anyhow!("Failed to update refs: {}", e));
+        if !failed.is_empty() {
+            return Err(error.context(format!("원래 경로 복구 실패: {}", failed.join(", "))));
         }
-
-        // === Phase 3.5: 이동된 파일의 외부참조 sync ===
-        // 이동 후 외부참조(다른 파일의 이미지)를 내 폴더로 복사 + 링크 수정
-        // 실패해도 롤백 불필요 (복사된 이미지는 고아로 처리됨)
-        if dst.ends_with(".md") {
-            // 단일 파일 이동
-            let file_content = read_content(dst).unwrap_or_default();
-            if !file_content.is_empty() {
-                let _ = sync_images_on_save(&sftp, &hugo_config, dst, &file_content);
-            }
-        } else {
-            // 폴더 이동 → 하위 모든 md 파일에 sync
-            let content_base = hugo_config.content_abs("");
-            let hidden_base = hugo_config.hidden_abs("");
-            let content_dir = hugo_config.content_abs(dst);
-            let hidden_dir = hugo_config.hidden_abs(dst);
-            let mut md_files = find_md_files_recursive(&sftp, &content_dir).unwrap_or_default();
-            md_files.extend(find_md_files_recursive(&sftp, &hidden_dir).unwrap_or_default());
-
-            for abs_str in md_files {
-                // hidden_base를 먼저 체크 (content_base보다 더 구체적인 prefix)
-                let rel = if abs_str.starts_with(&hidden_base) {
-                    abs_str.strip_prefix(&hidden_base).unwrap_or(&abs_str)
-                } else if abs_str.starts_with(&content_base) {
-                    abs_str.strip_prefix(&content_base).unwrap_or(&abs_str)
-                } else {
-                    continue;
-                };
-                let file_content = read_content(rel).unwrap_or_default();
-                if !file_content.is_empty() {
-                    let _ = sync_images_on_save(&sftp, &hugo_config, rel, &file_content);
-                }
-            }
-        }
+        return Err(error);
     }
+    drop(sftp);
 
     // === Hook ===
     if let Ok(results) = plugin_service::run_hooks(
@@ -618,470 +561,6 @@ pub fn toggle_hidden(path: &str, state: bool) -> Result<()> {
 pub fn check_hidden(path: &str) -> Result<bool> {
     let (sftp, hugo_config) = sftp_and_config()?;
     Ok(!hugo_config.hidden_path.is_empty() && sftp.stat(Path::new(&hugo_config.hidden_abs(path))).is_ok())
-}
-
-// ============================================================
-// 이미지 동기화
-// ============================================================
-
-/// 이미지 절대경로: {base_path}/{image_path}/{rel}
-fn image_abs(config: &HugoConfig, rel: &str) -> String {
-    format!("{}/{}/{}", config.base_path, config.image_path, rel.trim_start_matches('/'))
-}
-
-/// 경로에서 섹션 접두사를 제거하여 legacy 경로 반환
-/// e.g. "/posts/my-post/_index.md" → Some("my-post/_index.md")
-fn strip_section_prefix<'a>(config: &HugoConfig, rel: &'a str) -> Option<&'a str> {
-    let clean = rel.trim_start_matches('/');
-    for section in &config.content_paths {
-        let prefix = format!("{}/", section);
-        if clean.starts_with(&prefix) {
-            return Some(&clean[prefix.len()..]);
-        }
-    }
-    None
-}
-
-/// 이미지 디렉토리를 새 경로 → legacy 경로 순서로 검색
-/// 반환: (found_abs_path, is_legacy)
-fn find_image_dir(sftp: &Sftp, config: &HugoConfig, rel: &str) -> Option<(String, bool)> {
-    // 새 경로 (섹션 포함): {image_path}/posts/my-post/_index.md
-    let new_path = image_abs(config, rel);
-    if sftp.stat(Path::new(&new_path)).is_ok() {
-        return Some((new_path, false));
-    }
-    // Legacy 경로 (섹션 없음): {image_path}/my-post/_index.md
-    if let Some(legacy_rel) = strip_section_prefix(config, rel) {
-        let legacy_path = image_abs(config, legacy_rel);
-        if sftp.stat(Path::new(&legacy_path)).is_ok() {
-            return Some((legacy_path, true));
-        }
-    }
-    None
-}
-
-/// SFTP로 폴더 내 모든 .md 파일의 절대경로를 재귀 수집.
-/// ssh2의 readdir가 반환하는 PathBuf는 Windows에서 '\'로 join되므로
-/// 파일명만 취해 항상 '/'로 다시 조립한다.
-fn find_md_files_recursive(sftp: &Sftp, dir: &str) -> Result<Vec<String>> {
-    let mut result = Vec::new();
-    let entries = match sftp.readdir(Path::new(dir)) {
-        Ok(e) => e,
-        Err(_) => return Ok(result),
-    };
-    for (child_path, stat) in entries {
-        let Some(name) = child_path.file_name().and_then(|n| n.to_str()) else { continue };
-        let child = format!("{}/{}", dir.trim_end_matches('/'), name);
-        if stat.is_dir() {
-            result.extend(find_md_files_recursive(sftp, &child)?);
-        } else if name.ends_with(".md") {
-            result.push(child);
-        }
-    }
-    Ok(result)
-}
-
-/// md 파일 내 이미지 참조 경로만 치환 (old_prefix → new_prefix)
-/// ![...](...) 패턴 안에서만 치환하여 본문 텍스트나 일반 링크는 건드리지 않음
-/// 경로 시작 부분(prefix)만 매칭하여 부분 문자열 오매칭 방지
-fn update_image_refs_in_file(sftp: &Sftp, config: &HugoConfig, rel_path: &str, old_prefix: &str, new_prefix: &str) -> Result<()> {
-    let content_path = config.content_abs(rel_path);
-    let hidden_path = config.hidden_abs(rel_path);
-
-    let (abs_path, content) = get_file(sftp, Path::new(&content_path))
-        .map(|c| (content_path, c))
-        .or_else(|_| get_file(sftp, Path::new(&hidden_path)).map(|c| (hidden_path, c)))?;
-
-    let old_with_slash = format!("{}/", old_prefix);
-
-    // 경로의 시작 부분에서만 old_prefix를 new_prefix로 치환 (fragment 보존)
-    let replace_path_prefix = |path: &str| -> String {
-        let (file_path, fragment) = split_image_fragment(path);
-        let stripped = file_path.trim_start_matches('/');
-        if stripped.starts_with(&old_with_slash) || stripped == old_prefix {
-            let rest = &stripped[old_prefix.len()..];
-            format!("/{}{}{}", new_prefix, rest, fragment)
-        } else {
-            path.to_string()
-        }
-    };
-
-    // ![alt](path) 패턴
-    let md_re = regex::Regex::new(r"(!\[[^\]]*\]\()([^)]+)(\))").unwrap();
-    let updated = md_re.replace_all(&content, |caps: &regex::Captures| {
-        let prefix = &caps[1];
-        let path = replace_path_prefix(&caps[2]);
-        let suffix = &caps[3];
-        format!("{}{}{}", prefix, path, suffix)
-    }).to_string();
-
-    // <img src="path"> 패턴
-    let img_re = regex::Regex::new(r#"(<img\s[^>]*src\s*=\s*["'])([^"']+)(["'])"#).unwrap();
-    let updated = img_re.replace_all(&updated, |caps: &regex::Captures| {
-        let prefix = &caps[1];
-        let path = replace_path_prefix(&caps[2]);
-        let suffix = &caps[3];
-        format!("{}{}{}", prefix, path, suffix)
-    }).to_string();
-
-    if content != updated {
-        write_checked(sftp, Path::new(&abs_path), updated.as_bytes(), Some(&content), 0o644)?;
-    }
-    Ok(())
-}
-
-/// 파일/폴더 이동 시 이미지 참조 업데이트 (이동된 파일/폴더 내부의 자기 참조만)
-fn sync_images_on_move(sftp: &Sftp, config: &HugoConfig, src: &str, dst: &str) -> Result<()> {
-    let old_prefix = src.trim_start_matches('/');
-    let new_prefix = dst.trim_start_matches('/');
-    // Legacy prefix (섹션 없는 old 참조): "posts/my-post" → "my-post"
-    let legacy_old = strip_section_prefix(config, src).map(|s| s.to_string());
-
-    let content_base = config.content_abs("");
-    let hidden_base = config.hidden_abs("");
-
-    let apply_refs = |rel_path: &str| {
-        // 새 형식 prefix 치환: posts/old-name → posts/new-name
-        let _ = update_image_refs_in_file(sftp, config, rel_path, old_prefix, new_prefix);
-        // Legacy 형식 치환: old-name → new-name (섹션 없는 참조)
-        if let Some(lo) = &legacy_old {
-            if lo != old_prefix {
-                let _ = update_image_refs_in_file(sftp, config, rel_path, lo, new_prefix);
-            }
-        }
-    };
-
-    let md_files = if dst.ends_with(".md") {
-        apply_refs(dst);
-        return Ok(());
-    } else {
-        let content_dir = config.content_abs(dst);
-        let hidden_dir = config.hidden_abs(dst);
-        let mut files = find_md_files_recursive(sftp, &content_dir)?;
-        files.extend(find_md_files_recursive(sftp, &hidden_dir)?);
-        files
-    };
-
-    for abs_str in md_files {
-        // hidden_base를 먼저 체크 (content_base보다 더 구체적인 prefix)
-        let rel = if abs_str.starts_with(&hidden_base) {
-            abs_str.strip_prefix(&hidden_base).unwrap_or(&abs_str)
-        } else if abs_str.starts_with(&content_base) {
-            abs_str.strip_prefix(&content_base).unwrap_or(&abs_str)
-        } else {
-            continue;
-        };
-        apply_refs(rel);
-    }
-
-    Ok(())
-}
-
-/// SFTP 파일 내용을 바이트로 읽기
-fn read_file_bytes(sftp: &Sftp, path: &Path) -> Result<Vec<u8>> {
-    let mut file = sftp.open(path)?;
-    let mut data = Vec::new();
-    file.read_to_end(&mut data)?;
-    Ok(data)
-}
-
-/// 해시 비교 복사: 대상에 이미 동일 파일이 있으면 스킵, 다르면 새 이름으로 복사
-enum CopyResult {
-    Copied,             // dst 없었음 → 복사 완료
-    Skipped,            // dst 존재 + 내용 동일 → 복사 스킵
-    Renamed(String),    // dst 존재 + 내용 다름 → 새 이름으로 복사
-}
-
-fn copy_file_checked(sftp: &Sftp, src: &Path, dst: &Path) -> Result<CopyResult> {
-    let src_data = read_file_bytes(sftp, src)?;
-
-    if sftp.stat(dst).is_ok() {
-        // 대상 파일 존재 → 바이트 비교
-        if let Ok(dst_data) = read_file_bytes(sftp, dst) {
-            if src_data == dst_data {
-                return Ok(CopyResult::Skipped);
-            }
-        }
-        // 내용이 다름 → 새 UUID 이름 생성
-        let mut rng = rand::thread_rng();
-        let hex: String = (0..16).map(|_| format!("{:x}", rng.gen::<u8>())).collect();
-        let new_name = hex;
-        // 원격 경로는 '/'로 조립 (Windows의 PathBuf::join은 '\'를 넣는다)
-        let dst_str = dst.to_string_lossy();
-        let parent_str = dst_str.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
-        let new_dst_str = format!("{}/{}", parent_str, new_name);
-        let new_dst = PathBuf::from(&new_dst_str);
-        mkdir_recursive(sftp, Path::new(parent_str))?;
-        let mut dst_file = sftp.create(&new_dst)?;
-        dst_file.write_all(&src_data)?;
-        return Ok(CopyResult::Renamed(new_name));
-    }
-
-    // 대상 없음 → 일반 복사
-    if let Some(parent) = dst.parent() {
-        mkdir_recursive(sftp, parent)?;
-    }
-    let mut dst_file = sftp.create(dst)?;
-    dst_file.write_all(&src_data)?;
-    Ok(CopyResult::Copied)
-}
-
-/// md 내 모든 이미지 참조 추출 (로컬 + 외부 URL)
-/// 이미지 경로에서 fragment(#...) 부분을 분리하여 (경로, fragment) 반환
-/// 예: "image.png#center-w60" → ("image.png", "#center-w60")
-///     "https://example.com/img.png#center" → ("https://example.com/img.png", "#center")
-///     "image.png" → ("image.png", "")
-fn split_image_fragment(path: &str) -> (&str, &str) {
-    match path.find('#') {
-        Some(idx) => (&path[..idx], &path[idx..]),
-        None => (path, ""),
-    }
-}
-
-fn parse_all_image_refs(content: &str) -> (Vec<String>, Vec<String>) {
-    let mut local_refs = Vec::new();
-    let mut external_urls = Vec::new();
-
-    let md_re = regex::Regex::new(r"!\[[^\]]*\]\(([^)]+)\)").unwrap();
-    for cap in md_re.captures_iter(content) {
-        let path = cap[1].trim().to_string();
-        if path.starts_with("http://") || path.starts_with("https://") {
-            external_urls.push(path);
-        } else {
-            local_refs.push(path);
-        }
-    }
-
-    let img_re = regex::Regex::new(r#"<img\s[^>]*src\s*=\s*["']([^"']+)["']"#).unwrap();
-    for cap in img_re.captures_iter(content) {
-        let path = cap[1].trim().to_string();
-        if path.starts_with("http://") || path.starts_with("https://") {
-            external_urls.push(path);
-        } else {
-            local_refs.push(path);
-        }
-    }
-
-    (local_refs, external_urls)
-}
-
-/// URL에서 파일명 생성 (sha2 해시 12자 + 확장자)
-fn generate_url_filename(url: &str) -> String {
-    use sha2::{Sha256, Digest};
-    let hash = Sha256::digest(url.as_bytes());
-    let hex: String = hash.iter().take(6).map(|b| format!("{:02x}", b)).collect();
-
-    // URL에서 확장자 추출
-    let path_part = url.split('?').next().unwrap_or(url).split('#').next().unwrap_or(url);
-    let ext = Path::new(path_part)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("");
-    if !ext.is_empty() && ext.len() <= 5 {
-        format!("{}.{}", hex, ext)
-    } else {
-        hex.to_string()
-    }
-}
-
-/// URL에서 이미지를 다운로드하여 SFTP로 업로드
-fn download_url_to_sftp(sftp: &Sftp, url: &str, dst: &Path) -> Result<()> {
-    let resp = ureq::get(url).call()
-        .map_err(|e| anyhow::anyhow!("Download failed: {}", e))?;
-
-    let mut data = Vec::new();
-    resp.into_reader().read_to_end(&mut data)?;
-
-    if data.is_empty() {
-        bail!("Downloaded empty content from {}", url);
-    }
-
-    if let Some(parent) = dst.parent() {
-        mkdir_recursive(sftp, parent)?;
-    }
-    let mut dst_file = sftp.create(dst)?;
-    dst_file.write_all(&data)?;
-    Ok(())
-}
-
-/// md 내 이미지 참조를 치환하는 헬퍼
-fn replace_image_ref(content: &str, old_ref: &str, new_ref: &str) -> String {
-    let escaped = regex::escape(old_ref);
-    // ![alt](path) 패턴
-    let md_re = regex::Regex::new(&format!(r"(!\[[^\]]*\]\(){}(\))", escaped)).unwrap();
-    let result = md_re.replace_all(content, format!("${{1}}{}${{2}}", new_ref)).to_string();
-    // <img src="path"> 패턴
-    let img_re = regex::Regex::new(&format!(r#"(<img\s[^>]*src\s*=\s*["']){}(["'])"#, escaped)).unwrap();
-    img_re.replace_all(&result, format!("${{1}}{}${{2}}", new_ref)).to_string()
-}
-
-/// 저장 시 이미지 정합성 동기화:
-/// 1. 외부 이미지 참조 → 내 디렉토리로 복사 + 참조 수정
-/// 2. 외부 URL → 다운로드 + 내 디렉토리에 저장 + 참조 수정
-///
-/// 고아 이미지는 삭제하지 않음 (플러그인에서 별도 처리)
-fn sync_images_on_save(sftp: &Sftp, config: &HugoConfig, file_path: &str, content: &str) -> Result<()> {
-    if !file_path.ends_with(".md") {
-        return Ok(());
-    }
-
-    let rel = file_path.trim_start_matches('/');
-    let my_prefix = format!("{}/", rel);
-
-    let (local_refs, external_urls) = parse_all_image_refs(content);
-    let mut updated_content = content.to_string();
-    let mut modified = false;
-
-    // 1. 로컬 외부참조 → 내 디렉토리로 복사
-    for img_ref in &local_refs {
-        // fragment(#center-w60 등) 분리: 파일 경로에서 제외하고, 치환 시 보존
-        let (ref_path, fragment) = split_image_fragment(img_ref);
-        let ref_clean = ref_path.trim_start_matches('/');
-        if ref_clean.starts_with(&my_prefix) {
-            continue; // 이미 내 디렉토리
-        }
-
-        let filename = Path::new(ref_clean)
-            .file_name()
-            .and_then(|f| f.to_str())
-            .unwrap_or(ref_clean);
-        let new_ref = format!("/{}{}{}", my_prefix, filename, fragment);
-        let dst_abs = image_abs(config, &format!("/{}{}", my_prefix, filename));
-        let src_abs = image_abs(config, ref_clean);
-
-        if sftp.stat(Path::new(&src_abs)).is_err() {
-            // 원본 없으면 대상 확인: 대상도 없으면 스킵 (깨진 참조)
-            if sftp.stat(Path::new(&dst_abs)).is_err() {
-                continue;
-            }
-            // 대상에 이미 있으면 링크만 업데이트
-        } else if src_abs != dst_abs {
-            // 원본 존재 → 해시 비교 복사
-            match copy_file_checked(sftp, Path::new(&src_abs), Path::new(&dst_abs)) {
-                Ok(CopyResult::Renamed(new_name)) => {
-                    // 이름 충돌 → 새 이름으로 링크 업데이트 (fragment 보존)
-                    let renamed_ref = format!("/{}{}{}", my_prefix, new_name, fragment);
-                    updated_content = replace_image_ref(&updated_content, img_ref, &renamed_ref);
-                    modified = true;
-                    continue;
-                }
-                Ok(_) => {} // Copied 또는 Skipped → 아래에서 기본 링크 업데이트
-                Err(_) => continue, // 복사 실패 → 스킵
-            }
-        }
-
-        // 링크 업데이트 (항상 / prefix)
-        updated_content = replace_image_ref(&updated_content, img_ref, &new_ref);
-        modified = true;
-    }
-
-    // 2. 외부 URL → 다운로드 + 저장 (fragment 보존)
-    for url in &external_urls {
-        let (clean_url, fragment) = split_image_fragment(url);
-        let filename = generate_url_filename(clean_url);
-        let new_ref = format!("/{}{}{}", my_prefix, filename, fragment);
-        let dst_abs = image_abs(config, &format!("/{}{}", my_prefix, filename));
-
-        // 이미 다운로드 되어있으면 스킵
-        if sftp.stat(Path::new(&dst_abs)).is_ok() {
-            updated_content = replace_image_ref(&updated_content, url, &new_ref);
-            modified = true;
-            continue;
-        }
-
-        if download_url_to_sftp(sftp, clean_url, Path::new(&dst_abs)).is_err() {
-            continue; // 다운로드 실패 → 해당 URL 스킵
-        }
-
-        updated_content = replace_image_ref(&updated_content, url, &new_ref);
-        modified = true;
-    }
-
-    // 3. 수정된 내용 저장 (hidden/content 판별)
-    if modified {
-        let content_path = config.content_abs(file_path);
-        let hidden_path = config.hidden_abs(file_path);
-        let save_path = if sftp.stat(Path::new(&hidden_path)).is_ok() {
-            hidden_path
-        } else {
-            content_path
-        };
-        write_checked(sftp, Path::new(&save_path), updated_content.as_bytes(), Some(content), 0o644)?;
-    }
-
-    Ok(())
-}
-
-/// 붙여넣기 텍스트의 외부 이미지 참조를 처리하여 수정된 텍스트 반환
-/// 이미지 파일 복사 + URL 다운로드만 수행, 파일 저장은 하지 않음
-pub fn sync_pasted_refs(file_path: &str, pasted_text: &str) -> Result<String> {
-    let (sftp, config) = sftp_and_config()?;
-
-    if !file_path.ends_with(".md") {
-        return Ok(pasted_text.to_string());
-    }
-
-    let rel = file_path.trim_start_matches('/');
-    let my_prefix = format!("{}/", rel);
-
-    let (local_refs, external_urls) = parse_all_image_refs(pasted_text);
-    let mut updated = pasted_text.to_string();
-
-    // 로컬 외부참조 → 내 디렉토리로 복사 (fragment 보존)
-    for img_ref in &local_refs {
-        let (ref_path, fragment) = split_image_fragment(img_ref);
-        let ref_clean = ref_path.trim_start_matches('/');
-        if ref_clean.starts_with(&my_prefix) {
-            continue;
-        }
-
-        let filename = Path::new(ref_clean)
-            .file_name()
-            .and_then(|f| f.to_str())
-            .unwrap_or(ref_clean);
-        let new_ref = format!("/{}{}{}", my_prefix, filename, fragment);
-        let dst_abs = image_abs(&config, &format!("/{}{}", my_prefix, filename));
-        let src_abs = image_abs(&config, ref_clean);
-
-        if sftp.stat(Path::new(&src_abs)).is_err() {
-            if sftp.stat(Path::new(&dst_abs)).is_err() {
-                continue;
-            }
-        } else if src_abs != dst_abs {
-            match copy_file_checked(&sftp, Path::new(&src_abs), Path::new(&dst_abs)) {
-                Ok(CopyResult::Renamed(new_name)) => {
-                    let renamed_ref = format!("/{}{}{}", my_prefix, new_name, fragment);
-                    updated = replace_image_ref(&updated, img_ref, &renamed_ref);
-                    continue;
-                }
-                Ok(_) => {}
-                Err(_) => continue,
-            }
-        }
-
-        updated = replace_image_ref(&updated, img_ref, &new_ref);
-    }
-
-    // 외부 URL → 다운로드 + 저장 (fragment 보존)
-    for url in &external_urls {
-        let (clean_url, fragment) = split_image_fragment(url);
-        let filename = generate_url_filename(clean_url);
-        let new_ref = format!("/{}{}{}", my_prefix, filename, fragment);
-        let dst_abs = image_abs(&config, &format!("/{}{}", my_prefix, filename));
-
-        if sftp.stat(Path::new(&dst_abs)).is_ok() {
-            updated = replace_image_ref(&updated, url, &new_ref);
-            continue;
-        }
-
-        if download_url_to_sftp(&sftp, clean_url, Path::new(&dst_abs)).is_err() {
-            continue;
-        }
-
-        updated = replace_image_ref(&updated, url, &new_ref);
-    }
-
-    Ok(updated)
 }
 
 // ============================================================
@@ -1175,7 +654,8 @@ pub fn mkdir_recursive(sftp: &Sftp, path: &Path) -> Result<()> {
 
 // 폴더를 만든 후 그 위치로 파일(폴더) 이동
 pub fn move_file(sftp: &Sftp, src: &Path, dst: &Path) -> Result<()> {
-    if let Some(parent) = dst.parent() {
+    // CMS-08. A rename within one directory already proves that the parent exists.
+    if let Some(parent) = dst.parent().filter(|parent| Some(*parent) != src.parent()) {
         match sftp.stat(parent) {
             Ok(_) => {},
             Err(_) => {
@@ -1183,7 +663,7 @@ pub fn move_file(sftp: &Sftp, src: &Path, dst: &Path) -> Result<()> {
             }
         }
     }
-    sftp.rename(src, dst, None)?;
+    sftp.rename(src, dst, Some(ssh2::RenameFlags::empty()))?;
     Ok(())
 }
 

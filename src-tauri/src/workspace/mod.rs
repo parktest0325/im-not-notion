@@ -1,17 +1,19 @@
 //! CMS-02 through CMS-08. One workspace owns one selected directory and one transport.
 mod assets;
+pub mod links;
+mod move_post;
 mod profile;
 mod store;
 
 use anyhow::{ensure, Result};
-use profile::Layout;
+use profile::{ImageLayout, Layout};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use store::{join, Kind};
 use typeshare::typeshare;
 use uuid::Uuid;
 
-pub use profile::WorkspaceProfile;
+pub use profile::{hugo_image_dir, WorkspaceProfile};
 pub use store::Store;
 
 #[derive(Debug)]
@@ -68,7 +70,7 @@ impl WorkspaceDocument {
 pub struct Workspace {
     pub info: WorkspaceInfo,
     store: Store,
-    static_dir: Option<String>,
+    images: ImageLayout,
     hidden_dir: Option<String>,
 }
 
@@ -94,13 +96,13 @@ impl Workspace {
             info: WorkspaceInfo {
                 id: Uuid::new_v4().to_string(),
                 server_id: None,
-                hugo_tools: layout.hugo_tools,
+                hugo_tools: matches!(layout.images, ImageLayout::HugoSections(_)),
                 profile: layout.profile,
                 content_dir: layout.content,
                 shared_password: layout.shared,
                 config_file: layout.config,
             },
-            static_dir: layout.static_dir,
+            images: layout.images,
             hidden_dir: layout.hidden_dir,
         })
     }

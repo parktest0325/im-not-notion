@@ -1,6 +1,7 @@
 //! CMS-03, CMS-06. Dispatch on the site's profile here, independently of disk and SFTP.
 mod hugo;
 mod innk;
+pub use hugo::hugo_image_dir;
 
 use super::store::{split, validate, Kind, Store};
 use anyhow::{ensure, Result};
@@ -17,14 +18,20 @@ pub enum WorkspaceProfile {
     Innk,
 }
 
+// CMS-08, B43. Choose one image convention when opening the site.
+pub(super) enum ImageLayout {
+    Adjacent,
+    HugoStatic(String),
+    HugoSections(String),
+}
+
 pub(super) struct Layout {
     pub profile: WorkspaceProfile,
     pub content: String,
     pub config: Option<String>,
-    pub static_dir: Option<String>,
+    pub images: ImageLayout,
     pub shared: bool,
     pub hidden_dir: Option<String>,
-    pub hugo_tools: bool,
 }
 
 fn read_dir(raw: &str) -> Result<String> {
@@ -39,10 +46,9 @@ impl Layout {
             profile: WorkspaceProfile::Markdown,
             content: String::new(),
             config: None,
-            static_dir: None,
+            images: ImageLayout::Adjacent,
             shared: false,
             hidden_dir: None,
-            hugo_tools: false,
         }
     }
 
@@ -140,7 +146,6 @@ impl WorkspaceProfile {
     }
 
     pub(super) fn validate_image(self, post: &str, name: &str) -> Result<()> {
-        validate(name)?;
         if self == Self::Innk {
             innk::validate_image(post, name)?;
         }
