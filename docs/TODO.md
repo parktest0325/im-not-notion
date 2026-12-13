@@ -20,6 +20,7 @@
 - [x] **CMS-15 · B48** [사이트 보기](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b48.md)에서 활성 글의 주소를 연다.
 - [x] **CMS-16 · B49** [글 속성과 저장 상태](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b49.md). 탭의 글 작업 버튼은 글 속성만 남기고 하단에 저장 상태와 코드 줄 바꿈을 표시한다.
 - [x] **CMS-17 · B50** [VS Code 스타일 편집기](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b50.md)에서 탐색기와 검색을 전환하고, 편집기 전체에 시스템·밝은 테마·어두운 테마를 적용한다.
+- [x] **CMS-18 · B51** [현재 글 찾기와 바꾸기](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b51.md). 일치 항목 이동과 개수 표시, 대소문자·단어·정규식 옵션, 선택과 바꾸기를 지원한다.
 
 [사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 

@@ -6,6 +6,8 @@ INN은 VS Code 스타일의 Markdown 편집기입니다. 왼쪽 아이콘으로 
 
 Hugo와 innk에서 탭 오른쪽의 **글 속성**을 누르면 제목과 날짜 등을 바로 수정할 수 있습니다. 본문은 더블 클릭해 편집하고 이미지는 붙여넣습니다. 변경 내용은 5초 간격으로 자동 저장합니다. `Ctrl+S`로 직접 저장하고 **사이트 보기**로 현재 글을 브라우저에서 확인할 수 있습니다.
 
+왼쪽 돋보기로 여러 글의 일치한 줄을 찾습니다. [현재 글 찾기와 바꾸기](./docs/guide/WORKSPACES.md#현재-글-찾기와-바꾸기)는 본문을 편집할 때 `Ctrl+F`와 `Ctrl+H`로 엽니다. `Esc`를 누르면 검색을 닫고 편집을 계속합니다.
+
 [서버 연결과 글 작성](./docs/guide/WORKSPACES.md) · [설치와 실행](./docs/guide/GETTING_STARTED.md) · [편집기 구조와 테스트](./docs/internal/WORKSPACES.md)
 
 Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](https://git.dongkim.dev/blog/innk/-/blob/master/tools/local_preview/template/README.md)의 `start.cmd`를 실행하세요. 처음에는 innk가 열립니다. 테스트용 `INN.local.exe`도 연결 추가와 관리를 지원합니다. 목록과 최근 연결은 실행 파일 옆 `INN.local.client.json`에 저장합니다. 추가한 SSH 서버에 저장하면 실제 원격 파일이 변경됩니다.

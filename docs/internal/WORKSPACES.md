@@ -31,6 +31,8 @@
 
 [doSearch와 refreshTagFilter](../../src/sidebar/FileControlSection.svelte)가 문구·태그·AND 여부를 [workspace_search](../../src-tauri/src/commands/workspace_command.rs)에 전달한다. 등록된 SSH Hugo의 기존 검색 명령을 실행할 수 없거나 일반 폴더·innk라면 [Workspace::search](../../src-tauri/src/workspace/search.rs)가 직접 Markdown을 읽는다. `front_tags`는 머리말의 태그만 읽는다. `pathsWithParents`와 `filterTree`가 일치한 경로의 상위 폴더를 살리고 `gotoLine`이 미리보기나 편집기에서 일치한 줄로 이동한다. 결과가 늦게 도착해도 최신 요청만 적용한다.
 
+[groupByFile](../../src/sidebar/searchResults.ts)은 서버에서 받은 파일 경로, 줄 번호와 원문으로 그룹을 만든다. 입력한 문구를 문자 그대로 비교하고 첫 일치 위치 앞부분을 줄인다. [SearchResults](../../src/sidebar/SearchResults.svelte)는 일치한 줄 수를 표시하고 문자열 조각을 텍스트로 렌더링한다. 파일별로 접은 상태는 화면을 전환할 때 유지하고 새 검색에서 초기화한다.
+
 ## CMS-14 · B47 파일 트리와 이동
 
 [treeDrag](../../src/sidebar/treeDrag.ts)가 포인터 이동, 자동 펼침과 빈 공간 드롭을 처리한다. [트리](../../src/workspace/contentTree.ts)의 `move`는 파일을 [move_post](../../src-tauri/src/workspace/move_post.rs), 폴더를 [move_directory](../../src-tauri/src/workspace/entries.rs)로 보낸다. SSH Hugo는 섹션용 `move_file_or_folder`를 사용한다. 작업 잠금이 풀리고 나서 [탭과 현재 경로](../../src/stores.ts)를 함께 갱신한다. [경로 대화상자](../../src/workspace/PathDialog.svelte)와 우클릭 메뉴도 같은 작업을 호출한다. `remove_entry`는 경로·파일 지문과 삭제 범위를 검사하고 개별 파일과 빈 폴더만 제거한다. [트리 테스트](../../tests/content-tree.test.mjs), [로컬](../../src-tauri/tests/workspace.rs)과 [SFTP](../../src-tauri/tests/sftp.rs) 검사가 동작을 확인한다.
@@ -59,6 +61,12 @@
 
 [Windows 앱 검사](../../tests/windows_editor.py)의 `check_theme`과 `check_editor`로 테마 자동 전환과 직접 선택, 다시 실행한 뒤의 설정, 좁은 창의 탐색기, 검색 결과, 편집 중인 본문과 저장 상태를 확인한다. [사용 가이드](../guide/WORKSPACES.md#편집기-테마와-화면)에서 두 테마의 실제 화면을 볼 수 있다.
 
+## CMS-18 · B51 현재 글 찾기와 바꾸기
+
+[markdownExtensions](../../src/content/markdownEditor.ts)의 `createFindPanel`은 CodeMirror 패널과 [FindPanel](../../src/content/FindPanel.svelte)을 연결한다. `openReplacePanel`은 활성 편집기의 입력칸을 펼친다. `change`가 `SearchQuery`와 선택 위치를 전달하면 `refresh`는 바뀐 문서나 검색 조건에서 일치 항목을 계산한다. 이동, 선택, 바꾸기는 CodeMirror 명령을 사용하며 별도의 파일 읽기나 서버 검색을 요청하지 않는다. 1,000건을 넘으면 개수 표시와 전체 선택만 제한한다. 패널을 닫으면 키보드 리스너와 컴포넌트를 해제한다.
+
+[Windows 앱 검사](../../tests/windows_editor.py)의 `check_find_and_images`로 현재 글의 키보드 이동, 정규식 오류, 선택과 바꾸기, 창 크기에 따른 입력칸 위치와 저장 파일을 검사한다.
+
 ## 설정과 세션
 
 1. [ClientConfig](../../src-tauri/src/types/config/client_config.rs)는 연결 목록·최근 성공 ID·환경 설정을 저장한다. 일반 앱의 경로는 `~/.inn_config.json`이다. `workspace_sites`에는 이름, ID와 최근 사용 여부만 전달한다. 연결 정보 전체는 설정 창에서 `load_config`로 조회한다.
@@ -71,6 +79,7 @@
 
 - [편집기](../../src/content/MainContent.svelte)에서 본문에 포커스를 두고 Enter를 누르거나 읽기 중 글 속성을 열면 [`bodyStart`](../../src/workspace/frontmatter.ts)가 YAML·TOML의 구분선이나 유효한 JSON 객체 뒤의 본문 시작을 찾는다. 두 번 클릭하면 해당 줄로 이동한다. 첨부 후 `imageChange`는 머리말에서 시작하는 선택을 교체하지 않고 본문 시작에 링크를 넣는다. 본문에서 시작한 선택은 해당 범위를 교체한다.
 - 먼저 본문을 읽고 지문을 만든다. 편집 중에는 원문의 CRLF 여부를 기억하고 저장 직전에 복원한다. YAML 속성 패널은 주석과 다른 필드를 유지한다. 별칭이나 복합 구조를 안전하게 치환할 수 없으면 원문 편집을 안내한다. Hugo의 TOML·JSON 머리말은 원문으로 다룬다.
+- **B39/B43** [inlineImages](../../src/content/inlineImages.ts)는 경로와 대체 문구, 원문 범위, innk의 유효한 너비와 최대 너비를 읽는다. [MainContent](../../src/content/MainContent.svelte)는 읽기와 편집 모두 같은 범위를 줄 상단의 인라인 이미지로 그린다. CodeMirror 커서와 이미지가 한 줄을 공유하고, 이미지가 로드되면 `requestMeasure`로 높이를 갱신한다. 현재 검색이 선택한 부분이 이미지 안에 있으면 문법을 표시한다.
 - innk는 제목, 날짜 형식, 공개 속성, 시리즈 순서, 보호 설정과 기존 UUID를 확인한다. 새 일반 글은 작성할 때 ID를 생성한다. ID가 없는 기존 글은 첫 저장에서만 추가한다. 서버가 먼저 ID를 추가했다면 다시 읽게 한다. 프로젝트에는 자동 발급하지 않는다.
 - 저장 요청은 원문 버전과 편집본을 전달한다. 임시 파일을 완성하고 기존 원문과 다시 비교한다. 로컬에서는 파일 교체를 사용한다. 기존 위치 덮어쓰기를 지원하지 않는 SFTP v3에서는 기존 파일을 임시 보관하고 새 파일을 놓는다. 교체가 실패하면 원본을 복구한다. 이 과정은 여러 번의 원격 요청을 포함하며 서버 간 분산 잠금을 제공하지 않는다.
 - 저장 중 추가로 입력한 글자는 저장 응답으로 덮지 않는다. 원격 파일의 동시 변경이나 삭제는 충돌로 분류하고 자동 저장을 중단한다. 통신 오류와 검증 실패는 별도로 표시한다.

@@ -93,3 +93,18 @@ test("unsupported headers and ambiguous YAML values stay in source editing mode"
     assert.throws(() => edit("---\ntitle: a\ntags:" + list + "\n---\n", "tags", "new"));
   }
 });
+
+// B39/B43. A valid innk size belongs to the inline image, never to the next visual row.
+const { inlineImages } = await vite.ssrLoadModule("/src/content/inlineImages.ts");
+test("preview and editor use the same image ranges without consuming adjoining text", () => {
+  const source = '앞 ![A](assets/a.png "제목"){width=50% max-width=300px} 뒤 ![B](b.jpg){width=80}\n다음 줄';
+  const [a, b] = inlineImages(source, true);
+  assert.deepEqual([a.width, a.maxWidth, b.width], ["50%", "300px", "80px"]);
+  assert.equal(source.slice(a.from + a.raw.length, b.from), " 뒤 ");
+  assert.equal(source.slice(b.from + b.raw.length), "\n다음 줄");
+  assert.equal([...inlineImages(source, false)][0].raw, '![A](assets/a.png "제목")');
+  for (const attr of ["width=0", "max-width=101%", "width=20px style=x", "width=4.5%", "width=4294967296", "unknown"]) {
+    assert.equal([...inlineImages("![](note.png){" + attr + "}", true)][0].raw, "![](note.png)");
+  }
+  assert.equal([...inlineImages("![caption\ncontinued](x.jpg)", true)].length, 0);
+});

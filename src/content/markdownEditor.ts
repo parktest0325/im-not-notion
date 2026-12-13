@@ -1,11 +1,12 @@
 // CMS-04. The workspace editor and Hugo's existing preview use the same Markdown extensions.
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, Decoration, ViewPlugin } from "@codemirror/view";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
-import { EditorSelection, RangeSetBuilder } from "@codemirror/state";
+import { EditorSelection, EditorState, RangeSetBuilder } from "@codemirror/state";
 import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from "@codemirror/commands";
 import { indentUnit, syntaxHighlighting, HighlightStyle, syntaxTree, LanguageDescription, StreamLanguage } from "@codemirror/language";
 import type { Language } from "@codemirror/language";
-import { search, searchKeymap } from "@codemirror/search";
+import { openSearchPanel, search, searchKeymap, searchPanelOpen } from "@codemirror/search";
+import FindPanel from "./FindPanel.svelte";
 import { markdown } from "@codemirror/lang-markdown";
 import { yamlFrontmatter } from "@codemirror/lang-yaml";
 import { languages } from "@codemirror/language-data";
@@ -80,61 +81,6 @@ const innTheme = EditorView.theme({
   },
   ".cm-searchMatch.cm-searchMatch-selected": {
     backgroundColor: "var(--search-match-current-bg)",
-  },
-  // 검색 패널
-  ".cm-panel.cm-search": {
-    backgroundColor: "var(--search-bar-bg)",
-    borderBottom: "1px solid var(--search-bar-border)",
-    padding: "4px 8px",
-  },
-  ".cm-panel.cm-search input": {
-    backgroundColor: "var(--input-bg-color)",
-    color: "var(--reverse-primary-color)",
-    border: "1px solid var(--border-color)",
-    borderRadius: "3px",
-    padding: "2px 6px",
-    fontSize: "0.8rem",
-    outline: "none",
-  },
-  ".cm-panel.cm-search input:focus": {
-    borderColor: "var(--highlight-color)",
-  },
-  ".cm-panel.cm-search button": {
-    backgroundColor: "transparent",
-    color: "var(--reverse-primary-color)",
-    border: "1px solid var(--border-color)",
-    borderRadius: "3px",
-    padding: "2px 8px",
-    fontSize: "0.75rem",
-    cursor: "pointer",
-  },
-  ".cm-panel.cm-search button:hover": {
-    backgroundColor: "var(--button-hover-bg-color)",
-  },
-  ".cm-panel.cm-search label": {
-    color: "var(--reverse-secondary-color)",
-    fontSize: "0.75rem",
-  },
-  ".cm-panel.cm-search .cm-button": {
-    backgroundImage: "none",
-  },
-  // 인라인 이미지 위젯
-  ".cm-inline-img-wrap": {
-    position: "relative",
-    display: "block",
-    width: "fit-content",
-    maxWidth: "min(100%, 720px)",
-    margin: "0.5rem 0",
-  },
-  ".cm-inline-img": {
-    display: "block",
-    maxWidth: "100%",
-    maxHeight: "60vh",
-    borderRadius: "8px",
-    border: "1px solid var(--border-color)",
-  },
-  ".cm-inline-img-broken": {
-    opacity: "0.55",
   },
   // </> 로 열린 이미지 마크다운 코드 (숨김 파일과 같은 주황 계열)
   ".cm-img-code-text": {
@@ -329,6 +275,34 @@ const codeBlockPlugin = ViewPlugin.fromClass(
 );
 
 
+// B51. Keep the panel lifecycle inside the editor and preserve CodeMirror's search bindings.
+const findPanels = new WeakMap<EditorView, FindPanel>();
+
+function createFindPanel(view: EditorView) {
+  const dom = document.createElement("div");
+  dom.className = "inn-find";
+  const panel = new FindPanel({ target: dom, props: { view } });
+  findPanels.set(view, panel);
+  dom.addEventListener("keydown", panel.onKeydown);
+  return {
+    dom,
+    top: true,
+    mount: () => panel.focusFind(),
+    update: (update: ViewUpdate) => panel.refresh(update),
+    destroy() {
+      dom.removeEventListener("keydown", panel.onKeydown);
+      findPanels.delete(view);
+      panel.$destroy();
+    },
+  };
+}
+
+function openReplacePanel(view: EditorView) {
+  if (!searchPanelOpen(view.state)) openSearchPanel(view);
+  findPanels.get(view)?.showReplace();
+  return true;
+}
+
 export function markdownExtensions() {
   return [
     innTheme,
@@ -344,7 +318,8 @@ export function markdownExtensions() {
     }) }),
     syntaxHighlighting(innHighlight),
     codeBlockPlugin,
-    search(),
+    EditorState.allowMultipleSelections.of(true),
+    search({ top: true, createPanel: createFindPanel }),
     drawSelection(),
     indentUnit.of("  "),
     keymap.of([
@@ -356,6 +331,7 @@ export function markdownExtensions() {
       { key: "Mod-u", run: (v) => toggleWrap(v, "<u>", "</u>") },
       // Tab/Shift+Tab: 줄 맨 앞 스페이스 2칸 추가/제거 (여러 줄 지원)
       { key: "Tab", run: indentMore, shift: indentLess },
+      { key: "Mod-h", run: openReplacePanel, scope: "editor search-panel" },
       ...searchKeymap,
       ...defaultKeymap,
       ...historyKeymap,

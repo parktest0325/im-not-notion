@@ -94,6 +94,8 @@ src/
 │   ├── Sidebar.svelte          # Sidebar container + navigation
 │   ├── Buttons.svelte          # Control buttons (settings, terminal, server, trash, reboot)
 │   ├── FileControlSection.svelte  # File browser (search + refresh + tree)
+│   ├── SearchResults.svelte     # Matching lines grouped into collapsible files
+│   ├── searchResults.ts         # Literal highlights and excerpts
 │   ├── TreeNode.svelte         # Recursive file tree node (context menu: create/delete/rename)
 │   ├── PluginPanel.svelte      # Plugin management UI
 │   ├── HugoSetup.svelte        # Hugo setup wizard (New Site / Connect Existing)
@@ -108,6 +110,8 @@ src/
 │
 ├── content/
 │   ├── MainContent.svelte      # CodeMirror editor and preview, auto-save every 5s
+│   ├── FindPanel.svelte        # CodeMirror find and replace widget
+│   ├── inlineImages.ts         # Shared preview and editor image ranges
 │   ├── markdownEditor.ts      # CodeMirror extensions and highlighting
 │   └── SavePopup.svelte        # Save confirmation dialog
 │
@@ -205,9 +209,9 @@ WorkspaceHost
 └── App            (열린 작업 ID로 구분)
     ├── Sidebar
     │   ├── ConnectionMenu, Buttons
-    │   └── FileControlSection → TreeNode, PathDialog
+    │   └── FileControlSection → TreeNode, SearchResults, PathDialog
     ├── TopBar → TabBar
-    ├── MainContent → CodeMirror, Properties, SavePopup
+    ├── MainContent → CodeMirror, FindPanel, Properties, SavePopup
     └── StatusBar, Toast
 ```
 

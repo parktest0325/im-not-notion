@@ -1,10 +1,11 @@
 <script lang="ts">
     // B46/B47. All connections share this search, tag filter, tree and context menu.
     import { session } from "../workspace/session";
-    import { childPath, parentPath, filterTree, pathsWithParents, type SearchMatch } from "../workspace/contentTree";
+    import { childPath, parentPath, filterTree, pathsWithParents } from "../workspace/contentTree";
     import { describe } from "../workspace/api";
     import PathDialog from "../workspace/PathDialog.svelte";
-    import MarkdownIcon from "../resource/MarkdownIcon.svelte";
+    import SearchResults from "./SearchResults.svelte";
+    import { groupByFile, type ResultGroup } from "./searchResults";
     import { Search, RefreshCw, FilePlus, FolderPlus, FolderInput, ChevronsUpDown, ChevronsDownUp, ChevronRight, ChevronDown, Tags, X } from "lucide-svelte";
     import { addToast, treeContextMenu, closeTabsUnder, renamingPath, selectedCursor, relativeFilePath, gotoLine } from "../stores";
     import ConfirmModal from "./ConfirmModal.svelte";
@@ -29,17 +30,11 @@
     let tagsSeq = 0;
     let lastChange = 0;
 
-    interface GroupedResult {
-        file_path: string;
-        is_hidden: boolean;
-        matches: { line_num: number; line_text: string }[];
-    }
-
     let searchTerm: string = "";
     let activeSection: string | null = null;
     let initialized = false;
 
-    let searchResults: GroupedResult[] = [];
+    let searchResults: ResultGroup[] = [];
     let isSearching = false;
     let hasSearched = false;
     let activeResultKey = "";
@@ -187,19 +182,6 @@
         } catch (error) { addToast(describe(error)); }
     });
 
-    function groupByFile(matches: SearchMatch[]): GroupedResult[] {
-        const map = new Map<string, { is_hidden: boolean; items: { line_num: number; line_text: string }[] }>();
-        for (const m of matches) {
-            let entry = map.get(m.file_path);
-            if (!entry) {
-                entry = { is_hidden: m.is_hidden, items: [] };
-                map.set(m.file_path, entry);
-            }
-            entry.items.push({ line_num: m.line_num, line_text: m.line_text });
-        }
-        return Array.from(map.entries()).map(([file_path, { is_hidden, items }]) => ({ file_path, is_hidden, matches: items }));
-    }
-
     async function doSearch() {
         const query = searchTerm.trim();
         if (!query) { clearSearch(); return; }
@@ -210,7 +192,7 @@
         activeResultKey = "";
         try {
             const raw = await tree.search(query, searchTags, tagMatchAll);
-            if (seq === searchSeq) searchResults = groupByFile(raw);
+            if (seq === searchSeq) searchResults = groupByFile(raw, query);
         } catch (error) {
             if (seq === searchSeq) addToast(describe(error));
         } finally {
@@ -362,17 +344,6 @@
         dispatch("open");
     }
 
-    /** Extract display name from file path: "/blog/my-post/_index.md" → "my-post" */
-    function displayName(filePath: string): string {
-        const parts = filePath.split('/').filter(Boolean);
-        // If ends with _index.md, use parent folder name
-        if (parts.length >= 2 && parts[parts.length - 1] === '_index.md') {
-            return parts[parts.length - 2];
-        }
-        // Otherwise use filename without extension
-        const last = parts[parts.length - 1] || filePath;
-        return last.replace(/\.md$/, '');
-    }
 </script>
 
 <svelte:window on:click|capture={onWindowClick} on:contextmenu={onWindowContextMenu} />
@@ -430,29 +401,8 @@
         {:else if searchResults.length === 0}
             <div class="search-status">검색 결과가 없습니다.</div>
         {:else}
-            <div class="search-header">글 {searchResults.length}개 · 일치 {searchResults.reduce((n, g) => n + g.matches.length, 0)}건</div>
+            <SearchResults groups={searchResults} active={activeResultKey} open={openSearchResult} />
         {/if}
-        <!-- 검색 결과 리스트 (스크롤) -->
-        <div class="search-results">
-            {#each searchResults as group}
-                <div class="result-group">
-                    <div class="result-file {group.is_hidden ? 'text-hidden' : ''}" title={group.file_path}>
-                        <MarkdownIcon /> {displayName(group.file_path)}
-                        <span class="result-file-path">{group.file_path}</span>
-                    </div>
-                    {#each group.matches as m}
-                        <button
-                            class="result-line"
-                            class:active={activeResultKey === `${group.file_path}:${m.line_num}`}
-                            on:click={() => openSearchResult(group.file_path, m.line_num)}
-                        >
-                            <span class="result-linenum">L{m.line_num}</span>
-                            <span class="result-text">{m.line_text}</span>
-                        </button>
-                    {/each}
-                </div>
-            {/each}
-        </div>
     {:else}
         <!-- 섹션 아코디언: 헤더는 항상 보이고, 열린 섹션만 나머지 공간 차지 -->
         <div class="section-accordion" aria-label="글 목록" role="group">
@@ -605,7 +555,7 @@
         letter-spacing:.02em;
     }
     .section-toggle :global(svg) { flex:none; }
-    .section-name, .menu-header, .result-file-path, .result-text {
+    .section-name, .menu-header {
         white-space:nowrap;
         overflow:hidden;
         text-overflow:ellipsis;
@@ -630,9 +580,9 @@
         border-top:1px solid var(--border-color);
         padding:8px 10px;
     }
-    .search-view { padding-top:2px; }
-    .search-view .filters { order:0; border:0; padding-top:5px; }
-    .search-view > .query-box { margin:0 10px; }
+    .search-view { padding-top:4px; }
+    .search-view .filters { order:0; border:0; padding:5px 12px 7px 17px; }
+    .search-view > .query-box { margin:0 12px 0 17px; }
     .query-box {
         display:flex;
         flex:none;
@@ -684,31 +634,5 @@
         outline-offset:-1px;
         background:var(--accent-tint);
     }
-    .search-results { flex:1; overflow:auto; }
-    .search-header, .search-status { padding:6px 12px; font-size:12px; color:var(--muted-fg); }
-    .result-file {
-        display:flex;
-        align-items:center;
-        gap:6px;
-        padding:4px 12px;
-        font-weight:600;
-        color:var(--reverse-primary-color);
-    }
-    .result-file.text-hidden { color:var(--reverse-third-color); font-style:italic; }
-    .result-file-path { font-size:11px; color:var(--muted-fg); font-weight:400; }
-    .result-line {
-        display:flex;
-        align-items:center;
-        gap:8px;
-        width:100%;
-        padding:3px 10px 3px 16px;
-        text-align:left;
-        border:0;
-        border-radius:0;
-        background:transparent;
-    }
-    .result-line:hover { background:var(--list-hover); }
-    .result-line.active { background:var(--list-selected); color:var(--list-selected-text); }
-    .result-linenum { flex:none; color:var(--muted-fg); font:12px var(--font-mono); }
-    .result-line.active .result-linenum { color:inherit; }
+    .search-status { padding:6px 12px 6px 17px; font-size:12px; color:var(--muted-fg); }
 </style>

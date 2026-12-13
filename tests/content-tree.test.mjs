@@ -103,3 +103,27 @@ test("B47 reopening a closed tab follows a moved folder but skips removed descen
   assert.equal(popClosedTab([]), "/published/guide.md");
   assert.equal(popClosedTab([]), undefined);
 });
+
+// B46. The sidebar renders the literal query returned by the workspace, not a pattern.
+const { groupByFile } = await vite.ssrLoadModule("/src/sidebar/searchResults.ts");
+
+test("group hits by path and show matching source lines even with long Korean prefixes", () => {
+  const line = "아주 긴 글 😀 ".repeat(40) + "C++[1] / c++[1] <strong>";
+  const result = groupByFile([
+    { file_path: "/기술/example.md", line_num: 8, line_text: line, is_hidden: false },
+    { file_path: "/example.md", line_num: 2, line_text: "C++[1]", is_hidden: true },
+    { file_path: "/기술/example.md", line_num: 17, line_text: "C++[1]", is_hidden: false },
+  ], "C++[1]");
+  assert.equal(result.length, 2);
+  const [post, root] = result;
+  assert.equal(post.directory, "기술");
+  assert.equal(post.name, "example.md");
+  assert.deepEqual(post.lines.map(m => m.number), [8, 17]);
+  const hit = post.lines[0];
+  assert.equal(hit.text, line);
+  assert.ok(hit.pieces[0].startsWith("…") && hit.pieces[0].length < 12);
+  assert.deepEqual(hit.pieces.slice(1), ["C++[1]", " / ", "c++[1]", " <strong>"]);
+  assert.equal(root.hidden, true);
+  assert.equal(root.directory, "");
+  assert.deepEqual(groupByFile([], ""), []);
+});

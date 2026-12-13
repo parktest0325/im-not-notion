@@ -6,6 +6,7 @@
   import { WorkspaceProfile } from "../types/generated";
   import { session } from "../workspace/session";
   import { bodyStart, imageChange } from "../workspace/frontmatter";
+  import { inlineImages, type InlineImage } from "./inlineImages";
   import { relative, describe, conflict } from "../workspace/api";
   import Properties from "../workspace/Properties.svelte";
   import TopBar from "../topbar/TopBar.svelte";
@@ -391,25 +392,18 @@
 
   // --- 프리뷰 이미지 렌더링 (옵시디언처럼 ![..](..) 를 실제 이미지로) ---
 
-  type LineSegment =
-    | { type: "text"; text: string }
-    | { type: "img"; alt: string; src: string };
-
-  const IMAGE_MD_RE = /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+  // B43. Keep literal text, including spaces before and after inline images.
+  type LineSegment = { type: "text"; text: string } | InlineImage;
 
   function parseLine(line: string): LineSegment[] {
     const segments: LineSegment[] = [];
-    let lastIndex = 0;
-    for (const m of line.matchAll(IMAGE_MD_RE)) {
-      if (m.index! > lastIndex) {
-        segments.push({ type: "text", text: line.slice(lastIndex, m.index) });
-      }
-      segments.push({ type: "img", alt: m[1], src: m[2] });
-      lastIndex = m.index! + m[0].length;
+    let last = 0;
+    for (const image of inlineImages(line, site.profile === WorkspaceProfile.Innk)) {
+      if (image.from > last) segments.push({ type: "text", text: line.slice(last, image.from) });
+      segments.push(image);
+      last = image.from + image.raw.length;
     }
-    if (lastIndex < line.length) {
-      segments.push({ type: "text", text: line.slice(lastIndex) });
-    }
+    if (last < line.length) segments.push({ type: "text", text: line.slice(last) });
     return segments;
   }
 
@@ -540,11 +534,16 @@
   }
 
   // CMS-08. Load local/remote attachments from the open workspace, including drafts.
-  type PreviewSource = { link: string; path: string };
+  type PreviewSource = { token: InlineImage; path: string };
   function loadPreview(image: HTMLImageElement, source: PreviewSource) {
     let generation = 0;
-    async function update({ link, path }: PreviewSource) {
+    async function update({ token, path }: PreviewSource) {
       const request = ++generation;
+      const link = token.src;
+      const box = image.parentElement!;
+      box.style.width = token.width ?? "";
+      box.style.maxWidth = token.maxWidth ? `min(100%, ${token.maxWidth})` : "";
+      box.classList.toggle("sized", !!token.width);
       if (/^(https?:)?\/\//.test(link) || link.startsWith("data:image/")) {
         image.src = link;
         return;
@@ -570,7 +569,7 @@
     const img = e.currentTarget as HTMLImageElement;
     const fallback = document.createElement("span");
     fallback.className = "preview-img-broken";
-    fallback.textContent = `![${img.alt}](${img.dataset.rawSrc ?? img.src})`;
+    fallback.textContent = img.dataset.raw ?? img.alt;
     img.replaceWith(fallback);
   }
 
@@ -602,38 +601,31 @@
   });
 
   class InlineImageWidget extends WidgetType {
-    /** withButton=false: 코드가 열린 상태에서 문법 아래에 같이 보여주는 이미지 */
     constructor(
-      readonly rawSrc: string,
-      readonly alt: string,
+      readonly token: InlineImage,
       readonly path: string,
       readonly withButton: boolean,
-      readonly matchLen: number,
     ) {
       super();
     }
     eq(other: InlineImageWidget) {
-      return other.path === this.path && other.rawSrc === this.rawSrc
-        && other.alt === this.alt
-        && other.withButton === this.withButton
-        && other.matchLen === this.matchLen;
+      return other.path === this.path && other.token.raw === this.token.raw && other.withButton === this.withButton;
     }
     toDOM(view: EditorView) {
       const wrap = document.createElement("span");
-      wrap.className = "cm-inline-img-wrap";
-
+      wrap.className = "inline-picture cm-inline-img-wrap";
       const img = document.createElement("img");
       img.className = "cm-inline-img";
-      img.alt = this.alt;
+      img.alt = this.token.alt;
+      img.dataset.raw = this.token.raw;
       img.loading = "lazy";
-      img.onerror = () => {
-        const fallback = document.createElement("span");
-        fallback.className = "cm-inline-img-broken";
-        fallback.textContent = `![${this.alt}](${this.rawSrc})`;
-        img.replaceWith(fallback);
+      img.onload = () => { if (img.isConnected) view.requestMeasure(); };
+      img.onerror = (event) => {
+        if (event instanceof Event) onPreviewImgError(event);
+        if (wrap.isConnected) view.requestMeasure();
       };
-      loadPreview(img, { link: this.rawSrc, path: this.path });
       wrap.append(img);
+      loadPreview(img, { token: this.token, path: this.path });
 
       if (this.withButton) {
         const btn = document.createElement("button");
@@ -646,7 +638,7 @@
           e.stopPropagation();
           const pos = view.posAtDOM(wrap);
           view.dispatch({
-            effects: revealImage.of({ from: pos, to: pos + this.matchLen }),
+            effects: revealImage.of({ from: pos, to: pos + this.token.raw.length }),
             selection: { anchor: pos },
           });
           view.focus();
@@ -664,15 +656,15 @@
     const atomic = new RangeSetBuilder<Decoration>();
     const { state } = view;
     const revealed = state.field(revealedImageRange);
+    const finding = searchPanelOpen(state);
     for (const { from, to } of view.visibleRanges) {
       const text = state.doc.sliceString(from, to);
-      for (const m of text.matchAll(IMAGE_MD_RE)) {
-        const start = from + m.index!;
-        const end = start + m[0].length;
-        // </> 버튼으로 연 이미지만 코드 표시 — 커서가 범위를 벗어나면
-        // revealedImageRange가 스스로 해제된다.
-        // (그 외에는 atomicRanges가 커서의 문법 내부 진입 자체를 막는다)
-        const revealedHere = revealed != null && revealed.from <= end && revealed.to >= start;
+      for (const token of inlineImages(text, site.profile === WorkspaceProfile.Innk)) {
+        const start = from + token.from;
+        const end = start + token.raw.length;
+        // B51. A selected match in the alt text, link or size needs to be visible.
+        if (finding && state.selection.ranges.some(r => !r.empty && r.from < end && r.to > start)) continue;
+        const revealedHere = revealed != null && revealed.from < end && revealed.to > start;
         if (revealedHere) {
           // 열린 코드는 주황 계열로 구분해서 표시
           deco.add(start, end, Decoration.mark({ class: "cm-img-code-text" }));
@@ -681,13 +673,13 @@
             end,
             end,
             Decoration.widget({
-              widget: new InlineImageWidget(m[2], m[1], currentFilePath, false, m[0].length),
+              widget: new InlineImageWidget(token, currentFilePath, false),
               side: 1,
             }),
           );
         } else {
           const collapsed = Decoration.replace({
-            widget: new InlineImageWidget(m[2], m[1], currentFilePath, true, m[0].length),
+            widget: new InlineImageWidget(token, currentFilePath, true),
           });
           deco.add(start, end, collapsed);
           atomic.add(start, end, collapsed);
@@ -705,7 +697,8 @@
         ({ deco: this.decorations, atomic: this.atomics } = buildImageDecorations(view));
       }
       update(u: ViewUpdate) {
-        if (u.docChanged || u.selectionSet || u.viewportChanged) {
+        if (u.docChanged || u.selectionSet || u.viewportChanged ||
+            searchPanelOpen(u.state) !== searchPanelOpen(u.startState)) {
           ({ deco: this.decorations, atomic: this.atomics } = buildImageDecorations(u.view));
         }
       }
@@ -1029,9 +1022,9 @@
             {@const hasImg = pl.segments.some((s) => s.type === "img")}
             {@const toks = mdLines[idx] ?? []}
             {#if highlightLine === pl.i + 1}
-              <div data-line={pl.i} data-number={pl.i + 1} class="highlight-line" bind:this={highlightEl}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<img class="preview-img" use:loadPreview={{ link: seg.src, path: currentFilePath }} data-raw-src={seg.src} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} />{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
+              <div data-line={pl.i} data-number={pl.i + 1} class="highlight-line" bind:this={highlightEl}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<span class="inline-picture"><img class="preview-img" use:loadPreview={{ token: seg, path: currentFilePath }} data-raw={seg.raw} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} /></span>{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
             {:else}
-              <div data-line={pl.i} data-number={pl.i + 1}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<img class="preview-img" use:loadPreview={{ link: seg.src, path: currentFilePath }} data-raw-src={seg.src} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} />{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
+              <div data-line={pl.i} data-number={pl.i + 1}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<span class="inline-picture"><img class="preview-img" use:loadPreview={{ token: seg, path: currentFilePath }} data-raw={seg.raw} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} /></span>{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
             {/if}
           {/each}
         {/if}
@@ -1124,14 +1117,27 @@
     background-color:var(--secondary-color);
   }
 
-  .preview-img {
-    display: block;
-    max-width: min(100%, 720px);
-    max-height: 60vh;
-    margin: 0.5rem 0;
-    border-radius: 8px;
-    border: 1px solid var(--border-color);
+  /* B43. CodeMirror's zero-width caret buffers must share the image's line box. */
+  .content-root :global(.inline-picture) {
+    display:inline-block;
+    position:relative;
+    vertical-align:top;
+    width:fit-content;
+    max-width:min(100%, 720px);
+    white-space:normal;
+    margin:0;
   }
+  .content-root :global(.inline-picture > img) {
+    display:block;
+    max-width:100%;
+    max-height:60vh;
+    height:auto;
+    object-fit:contain;
+    object-position:top left;
+    border-radius:6px;
+    border:1px solid var(--border-color);
+  }
+  .content-root :global(.inline-picture.sized > img) { width:100%; }
   :global(.preview-img-broken) {
     opacity: 0.55;
   }

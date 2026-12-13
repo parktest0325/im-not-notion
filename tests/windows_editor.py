@@ -1,9 +1,10 @@
-"""B45–B50. Windows-only release check with isolated content, settings and two loopback SFTP homes.
+"""B43, B45–B51. Windows-only release check with isolated content, settings and two loopback SFTP homes.
 
 Run 'npm run tauri build -- --no-bundle' first. Requires Python playwright and paramiko.
 Uses the application's own WebView2 runtime. No separate browser installation or real login.
 """
 from contextlib import contextmanager
+import base64
 import ctypes
 from ctypes import wintypes
 import json
@@ -42,6 +43,14 @@ def seed(folder):
     (content / "entry.md").write_text(
         "---\nid: 9b596637-349e-4d35-8948-3c2c85bc2980\ntitle: 한글\n"
         "tags: [Rust, 작업]\nvisibility: draft\n---\n본문 확인\n", encoding="utf8")
+    # B39/B43/B51. A real local PNG and a known source layout, with no network images.
+    (content / "figure.assets").mkdir()
+    (content / "figure.assets/box.png").write_bytes(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="))
+    (content / "figure.md").write_text(
+        "---\nid: 5ea017b8-b98e-4e62-8de5-499784bc8114\ntitle: 그림\nvisibility: draft\n---\n"
+        "Alpha alpha alphabet\n둘째 ALPHA\n앞 줄\n![사각형](figure.assets/box.png){width=72}\n"
+        "다음 줄\n앞 ![작은 그림](figure.assets/box.png){width=24px} 뒤\n", encoding="utf8")
     (content / "entry.assets").mkdir()
     (content / "entry.assets/sample.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     (content / "notes/example.md").write_text("---\ntags: [작업]\n---\n예제\n", encoding="utf8")
@@ -218,6 +227,12 @@ def check_theme(ui):
     box.fill("본문 확인")
     box.press("Enter")
     expect(ui.page.locator(".result-line")).to_have_count(1)
+    expect(ui.page.locator(".result-line mark")).to_have_text("본문 확인")
+    expect(ui.page.locator(".result-file .filename")).to_have_text("entry.md")
+    ui.page.locator(".result-file").click()
+    expect(ui.page.locator(".result-line")).to_have_count(0)
+    ui.button("검색 결과 모두 펼치기").click()
+    expect(ui.page.locator(".result-line")).to_have_count(1)
     files.click()
     expect(ui.tree).to_be_visible()
     search.click()
@@ -250,11 +265,138 @@ def check_theme(ui):
     expect(ui.page.locator(".preview-body [data-number]").first).to_have_attribute("data-number", "1")
 
 
+def check_find_and_images(ui, folder):
+    # B39/B43. Measure the actual image vs its line and the next line, not just the Markdown.
+    page = ui.page
+    viewport = page.evaluate("() => ({width: window.innerWidth, height: window.innerHeight})")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    ui.item("figure.md").click()
+    code = page.locator(".cm-content")
+    preview = page.locator(".preview-body")
+    file = folder / "innk/content/figure.md"
+    original = file.read_bytes()
+
+    def check_layout(images):
+        expect(images).to_have_count(2)
+        for index, width in enumerate([72, 24]):
+            image = images.nth(index)
+            expect(image).to_have_js_property("naturalWidth", 1)
+            expect(image).to_have_css("width", f"{width}px")
+            y, lead, extra = image.evaluate("""img => {
+                const row = img.closest('[data-number],.cm-line');
+                const box = img.getBoundingClientRect();
+                const line = row.getBoundingClientRect();
+                return [box.top, box.top - line.top, row.nextElementSibling.getBoundingClientRect().top - box.bottom];
+            }""")
+            assert abs(lead) < 1 and abs(extra) < 1, (index, lead, extra)
+            if not index:
+                first_top = y
+        return first_top
+
+    for width in [1280, 500]:
+        page.set_viewport_size({"width": width, "height": 800})
+        before = check_layout(preview.locator(".preview-img"))
+        preview.locator(".preview-img").first.dblclick()
+        after = check_layout(code.locator(".cm-inline-img"))
+        assert abs(before - after) < 1, (width, before, after)
+        expect(page.locator(".statusbar .position")).to_contain_text("줄 9,")
+        # Reveal the full Markdown including width, then move the caret off that source.
+        code.locator(".cm-inline-img-wrap").first.hover()
+        code.locator(".cm-img-code-btn").first.click()
+        expect(code).to_contain_text("![사각형](figure.assets/box.png){width=72}")
+        code.press("Control+Home")
+        expect(code.locator(".cm-img-code-text")).to_have_count(0)
+        expect(page.locator(".statusbar .position")).to_contain_text("줄 1,")
+        code.press("Escape")
+        expect(preview).to_be_visible()
+    assert file.read_bytes() == original
+
+    # B51. The panel fits a narrow editor without obscuring the top of the document.
+    preview.get_by_text("Alpha alpha alphabet", exact=True).dblclick()
+    code.press("Control+h")
+    panel = page.get_by_role("search", name="현재 글 검색")
+    find = panel.get_by_role("textbox", name="찾기")
+    replace = panel.get_by_role("textbox", name="바꿀 내용")
+    count = panel.get_by_role("status")
+    expect(replace).to_be_focused()
+    assert panel.evaluate("e => e.scrollWidth <= e.clientWidth")
+    top = panel.bounding_box()
+    assert top["y"] + top["height"] <= code.bounding_box()["y"] + 1
+    replace.press("Escape")
+    expect(panel).to_have_count(0)
+    expect(code).to_be_focused()
+    page.set_viewport_size(viewport)
+    code.press("Control+Home")
+    code.press("Control+f")
+    expect(find).to_be_focused()
+    expect(replace).to_have_count(0)
+    editor = page.locator(".cm-editor").bounding_box()
+    top = panel.bounding_box()
+    assert top["x"] > editor["x"] and top["y"] <= editor["y"] + 2
+    find.fill("alpha")
+    expect(count).to_have_text("1 / 4")
+    find.press("Enter")
+    expect(count).to_have_text("2 / 4")
+    find.press("Shift+Enter")
+    expect(count).to_have_text("1 / 4")
+    find.press("Shift+F3")
+    expect(count).to_have_text("4 / 4")
+    find.press("F3")
+    expect(count).to_have_text("1 / 4")
+    ui.button("단어 단위로 찾기").click()
+    expect(count).to_have_text("1 / 3")
+    ui.button("대소문자 구분").click()
+    expect(count).to_have_text("1 / 1")
+    ui.button("대소문자 구분").click()
+    ui.button("단어 단위로 찾기").click()
+    ui.button("정규식 사용").click()
+    find.fill("[")
+    expect(count).to_have_text("정규식 오류")
+    expect(ui.button("다음 일치 항목")).to_be_disabled()
+    find.fill(r"alp.a\b")
+    expect(count).to_contain_text("/ 3")
+    ui.button("일치 항목 모두 선택").click()
+    expect(page.locator(".cm-selectionBackground")).to_have_count(3)
+    code.press("Escape")
+    expect(panel).to_have_count(0)
+    expect(code).to_be_visible()
+    code.press("Control+Home")
+    code.press("Control+f")
+    ui.button("정규식 사용").click()
+    find.fill("사각형")
+    expect(code.locator(".cm-searchMatch-selected")).to_have_text("사각형")
+    expect(code.locator(".cm-inline-img")).to_have_count(1)
+    find.press("Escape")
+    expect(code.locator(".cm-inline-img")).to_have_count(2)
+    assert file.read_bytes() == original
+
+    # Change only the disposable document. Save, reopen, and confirm no image or newline changes.
+    code.press("Control+Home")
+    code.press("Control+f")
+    find.fill("alpha")
+    ui.button("단어 단위로 찾기").click()
+    find.press("Control+h")
+    replace.fill("교체")
+    replace.press("Enter")
+    expect(code).to_contain_text("교체 alpha alphabet")
+    ui.button("모두 바꾸기").click()
+    expect(count).to_have_text("결과 없음")
+    ui.button("찾기 닫기").click()
+    expect(panel).to_have_count(0)
+    code.press("Control+s")
+    ui.button("Yes").click()
+    expect(preview).to_be_visible()
+    assert file.read_bytes() == re.sub(rb"\balpha\b", "교체".encode(), original, flags=re.I)
+    ui.button("figure.md 탭 닫기").click()
+    expect(ui.selected).to_have_attribute("title", "/entry.md")
+
+
 def check_editor(ui, folder, port):
     # B46. A collapsed folder survives OR filtering and vanishes under AND.
     ui.connected("innk")
     ui.check_site("http://127.0.0.1:8082/")
     check_theme(ui)
+    check_find_and_images(ui, folder)
     ui.find("본문 확인")
     ui.check_site("http://127.0.0.1:8082/blog/entry/")
     expect(ui.selected).to_have_attribute("title", "/entry.md")
@@ -330,7 +472,15 @@ def check_editor(ui, folder, port):
         clipboardData.items.add(new File([png], 'paste.png', {type: 'image/png'}));
         editor.dispatchEvent(new ClipboardEvent('paste', {clipboardData, bubbles:true, cancelable:true}));
     }""")
-    expect(code.locator("img.cm-inline-img")).to_have_js_property("naturalWidth", 300)
+    # B43. Pasted images have no width suffix. They must stay beside existing text too.
+    pasted = code.locator("img.cm-inline-img")
+    expect(pasted).to_have_js_property("naturalWidth", 300)
+    assert pasted.evaluate("""img => {
+        const row = img.closest('.cm-line');
+        return row.textContent.includes('이동 후 저장') &&
+               Math.abs(row.getBoundingClientRect().top - img.getBoundingClientRect().top) < 1 &&
+               Math.abs(row.offsetHeight - img.offsetHeight) < 1;
+    }""")
     attached = list((content / "notes/entry.assets").glob("*.png"))
     assert len(attached) == 2 and any(p.stat().st_size > 8 for p in attached)
     props.click()
@@ -485,7 +635,7 @@ def main():
             with editor(pw, folder) as ui:
                 ui.connected("기술 노트")
                 ui.find("일반 문서")
-    print("B45–B50 Windows OK - connections, search, moves, current URLs, tabs, saves and theme")
+    print("B43, B45–B51 Windows OK - connections, sidebar, find/replace, inline images, moves, URLs, tabs, saves and theme")
 
 
 if __name__ == "__main__":
