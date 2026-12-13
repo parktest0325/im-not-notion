@@ -6,6 +6,7 @@ import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from "@
 import { indentUnit, syntaxHighlighting, HighlightStyle, syntaxTree, LanguageDescription, StreamLanguage } from "@codemirror/language";
 import type { Language } from "@codemirror/language";
 import { openSearchPanel, search, searchKeymap, searchPanelOpen } from "@codemirror/search";
+import { anchorSourceRow, fenceKeys, fenceLayout } from "./codeFences";
 import FindPanel from "./FindPanel.svelte";
 import { markdown } from "@codemirror/lang-markdown";
 import { yamlFrontmatter } from "@codemirror/lang-yaml";
@@ -238,22 +239,23 @@ if (innHighlight.module) {
 // 코드블록(``` 펜스) 줄에 배경을 입혀 옵시디언처럼 블록으로 보이게
 function buildCodeBlockDecorations(view: EditorView): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
-  for (const { from, to } of view.visibleRanges) {
-    syntaxTree(view.state).iterate({
-      from,
-      to,
-      enter: (node) => {
-        if (node.name !== "FencedCode" && node.name !== "CodeBlock") return;
-        const startLine = view.state.doc.lineAt(node.from).number;
-        const endLine = view.state.doc.lineAt(node.to).number;
-        for (let l = startLine; l <= endLine; l++) {
-          const line = view.state.doc.line(l);
-          builder.add(line.from, line.from, Decoration.line({ class: "cm-codeblock-line" }));
-        }
-        return false;
-      },
-    });
-  }
+  // B52. Hidden delimiters split visibleRanges. Visit each code block once,
+  // even when it crosses a hidden boundary or extends beyond the viewport.
+  const { from, to } = view.viewport;
+  syntaxTree(view.state).iterate({
+    from,
+    to,
+    enter: (node) => {
+      if (node.name !== "FencedCode" && node.name !== "CodeBlock") return;
+      const startLine = view.state.doc.lineAt(Math.max(node.from, from)).number;
+      const endLine = view.state.doc.lineAt(Math.min(node.to, to)).number;
+      for (let l = startLine; l <= endLine; l++) {
+        const line = view.state.doc.line(l);
+        builder.add(line.from, line.from, Decoration.line({ class: "cm-codeblock-line" }));
+      }
+      return false;
+    },
+  });
   return builder.finish();
 }
 
@@ -317,6 +319,9 @@ export function markdownExtensions() {
       },
     }) }),
     syntaxHighlighting(innHighlight),
+    fenceLayout,
+    fenceKeys,
+    anchorSourceRow,
     codeBlockPlugin,
     EditorState.allowMultipleSelections.of(true),
     search({ top: true, createPanel: createFindPanel }),

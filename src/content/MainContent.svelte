@@ -6,6 +6,7 @@
   import { WorkspaceProfile } from "../types/generated";
   import { session } from "../workspace/session";
   import { bodyStart, imageChange } from "../workspace/frontmatter";
+  import { codeFences, dispatchWithFences, fenceLayout, inCodeFence, previewLine, rowOffset } from "./codeFences";
   import { inlineImages, type InlineImage } from "./inlineImages";
   import { relative, describe, conflict } from "../workspace/api";
   import Properties from "../workspace/Properties.svelte";
@@ -20,7 +21,7 @@
   // CodeMirror
   import { EditorView, keymap, Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
   import type { DecorationSet, ViewUpdate } from "@codemirror/view";
-  import { EditorState, countColumn, Compartment, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
+  import { EditorState, Text, countColumn, Compartment, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
   import { searchPanelOpen } from "@codemirror/search";
   import { markdown } from "@codemirror/lang-markdown";
   import { yamlFrontmatter } from "@codemirror/lang-yaml";
@@ -75,9 +76,12 @@
     }
     if (!editorContainer) return;
 
+    // B52. Select the destination before the first layout, even far down the article.
+    const doc = Text.of(fileContent.split("\n"));
+    const anchor = targetLine < 0 ? bodyStart(fileContent) : doc.line(Math.min(targetLine + 1, doc.lines)).from;
     const state = EditorState.create({
-      doc: fileContent,
-      selection: { anchor: targetLine < 0 ? bodyStart(fileContent) : 0 },
+      doc,
+      selection: { anchor },
       extensions: [
         editableCompartment.of(EditorView.editable.of(editable)),
         // 이미지 문법을 실제 이미지로 렌더링 (</> 버튼으로 코드 편집)
@@ -114,6 +118,10 @@
     view = new EditorView({
       state,
       parent: editorContainer,
+      dispatchTransactions: dispatchWithFences,
+      scrollTo: EditorView.scrollIntoView(anchor, targetLine < 0 ? {} : {
+        y: "start", yMargin: Math.max(0, targetYFraction) * editorContainer.clientHeight,
+      }),
     });
   }
 
@@ -156,32 +164,7 @@
     isEditingContent.set(true);
     tick().then(() => {
       createEditorView();
-      tick().then(() => {
-        if (view) {
-          view.focus();
-          requestAnimationFrame(() => {
-            if (!view) return;
-            if (targetLine < 0) {
-              view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) });
-              return;
-            }
-            const lineNum = Math.min(targetLine + 1, view.state.doc.lines);
-            const line = view.state.doc.line(lineNum);
-            const vpHeight = view.scrollDOM.clientHeight;
-            // EditorView.scrollIntoView 는 layout이 settle된 뒤 처리되므로
-            // 직접 scrollTop을 쓰는 것보다 측정 정확도가 높다.
-            // y:"start" + yMargin = 프리뷰에서 클릭한 줄이 뷰포트의 어느 높이에
-            // 있었는지를 그대로 재현 (yMargin은 viewport top으로부터의 여백).
-            view.dispatch({
-              selection: { anchor: line.from },
-              effects: EditorView.scrollIntoView(line.from, {
-                y: "start",
-                yMargin: Math.max(0, Math.min(1, targetYFraction)) * vpHeight,
-              }),
-            });
-          });
-        }
-      });
+      view?.focus();
       startAutoSave();
     });
   }
@@ -194,10 +177,10 @@
       fileContent = view.state.doc.toString();
       // 커서가 있는 줄 번호와 뷰포트 내 상대 위치 저장
       const cursor = view.state.selection.main.head;
-      targetLine = view.state.doc.lineAt(cursor).number - 1;
-      const lineBlock = view.lineBlockAt(cursor);
+      targetLine = previewLine(view.state.field(fenceLayout).blocks, view.state.doc.lineAt(cursor).number - 1);
+      const row = view.state.doc.line(targetLine + 1);
       const vpHeight = view.scrollDOM.clientHeight;
-      targetYFraction = vpHeight > 0 ? (lineBlock.top - view.scrollDOM.scrollTop) / vpHeight : 0;
+      targetYFraction = vpHeight > 0 ? rowOffset(view, row.from) / vpHeight : 0;
       view.destroy();
       view = null;
     }
@@ -207,8 +190,8 @@
         const lineEl = contentDiv.querySelector(`[data-line="${targetLine}"]`);
         if (lineEl) {
           const containerRect = contentDiv.getBoundingClientRect();
-          const lineTop = (lineEl as HTMLElement).offsetTop - contentDiv.offsetTop;
-          contentDiv.scrollTop = lineTop - targetYFraction * containerRect.height;
+          const lineTop = lineEl.getBoundingClientRect().top - containerRect.top;
+          contentDiv.scrollTop += lineTop - targetYFraction * containerRect.height;
         }
       }
       stopAutoSave();
@@ -370,7 +353,7 @@
       view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: "center" }) });
       view.focus();
     } else {
-      highlightLine = lineNumber;
+      highlightLine = previewLine(codeFences(fileContent), lineNumber - 1) + 1;
       scrollToHighlight();
     }
   }
@@ -407,42 +390,38 @@
     return segments;
   }
 
-  /** 프리뷰용: ``` 펜스 기준으로 줄들을 텍스트/코드블록 그룹으로 묶음 */
-  type PreviewCodeBlock = { kind: "code"; lines: { text: string; i: number }[]; closed: boolean };
+  // B52. Group by the same source boundaries that control the editor decorations.
+  type PreviewCodeBlock = { kind: "code"; lang: string; lines: { text: string; i: number }[] };
   type PreviewTextBlock = { kind: "text"; lines: { segments: LineSegment[]; i: number; text: string }[] };
   type PreviewBlock = PreviewCodeBlock | PreviewTextBlock;
 
   function toPreviewBlocks(content: string): PreviewBlock[] {
+    const lines = content.split("\n");
     const blocks: PreviewBlock[] = [];
-    let codeBlock: PreviewCodeBlock | null = null;
-    let textBlock: PreviewTextBlock | null = null;
-    content.split("\n").forEach((text, i) => {
-      const fence = /^\s*(```|~~~)/.test(text);
-      if (codeBlock) {
-        codeBlock.lines.push({ text, i });
-        if (fence) {
-          codeBlock.closed = true;
-          codeBlock = null; // 닫는 펜스
-        }
-      } else if (fence) {
-        codeBlock = { kind: "code", lines: [{ text, i }], closed: false };
-        blocks.push(codeBlock);
-        textBlock = null;
-      } else {
-        if (!textBlock) {
-          textBlock = { kind: "text", lines: [] };
-          blocks.push(textBlock);
-        }
-        textBlock.lines.push({ segments: parseLine(text), i, text });
-      }
-    });
+    let next = 0;
+    function addText(until: number) {
+      if (until <= next) return;
+      blocks.push({ kind: "text", lines: lines.slice(next, until).map((text, index) => ({
+        text, i: next + index, segments: parseLine(text),
+      })) });
+    }
+    for (const { start, end, closed } of codeFences(content, lines)) {
+      addText(start);
+      const lang = closed ? /^[ \t]*(?:`{3,}|~{3,})[ \t]*([\w+#-]*)/.exec(lines[start])?.[1] ?? "" : "";
+      const first = closed ? start + 1 : start;
+      const inner = lines.slice(first, closed ? end : end + 1).map((text, index) => ({ text, i: first + index }));
+      if (!inner.length) inner.push({ text: "", i: start });
+      blocks.push({ kind: "code", lines: inner, lang });
+      next = end + 1;
+    }
+    addText(lines.length);
     return blocks;
   }
 
   // B49. The status bar controls wrapping for both preview and edit mode.
   export let codeWrap: boolean;
   export let hasCode = false;
-  $: hasCode = fileContent.includes("```");
+  $: hasCode = /^[ \t]*(?:`{3,}|~{3,})/m.test(fileContent);
 
   // --- 프리뷰 마크다운 하이라이팅 (에디트 모드와 동일한 모습) ---
   // 에디터가 쓰는 innHighlight를 마크다운 파서로 정적 적용한다 —
@@ -484,18 +463,8 @@
   const hlPending = new Set<string>();
   let hlVersion = 0; // 하이라이트 로드 완료 시 재렌더 트리거
 
-  function fenceLang(fenceLine: string): string {
-    const m = /^\s*(?:```|~~~)\s*([\w+#-]*)/.exec(fenceLine);
-    return m?.[1] ?? "";
-  }
-
-  function codeInnerLines(block: PreviewCodeBlock): { text: string; i: number }[] {
-    return block.closed ? block.lines.slice(1, -1) : block.lines.slice(1);
-  }
-
   function highlightTokens(block: PreviewCodeBlock, _v: number): HlToken[][] {
-    const inner = codeInnerLines(block);
-    const lang = fenceLang(block.lines[0].text);
+    const { lines: inner, lang } = block;
     const code = inner.map((l) => l.text).join("\n");
     const key = `${lang}\0${code}`;
     const cached = hlCache.get(key);
@@ -661,6 +630,7 @@
       const text = state.doc.sliceString(from, to);
       for (const token of inlineImages(text, site.profile === WorkspaceProfile.Innk)) {
         const start = from + token.from;
+        if (inCodeFence(state, start)) continue; // B52. Markdown examples are source code.
         const end = start + token.raw.length;
         // B51. A selected match in the alt text, link or size needs to be visible.
         if (finding && state.selection.ranges.some(r => !r.empty && r.from < end && r.to > start)) continue;
@@ -756,7 +726,7 @@
       // 검색 결과에서 라인 점프 요청이 있으면 강조
       const pendingLine = get(gotoLine);
       if (pendingLine > 0) {
-        highlightLine = pendingLine;
+        highlightLine = previewLine(codeFences(fileContent), pendingLine - 1) + 1;
         gotoLine.set(0);
         scrollToHighlight();
       }
@@ -1001,13 +971,9 @@
     >
       {#each toPreviewBlocks(fileContent) as block}
         {#if block.kind === "code"}
-          {@const inner = codeInnerLines(block)}
           {@const tokenLines = highlightTokens(block, hlVersion)}
-          <!-- 펜스(```) 줄은 숨기고 내부 코드만 표시. 컨테이너의 data-line은
-               여백 클릭 시 더블클릭 편집이 문서 맨 위로 튀지 않게 하는 폴백 -->
-          <div class="preview-code-block" class:wrap={codeWrap}
-            data-line={inner[0]?.i ?? block.lines[0].i}>
-            {#each inner as pl, idx}
+          <div class="preview-code-block" class:wrap={codeWrap} data-line={block.lines[0].i}>
+            {#each block.lines as pl, idx}
               {@const toks = tokenLines[idx] ?? [{ text: pl.text, cls: null }]}
               {#if highlightLine === pl.i + 1}
                 <div data-line={pl.i} data-number={pl.i + 1} class="highlight-line" bind:this={highlightEl}>{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}</div>

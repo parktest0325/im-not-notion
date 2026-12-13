@@ -67,6 +67,14 @@
 
 [Windows 앱 검사](../../tests/windows_editor.py)의 `check_find_and_images`로 현재 글의 키보드 이동, 정규식 오류, 선택과 바꾸기, 창 크기에 따른 입력칸 위치와 저장 파일을 검사한다.
 
+## CMS-19 · B52 현재 코드 블록 편집
+
+[MainContent](../../src/content/MainContent.svelte)의 `toPreviewBlocks`와 [codeFences](../../src/content/codeFences.ts)의 `fenceLayout`이 같은 구분자 판정을 사용한다. 머리말 다음부터 여는 줄과 닫는 줄을 0부터 센다. `createEditorView`는 더블클릭한 원본 줄을 첫 선택 위치로 넘긴다. [markdownExtensions](../../src/content/markdownEditor.ts)가 높이 0인 구분자 대체 표시와 경계 키 처리를 등록한다. 커서 이동은 접힌 표시 목록을 재사용하고 `selection.main.head`가 속한 블록의 두 표시만 제외한다. 문서를 수정할 때만 경계를 다시 계산한다.
+
+`dispatchWithFences`가 이동할 줄의 화면 위치를 구하면 `anchorSourceRow`가 표시 변경 뒤 스크롤을 보정한다. `previewLine`은 편집 종료와 사이드바 검색에서 숨겨진 구분자를 가까운 코드 줄로 연결한다. `inCodeFence`는 예시 속 이미지 문법이 이미지 위젯으로 바뀌는 것을 막는다. 커서 이동으로 원본이나 자동 저장 상태가 바뀌지 않는다.
+
+[단위 테스트](../../tests/frontmatter.test.mjs)에서 경계 규칙과 다중 선택을 검증한다. [Windows 앱 검사](../../tests/windows_editor.py)의 `check_code_fences`에서 240개 블록을 오가며 줄 좌표, 문서 높이, 검색, 삭제 키와 저장한 파일 전체를 확인한다.
+
 ## 설정과 세션
 
 1. [ClientConfig](../../src-tauri/src/types/config/client_config.rs)는 연결 목록·최근 성공 ID·환경 설정을 저장한다. 일반 앱의 경로는 `~/.inn_config.json`이다. `workspace_sites`에는 이름, ID와 최근 사용 여부만 전달한다. 연결 정보 전체는 설정 창에서 `load_config`로 조회한다.

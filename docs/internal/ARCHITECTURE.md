@@ -111,6 +111,7 @@ src/
 ├── content/
 │   ├── MainContent.svelte      # CodeMirror editor and preview, auto-save every 5s
 │   ├── FindPanel.svelte        # CodeMirror find and replace widget
+│   ├── codeFences.ts           # Shared fence boundaries and cursor-based display
 │   ├── inlineImages.ts         # Shared preview and editor image ranges
 │   ├── markdownEditor.ts      # CodeMirror extensions and highlighting
 │   └── SavePopup.svelte        # Save confirmation dialog

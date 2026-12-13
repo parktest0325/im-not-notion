@@ -1,6 +1,7 @@
 // B43, CMS-06/08. Load the webview's TypeScript without starting a listener.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { createServer } from "vite";
 
 const vite = await createServer({
@@ -107,4 +108,59 @@ test("preview and editor use the same image ranges without consuming adjoining t
     assert.equal([...inlineImages("![](note.png){" + attr + "}", true)][0].raw, "![](note.png)");
   }
   assert.equal([...inlineImages("![caption\ncontinued](x.jpg)", true)].length, 0);
+});
+
+// CMS-19 · B52. Real editor states, including the selection used by Ctrl+F.
+const { codeFences, fenceLayout, inCodeFence, previewLine } = await vite.ssrLoadModule("/src/content/codeFences.ts");
+test("B52: metadata, shorter runs and mixed delimiters cannot close a code example", () => {
+  const lines = ["---", "description: |", "  ```", "---", "before", "````markdown",
+    "```js", "~~~", "```", "````more", "````` ", "~~~", "~~~", "``` unfinished", "last"];
+  const blocks = codeFences(lines.join("\n"));
+  assert.deepEqual(blocks, [
+    { start: 5, end: 10, closed: true },
+    { start: 11, end: 12, closed: true },
+    { start: 13, end: 14, closed: false },
+  ]);
+  assert.deepEqual([4, 5, 6, 10, 11, 12, 13, 14].map(i => previewLine(blocks, i)),
+    [4, 6, 6, 9, 11, 11, 13, 14]);
+  assert.deepEqual(codeFences("inline ```js\n  ```a`b\n끝"), []);
+});
+
+test("B52: only the primary cursor reveals markers, without changing source or expanding a range", () => {
+  const doc = "첫째\n```js\ncode\n```\n중간\n~~~txt\n![예시](x.png)\n~~~\n끝";
+  const state = EditorState.create({ doc, extensions: [fenceLayout, EditorState.allowMultipleSelections.of(true)] });
+  function markers(state) {
+    assert.equal(state.doc.toString(), doc);
+    const hidden = [];
+    state.field(fenceLayout).decorations.between(0, doc.length, (from, to) => {
+      hidden.push(state.sliceDoc(from, to));
+    });
+    return hidden;
+  }
+  const both = ["```js", "```", "~~~txt", "~~~"];
+  assert.deepEqual(markers(state), both);
+  const move = (s, anchor, head = anchor) => s.update({ selection: { anchor, head } }).state;
+  const inside = move(state, doc.indexOf("code"));
+  assert.deepEqual(markers(inside), both.slice(2));
+  assert.equal(inside.field(fenceLayout).folded, state.field(fenceLayout).folded);
+  assert.equal(inside.field(fenceLayout), move(inside, doc.indexOf("code") + 1).field(fenceLayout));
+  assert.deepEqual(markers(move(inside, 0, doc.length)), both);
+  const image = doc.indexOf("![");
+  assert.ok(inCodeFence(state, image));
+  assert.ok(!inCodeFence(state, doc.indexOf("중간")));
+  const match = move(inside, doc.indexOf("~~~txt"), doc.indexOf("~~~txt") + 6);
+  assert.deepEqual(markers(match), both.slice(0, 2));
+  const multi = EditorSelection.create([EditorSelection.cursor(inside.selection.main.head), EditorSelection.cursor(image)], 1);
+  assert.deepEqual(markers(state.update({ selection: multi }).state), both.slice(0, 2));
+});
+
+test("B52: incomplete fences remain visible and closing them updates the layout immediately", () => {
+  const doc = "제목\n```\n본문\n``";
+  const state = EditorState.create({ doc, extensions: [fenceLayout] });
+  assert.equal(state.field(fenceLayout).decorations.size, 0);
+  const closed = state.update({ changes: { from: doc.length, insert: "`" } }).state;
+  assert.equal(closed.field(fenceLayout).decorations.size, 2);
+  const reopened = closed.update({ changes: { from: doc.length, to: doc.length + 1 } }).state;
+  assert.equal(reopened.field(fenceLayout).decorations.size, 0);
+  assert.equal(reopened.doc.toString(), doc);
 });

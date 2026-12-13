@@ -1,4 +1,4 @@
-"""B43, B45–B51. Windows-only release check with isolated content, settings and two loopback SFTP homes.
+"""B43, B45–B52. Windows-only release check with isolated content, settings and two loopback SFTP homes.
 
 Run 'npm run tauri build -- --no-bundle' first. Requires Python playwright and paramiko.
 Uses the application's own WebView2 runtime. No separate browser installation or real login.
@@ -51,6 +51,13 @@ def seed(folder):
         "---\nid: 5ea017b8-b98e-4e62-8de5-499784bc8114\ntitle: 그림\nvisibility: draft\n---\n"
         "Alpha alpha alphabet\n둘째 ALPHA\n앞 줄\n![사각형](figure.assets/box.png){width=72}\n"
         "다음 줄\n앞 ![작은 그림](figure.assets/box.png){width=24px} 뒤\n", encoding="utf8")
+    # B52. A long article with literal Markdown image syntax inside code.
+    chunks = ["---\nid: 2eea1df5-46e1-4466-b33b-dbb0cf75f0b6\ntitle: 코드\nvisibility: draft\n---\n"]
+    for i in range(240):
+        marker = "~~~" if i % 2 else "```"
+        sample = "![예시](figure.assets/box.png){width=72}" if i == 180 else f"// sample {i}"
+        chunks.append(f"section-{i}\n{marker}js\nconst n = {i};\n{sample}\n{marker}\n")
+    (content / "fences.md").write_text("".join(chunks), encoding="utf8")
     (content / "entry.assets").mkdir()
     (content / "entry.assets/sample.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     (content / "notes/example.md").write_text("---\ntags: [작업]\n---\n예제\n", encoding="utf8")
@@ -391,12 +398,104 @@ def check_find_and_images(ui, folder):
     expect(ui.selected).to_have_attribute("title", "/entry.md")
 
 
+def check_code_fences(ui, folder):
+    # CMS-19 · B52. Check actual pixel positions after WebView2 and CodeMirror settle.
+    page = ui.page
+    viewport = page.evaluate("() => ({width: window.innerWidth, height: window.innerHeight})")
+    page.set_viewport_size({"width": 1280, "height": 800})
+    file = folder / "innk/content/fences.md"
+    original = file.read_bytes()
+    ui.item("fences.md").click()
+    preview = page.locator(".preview-body")
+    code = page.locator(".cm-content")
+    active = code.locator(".cm-activeLine")
+    markers = code.locator(".cm-line").filter(has_text=re.compile("^(?:```|~~~)"))
+    position = page.locator(".statusbar .position")
+    expect(preview.locator(".preview-code-block")).to_have_count(240)
+    expect(preview.locator("img")).to_have_count(0)
+    height = page.locator(".content-root").evaluate("e => e.scrollHeight")
+
+    def top(row):
+        return row.evaluate("""async e => {
+            await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+            return e.getBoundingClientRect().top;
+        }""")
+
+    def enter(number, text):
+        row = preview.locator(f'[data-number="{number}"]')
+        row.evaluate("e => e.scrollIntoView({block:'center'})")
+        y = top(row)
+        row.dblclick()
+        expect(active).to_have_text(text)
+        expect(position).to_have_text(f"줄 {number}, 열 1")
+        assert abs(top(active) - y) < 1, (number, y, top(active))
+
+    def click(text, expected):
+        row = code.locator(".cm-line").filter(has_text=re.compile("^" + re.escape(text) + "$"))
+        y = top(row)
+        row.click()
+        expect(active).to_have_text(text)
+        expect(markers).to_have_text(expected)
+        assert abs(top(active) - y) < 1, (text, y, top(active))
+
+    enter(906, "section-180")
+    expect(markers).to_have_count(0)
+    scroller = page.locator(".cm-scroller")
+    assert scroller.evaluate("e => e.scrollHeight") == height
+    click("const n = 180;", ["```js", "```"])
+    expect(code.locator("img")).to_have_count(0)
+    expect(code).to_contain_text("![예시](figure.assets/box.png){width=72}")
+    assert scroller.evaluate("e => e.scrollHeight") == height + 2 * active.bounding_box()["height"]
+    click("const n = 181;", ["~~~js", "~~~"])
+    click("section-182", [])
+    code.press("Home")
+    code.press("Backspace")
+    expect(active).to_have_text("~~~")
+    code.press("ArrowRight")
+    code.press("End")
+    code.press("Delete")
+    expect(active).to_have_text("```js")
+    code.press("ArrowLeft")
+    expect(active).to_have_text("section-182")
+    code.press("Control+f")
+    find = ui.field("찾기")
+    find.fill("~~~js")
+    expect(code.locator(".cm-searchMatch-selected")).to_have_text("~~~js")
+    expect(markers).to_have_text(["~~~js", "~~~"])
+    find.press("Escape")
+    code.press("Control+a")
+    expect(markers).to_have_count(0)
+    code.press("Escape")
+    expect(preview).to_be_visible()
+    assert file.read_bytes() == original
+
+    enter(908, "const n = 180;")
+    expect(markers).to_have_text(["```js", "```"])
+    y = top(active)
+    code.press("ArrowUp")
+    expect(active).to_have_text("```js")
+    code.press("Escape")
+    expect(preview).to_be_visible()
+    assert abs(top(preview.locator('[data-number="908"]')) - y) < 1
+    enter(908, "const n = 180;")
+    code.press("End")
+    page.keyboard.insert_text(" // changed")
+    code.press("Control+s")
+    ui.button("Yes").click()
+    expect(preview).to_be_visible()
+    assert file.read_bytes() == original.replace(b"const n = 180;", b"const n = 180; // changed")
+    ui.button("fences.md 탭 닫기").click()
+    expect(ui.selected).to_have_attribute("title", "/entry.md")
+    page.set_viewport_size(viewport)
+
+
 def check_editor(ui, folder, port):
     # B46. A collapsed folder survives OR filtering and vanishes under AND.
     ui.connected("innk")
     ui.check_site("http://127.0.0.1:8082/")
     check_theme(ui)
     check_find_and_images(ui, folder)
+    check_code_fences(ui, folder)
     ui.find("본문 확인")
     ui.check_site("http://127.0.0.1:8082/blog/entry/")
     expect(ui.selected).to_have_attribute("title", "/entry.md")
@@ -635,7 +734,7 @@ def main():
             with editor(pw, folder) as ui:
                 ui.connected("기술 노트")
                 ui.find("일반 문서")
-    print("B43, B45–B51 Windows OK - connections, sidebar, find/replace, inline images, moves, URLs, tabs, saves and theme")
+    print("B43, B45–B52 Windows OK - connections, sidebar, find/replace, inline images, code fences, moves, URLs, tabs, saves and theme")
 
 
 if __name__ == "__main__":
