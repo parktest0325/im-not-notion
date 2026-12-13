@@ -4,7 +4,7 @@ Hugo와 innk의 Markdown 글을 관리하는 Tauri 데스크톱 앱입니다. �
 
 [서버 연결과 글 작성](./docs/guide/WORKSPACES.md) · [설치와 실행](./docs/guide/GETTING_STARTED.md) · [편집기 구조와 테스트](./docs/internal/WORKSPACES.md)
 
-Windows에서 두 엔진을 바로 비교하려면 [INN 로컬 테스트 패키지](../../blog/tools/local_preview/template/README.md)의 `start.cmd`를 실행하세요. `INN.local.exe`는 패키지의 두 테스트 폴더만 사용합니다. 개인 서버 목록과 글은 그대로 유지됩니다.
+Windows에서 두 엔진을 바로 비교하려면 [INN 로컬 테스트 패키지](https://git.dongkim.dev/blog/innk/-/blob/master/tools/local_preview/template/README.md)의 `start.cmd`를 실행하세요. `INN.local.exe`는 패키지의 두 테스트 폴더만 사용합니다. 개인 서버 목록과 글은 그대로 유지됩니다.
 
 ![서버에 연결한 innk의 글과 속성 편집 화면](./docs/static/guide-innk.png)
 

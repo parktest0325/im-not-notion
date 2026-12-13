@@ -30,7 +30,7 @@
 
 ### 두 서버가 포함된 Windows 패키지
 
-1. [테스트 패키지](../../../../blog/tools/local_preview/template/README.md)의 `start.cmd`를 엽니다. Hugo와 innk의 첫 화면이 준비되면 편집기가 시작됩니다. **사이트 보기**로 브라우저를 열고 **편집**을 누릅니다.
+1. [테스트 패키지](https://git.dongkim.dev/blog/innk/-/blob/master/tools/local_preview/template/README.md)의 `start.cmd`를 엽니다. Hugo와 innk의 첫 화면이 준비되면 편집기가 시작됩니다. **사이트 보기**로 브라우저를 열고 **편집**을 누릅니다.
 2. Hugo의 `blog/welcome.md`와 innk의 `welcome.md`를 편집해 보세요. [Hugo 글](http://127.0.0.1:1313/blog/welcome/)과 [innk 글](http://127.0.0.1:8082/blog/welcome/)은 독립적으로 갱신됩니다. 새 글을 공개하려면 Hugo의 **초안**을 해제하거나 innk의 **공개 범위**를 **공개**로 지정하세요.
 3. `stop.cmd`는 두 테스트 서버만 종료합니다. 글, 이미지와 데이터베이스는 보존됩니다. 편집기만 다시 열 때는 `INN.local.exe`를 실행하세요.
 

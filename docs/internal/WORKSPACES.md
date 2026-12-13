@@ -1,6 +1,6 @@
 # 서버별 편집 구조
 
-[사용 방법](../guide/WORKSPACES.md) · [명령 목록](IPC_API.md) · [작업표](../TODO.md) · [innk와의 공동 계획](../../../../blog/docs/plan/README.md)
+[사용 방법](../guide/WORKSPACES.md) · [명령 목록](IPC_API.md) · [작업표](../TODO.md) · [innk와의 공동 계획](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/README.md)
 
 ## 경계와 호출 순서
 
@@ -22,7 +22,7 @@
 1. [실행 진입점](../../src-tauri/src/main.rs)이 실행 파일 이름을 확인한다. `INN.local.exe`로 실행할 때 테스트 창 제목과 WebView 식별자를 구분한다. [ClientConfig](../../src-tauri/src/types/config/client_config.rs)에서 개인 설정 접근을 차단한다.
 2. [서버 연결 서비스](../../src-tauri/src/services/workspace_service.rs)의 `available_sites`가 실행 파일 옆의 `INN.local.json`을 읽는다. [테스트 설정](../../src-tauri/src/local_preview.rs)의 `Manifest::load`는 ID·폴더·포트 중복을 확인한다. 목록의 `preview_url`은 루프백 주소와 포트로 만든다. 이전 선택을 개인 설정에 쓰지 않는다.
 3. `open_server`에서 `Manifest::open`이 선택한 사이트 폴더를 확인하고 `Workspace::discover`로 실제 TOML을 읽는다. 표준 편집기와 로컬 파일 처리를 그대로 사용한다. 파일이 없거나 잘못된 경우 오류를 표시한다. 임의 폴더 열기와 개인 SSH 목록 접근은 거부한다.
-4. `cargo test --locked --manifest-path src-tauri/Cargo.toml local_preview`로 설정 누락과 잘못된 경로, 동일 상대경로에 대한 서버별 초안 생성을 검사한다. [패키지 검증](../../../../blog/tools/local_preview/check.py)은 준비된 두 서버의 실제 HTTP 응답과 재시작을 검사한다.
+4. `cargo test --locked --manifest-path src-tauri/Cargo.toml local_preview`로 설정 누락과 잘못된 경로, 동일 상대경로에 대한 서버별 초안 생성을 검사한다. [패키지 검증](https://git.dongkim.dev/blog/innk/-/blob/master/tools/local_preview/check.py)은 준비된 두 서버의 실제 HTTP 응답과 재시작을 검사한다.
 
 ## 설정과 세션
 
@@ -58,7 +58,7 @@ python tests/loopback_sftp.py
 
 - [로컬 테스트](../../src-tauri/tests/workspace.rs)는 글 생성, 경로 제한, 원본 충돌, 첨부와 이동을 검사한다. [속성 테스트](../../tests/frontmatter.test.mjs)는 실제 TypeScript 모듈에서 변경 전후의 문자열을 비교한다.
 - [임시 SFTP 서버](../../tests/loopback_sftp.py)가 [파일 교체·복구](../../src-tauri/tests/sftp.rs)와 [서버 전환](../../src-tauri/src/services/workspace_service.rs)의 별도 테스트를 실행한다. 두 서버에서 같은 글 경로를 사용해 설정이나 본문이 섞이는지 확인한다. 글 경로의 공백·`#`과 숨김·이미지 경로를 생략한 Hugo 설정으로도 이동을 확인한다. 폴더에서 두 번째 글의 참조 갱신을 거부하고 첫 글이 복구됐는지 서버가 확인한다. 양쪽 연결을 닫은 뒤에도 원본 폴더에서 이동한 글과 첨부 바이트, 교체 실패 시 복구한 글, 서버별 설정을 다시 검사한다.
-- [두 엔진 검사](../../../../blog/tools/check_workspace.py)는 innk 저장소 루트에서 `python tools/check_workspace.py`로 실행한다. [파일 생성 테스트](../../src-tauri/tests/render_sites.rs)로 임시 사이트에 글을 쓰고 실제 Hugo 렌더링과 innk HTTP 응답을 대조한다. 이 검사는 별도 저장소와 실행 파일이 필요하므로 독립 명령으로 실행한다.
+- [두 엔진 검사](https://git.dongkim.dev/blog/innk/-/blob/master/tools/check_workspace.py)는 innk 저장소 루트에서 `python tools/check_workspace.py`로 실행한다. [파일 생성 테스트](../../src-tauri/tests/render_sites.rs)로 임시 사이트에 글을 쓰고 실제 Hugo 렌더링과 innk HTTP 응답을 대조한다. 이 검사는 별도 저장소와 실행 파일이 필요하므로 독립 명령으로 실행한다.
 
 ## 새로운 엔진을 연결할 때
 

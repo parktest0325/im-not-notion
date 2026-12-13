@@ -13,9 +13,9 @@
 - [x] **CMS-04~05** 마지막 서버 연결, 로컬 TOML 판별, 작업 전환과 SFTP 글 관리를 구현한다.
 - [x] **CMS-06~08** 공통 편집기와 속성 양식, 지문 비교와 충돌 처리, 이미지 첨부와 이동을 검증한다.
 - [ ] **CMS-09~10** 플러그인별 지원 엔진을 검토하고, 기존 Hugo 전용 파일 작업의 중복을 확인한다.
-- [x] **CMS-11 · B44** [로컬 두 서버와 테스트 전용 편집기](../../../blog/docs/implementation/b44.md)를 묶고 설정 분리와 재시작을 확인한다.
+- [x] **CMS-11 · B44** [로컬 두 서버와 테스트 전용 편집기](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b44.md)를 묶고 설정 분리와 재시작을 확인한다.
 
-[사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](../../../blog/docs/plan/im-not-notion.md)
+[사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 
 여기부터는 이전 Hugo 중심의 작업 기록이다. 변경된 연결 및 파일 저장 명령은 [현재 IPC 목록](internal/IPC_API.md)을 기준으로 한다.
 
