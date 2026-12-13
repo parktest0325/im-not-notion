@@ -11,7 +11,6 @@
   import { ask } from "@tauri-apps/plugin-dialog";
   import MainContent from "./content/MainContent.svelte";
   import Sidebar from "./sidebar/Sidebar.svelte";
-  import TopBar from "./topbar/TopBar.svelte";
   import Toast from "./component/Toast.svelte";
   import StatusBar from "./component/StatusBar.svelte";
   import PluginResultPopup from "./sidebar/PluginResultPopup.svelte";
@@ -36,6 +35,8 @@
   let leaving = false;
   const workspace = opened ? provideSession(opened) : null;
   const tree = workspace?.tree;
+  const current = workspace?.current;
+  const dirty = workspace?.dirty;
   onMount(() => {
     isConnected.set(!!opened);
     const name = opened ? menu.selected?.name || opened.root : "";
@@ -137,8 +138,7 @@
     <Sidebar {isMenuOpen} {toggleMenu} leaveWorkspace={change} {menu} site={opened?.site} />
     <div class="flex-grow flex flex-col bg-maincontent min-w-0">
       {#if opened}
-        <TopBar {isMenuOpen} {toggleMenu} previewUrl={menu.selected?.preview_url} />
-        <MainContent />
+        <MainContent {isMenuOpen} {toggleMenu} />
       {:else}
         {#if !isMenuOpen}
           <button class="self-start p-3" on:click={toggleMenu} aria-label="사이드바 열기"><PanelLeftOpen size={16}/></button>
@@ -161,7 +161,7 @@
       {/if}
     </div>
   </div>
-  <StatusBar />
+  <StatusBar hasDocument={!!$current} dirty={!!$dirty} />
 </div>
 
 <Toast />

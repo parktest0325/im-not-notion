@@ -113,6 +113,7 @@ export interface WorkspaceInfo {
 	profile: WorkspaceProfile;
 	content_dir: string;
 	config_file?: string;
+	site_url?: string;
 	shared_password: boolean;
 }
 
@@ -232,7 +233,6 @@ export interface SavedSite {
 	id: string;
 	name: string;
 	recent: boolean;
-	preview_url?: string;
 }
 
 /** CMS-03/05. Site settings stored in the selected server's SFTP home. */
@@ -256,6 +256,8 @@ export interface WorkspaceDocument {
 	path: string;
 	text: string;
 	revision: string;
+	hidden: boolean;
+	page_url?: string;
 }
 
 export interface WorkspaceEntry {

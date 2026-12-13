@@ -12,15 +12,15 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 
 | 작업 명령 | 매개변수 | 결과와 처리 |
 | --- | --- | --- |
-| `workspace_sites` | 없음 | `SavedSite[]`. ID, 표시 이름, 최근 성공 여부와 선택적 `preview_url`을 돌려준다. 설정 화면에서만 사용한 임시 SSH 연결을 정리한다. |
-| `workspace_open_server` | `serverId` | B45. 연결 ID로 SSH 로그인 또는 로컬 폴더 탐색을 실행한다. 성공한 ID를 저장하고 `OpenedWorkspace`를 돌려준다. |
+| `workspace_sites` | 없음 | `SavedSite[]`. ID, 표시 이름과 최근 성공 여부를 돌려준다. 설정 화면에서만 사용한 임시 SSH 연결을 정리한다. |
+| `workspace_open_server` | `serverId` | B45. 연결 ID로 SSH 로그인 또는 로컬 폴더 탐색을 실행한다. 성공한 ID를 저장한다. `OpenedWorkspace.site.site_url`에는 B48에서 사용할 사이트 주소가 있으면 넣는다. |
 | `workspace_search` | `id, query, tags, matchAll` | B46. `WorkspaceMatch[]`에 상대 경로, 줄 번호, 일치한 원문과 Hugo 숨김 여부를 담는다. 빈 문구와 태그가 있으면 파일별로 필터용 경로를 반환한다. |
 | `workspace_mkdir` | `id, path` | B47. 비어 있는 새 폴더를 만든다. |
 | `workspace_move_folder` | `id, path, destination` | B47. 하위 글의 새 경로와 충돌을 검사하고 폴더를 이동한다. |
 | `workspace_remove` | `id, path, directory, revision?` | B47. 파일과 폴더를 구분해 삭제한다. 파일은 원문 지문을 비교한다. |
 | `workspace_close` | `id` | 열린 작업을 종료한다. |
 | `workspace_list` | `id, directory` | `WorkspaceEntry[]`. 루트는 빈 문자열이다. |
-| `workspace_read` | `id, path` | `WorkspaceDocument`. 경로와 UTF-8 원문, 지문을 돌려준다. |
+| `workspace_read` | `id, path` | `WorkspaceDocument`. 경로, UTF-8 원문, 지문과 B48의 `hidden`, 선택적 `page_url`을 돌려준다. |
 | `workspace_create` | `id, path, title` | 엔진별 새 글을 저장하고 `WorkspaceDocument`를 돌려준다. |
 | `workspace_save` | `id, path, revision, text, manual` | `WorkspaceSave`. 저장된 문서와 후처리 성공 여부 `synced`를 전달한다. |
 | `workspace_move` | `id, path, revision, destination` | 새 경로로 이동한 `WorkspaceDocument`를 반환한다. 등록된 Hugo는 기존 트리에서 이동한다. |
@@ -65,12 +65,8 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 ### `toggle_hidden_file`
 - **Parameters**: `path: String`, `state: bool`
 - **Returns**: `Result<(), String>`
-- **Description**: content ↔ hidden_content 간 파일 이동 (draft toggle)
 
-### `check_file_hidden`
-- **Parameters**: `path: String`
-- **Returns**: `bool`
-- **Description**: 파일이 hidden_path에 있는지 확인
+등록된 SSH Hugo에서 일반 폴더와 숨김 폴더 사이에 글을 옮긴다. 이동 직후 `workspace_read`가 실제 위치에 맞는 `hidden`과 `page_url`을 반환한다. `revision`은 원래 편집본의 값을 유지한다.
 
 ### `download_remote_files`
 

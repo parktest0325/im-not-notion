@@ -17,8 +17,6 @@ pub struct SavedSite {
     id: String,
     name: String,
     recent: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    preview_url: Option<String>,
 }
 
 pub fn available_sites() -> Result<Vec<SavedSite>> {
@@ -34,11 +32,6 @@ pub fn sites(config: &AppConfig) -> Vec<SavedSite> {
             id: s.id.clone(),
             name: s.display_name(),
             recent: s.id == config.last_opened,
-            preview_url: s
-                .local
-                .as_ref()
-                .and_then(|f| f.port)
-                .map(|port| format!("http://127.0.0.1:{port}/")),
         })
         .collect()
 }
@@ -90,6 +83,10 @@ pub fn open_server(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
         let path = local.config.trim();
         let mut workspace =
             Workspace::discover(Store::local(&root)?, (!path.is_empty()).then_some(path))?;
+        // B48. A preview port belongs to this open workspace, never the selected menu row.
+        if let Some(port) = local.port {
+            workspace.set_site_url(&format!("http://127.0.0.1:{port}/"));
+        }
         workspace.info.server_id = Some(server_id.into());
         let opened = OpenedWorkspace {
             site: workspace.info.clone(),
@@ -129,6 +126,9 @@ fn open_remote(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
             )
         }
     };
+    if let Some(binding) = &hugo {
+        workspace.set_site_url(&binding.url);
+    }
     workspace.info.server_id = Some(server_id.into());
     let opened = OpenedWorkspace {
         site: workspace.info.clone(),
@@ -252,7 +252,7 @@ mod tests {
             assert_eq!(recent()?.as_deref(), Some("innk"));
             let (local, _) = open_server("innk")?;
             assert_eq!(local.read("same.md")?.text, "Local");
-            assert!(initial[1].preview_url.is_some());
+            assert!(local.info.site_url.is_some());
         }
         let mut entries = config_service::get_app_config()?.servers;
         let mut local = LocalFolder {
@@ -289,7 +289,7 @@ mod tests {
         let selected = saved.iter().find(|s| s.recent).unwrap();
         assert_eq!(selected.id, "ssh");
         assert_eq!(selected.name, "Renamed SSH");
-        assert!(selected.preview_url.is_none());
+        assert_eq!(remote.info.site_url, None);
         assert_eq!(ClientConfig::load_from_file()?.active_server, "ssh");
         drop(remote);
         config_service::disconnect();

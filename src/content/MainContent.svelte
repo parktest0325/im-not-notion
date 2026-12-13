@@ -8,6 +8,7 @@
   import { bodyStart, imageChange } from "../workspace/frontmatter";
   import { relative, describe, conflict } from "../workspace/api";
   import Properties from "../workspace/Properties.svelte";
+  import TopBar from "../topbar/TopBar.svelte";
   import { tick, onMount, onDestroy } from "svelte";
   import { get } from "svelte/store";
   import SavePopup from "./SavePopup.svelte";
@@ -23,6 +24,9 @@
   import { markdown } from "@codemirror/lang-markdown";
   import { syntaxTree } from "@codemirror/language";
   import { highlightCode } from "@lezer/highlight";
+
+  export let isMenuOpen: boolean;
+  export let toggleMenu: () => void;
 
   const { api, site, current, busy, dirty, properties } = session();
   let conflictMessage = "";
@@ -715,6 +719,7 @@
   async function getFileContent(filePath: string) {
     const seq = ++loadSeq;
     $current = null;
+    lastSavedAt.set(null);
     conflictMessage = "";
     autoSaveError = "";
     fileContent = "";
@@ -928,12 +933,9 @@
   handleDiscard={handleUnsavedDiscard}
 />
 
-<!-- 콘텐츠 영역은 D2Coding 16px 유지 (UI 크롬과 분리)
-     flex-1 + min-h-0: TopBar를 제외한 남은 공간만 차지 (h-full이면
-     TopBar 높이만큼 넘쳐 상태바를 뚫고 이중 스크롤이 생긴다) -->
-{#if $current}
-  <div class="document-actions">
-    <span>{isContentChanged ? "변경 사항 있음" : "저장됨"}</span>
+<!-- B49. Share the existing tab row. Only an actual save error gets a separate line. -->
+<TopBar {isMenuOpen} {toggleMenu}>
+  {#if $current}
     {#if editable}
       <input type="file" hidden bind:this={imageInput} accept="image/jpeg,image/png,image/gif,image/webp"
         on:change={() => {
@@ -941,15 +943,23 @@
           if (image && view) attach(image, view);
           imageInput.value = "";
         }}/>
-      <button disabled={$busy || !!conflictMessage} on:click={() => imageInput.click()}><ImagePlus size={14}/>이미지</button>
+      <button class="doc-tool" aria-label="이미지" title="이미지 첨부" disabled={$busy || !!conflictMessage}
+        on:click={() => imageInput.click()}><ImagePlus size={15}/></button>
       {#if site.profile !== WorkspaceProfile.Markdown}
-        <button aria-pressed={$properties} on:click={() => $properties = !$properties}><Settings2 size={14}/>글 속성</button>
+        <button class="doc-tool" aria-label="글 속성" title="글 속성" aria-pressed={$properties}
+          on:click={() => $properties = !$properties}><Settings2 size={15}/></button>
       {/if}
-      <button class="btn-primary" disabled={$busy || !!conflictMessage} on:click={() => saveContent(true, currentFilePath)}><Save size={14}/>저장</button>
+      <button class="doc-tool" aria-label="저장" title="저장" disabled={$busy || !!conflictMessage}
+        on:click={() => saveContent(true, currentFilePath)}><Save size={15}/></button>
     {:else}
-      <button on:click={() => { targetLine = -1; editable = true; }}><Pencil size={14}/>편집</button>
+      <button class="doc-tool" aria-label="편집" title="편집" on:click={() => { targetLine = -1; editable = true; }}>
+        <Pencil size={15}/>
+      </button>
     {/if}
-  </div>
+  {/if}
+</TopBar>
+
+{#if $current}
   {#if conflictMessage || autoSaveError}
     <div class="save-warning" role="alert">
       {conflictMessage || autoSaveError}
@@ -1038,11 +1048,23 @@
 </div>
 
 <style>
-  .document-actions,.save-warning { display:flex; align-items:center; gap:7px; padding:7px 12px; border-bottom:1px solid var(--border-color); font-size:12px; }
-  .document-actions span { margin-right:auto; }
-  .document-actions button { display:flex; align-items:center; padding:5px 9px; gap:6px; }
-  .document-actions button[aria-pressed=true] { color:var(--accent-strong); background-color:var(--accent-tint); }
-  .document-actions button:disabled { opacity:.5; }
+  .doc-tool {
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    width:26px;
+    height:26px;
+    padding:0;
+    border:0;
+    border-radius:4px;
+    background:transparent;
+    box-shadow:none;
+    color:var(--reverse-secondary-color);
+  }
+  .doc-tool:hover:not(:disabled) { background:var(--button-hover-bg-color); color:var(--reverse-primary-color); }
+  .doc-tool[aria-pressed=true] { color:var(--accent-strong); background:var(--accent-tint); }
+  .doc-tool:disabled { opacity:.5; }
+  .save-warning { display:flex; align-items:center; gap:7px; padding:7px 12px; border-bottom:1px solid var(--border-color); font-size:12px; }
   .save-warning { color:var(--error-color); justify-content:space-between; overflow-wrap:anywhere; }
   .document-body { display:flex; min-height:0; flex:1; position:relative; }
   .inspector { width:245px; max-width:100%; min-height:0; }

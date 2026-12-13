@@ -7,6 +7,7 @@ use super::store::{split, validate, Kind, Store};
 use anyhow::{ensure, Result};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
+use tauri::Url;
 use typeshare::typeshare;
 
 #[typeshare]
@@ -29,6 +30,7 @@ pub(super) struct Layout {
     pub profile: WorkspaceProfile,
     pub content: String,
     pub config: Option<String>,
+    pub site_url: Option<String>,
     pub images: ImageLayout,
     pub shared: bool,
     pub hidden_dir: Option<String>,
@@ -46,6 +48,7 @@ impl Layout {
             profile: WorkspaceProfile::Markdown,
             content: String::new(),
             config: None,
+            site_url: None,
             images: ImageLayout::Adjacent,
             shared: false,
             hidden_dir: None,
@@ -122,7 +125,37 @@ impl Layout {
     }
 }
 
+// B48. Only an HTTP(S) site root can be used as the browser destination.
+pub(super) fn site_url(raw: &str) -> Option<String> {
+    let mut base = Url::parse(raw.trim()).ok()?;
+    if !matches!(base.scheme(), "http" | "https")
+        || !base.username().is_empty()
+        || base.password().is_some()
+        || base.query().is_some()
+        || base.fragment().is_some()
+    {
+        return None;
+    }
+    if !base.path().ends_with('/') {
+        base.set_path(&format!("{}/", base.path()));
+    }
+    Some(base.into())
+}
+
 impl WorkspaceProfile {
+    // B48. Keep the configured host and base directory, even for a Hugo URL override.
+    pub(super) fn page_url(self, base: Option<&str>, path: &str, text: &str) -> Option<String> {
+        let mut url = Url::parse(base?).ok()?;
+        let page = match self {
+            Self::Innk => innk::page_path(path),
+            Self::Hugo => hugo::page_path(path, text),
+            Self::Markdown => return None,
+        };
+        let root = url.path().to_owned();
+        url.set_path(&format!("{root}{page}"));
+        url.path().starts_with(&root).then(|| url.into())
+    }
+
     pub(super) fn path(self, path: &str, folder: bool) -> Result<()> {
         validate(path)?;
         if !folder {

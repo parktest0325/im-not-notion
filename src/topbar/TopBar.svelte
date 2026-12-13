@@ -1,75 +1,42 @@
 <script lang="ts">
   export let isMenuOpen: boolean;
   export let toggleMenu: () => void;
-  export let previewUrl: string | undefined;
   import { PanelLeftOpen, ExternalLink, ChevronRight } from "lucide-svelte";
-  import { relativeFilePath, url, hiddenPath, fullFilePath, addToast, isEditingContent } from "../stores";
-  import { invoke } from "@tauri-apps/api/core";
+  import { relativeFilePath, hiddenPath, fullFilePath, addToast, isEditingContent } from "../stores";
   import { open } from "@tauri-apps/plugin-shell";
   import TabBar from "./TabBar.svelte";
+  import { relative } from "../workspace/api";
   import { session } from "../workspace/session";
-  const { site, tree } = session();
+  const { site, tree, current, busy } = session();
 
-  let isHidden = false;
-  let isLoading = false;
+  // B48. During a tab switch neither the last document nor the homepage is the target.
+  $: active = $current?.path === relative($relativeFilePath) ? $current : null;
+  $: target = $relativeFilePath ? active?.page_url : site.site_url;
+  $: fullFilePath.set((active?.hidden ? "/" + $hiddenPath.replace(/^\/+|\/+$/g, "") : "") + $relativeFilePath);
 
-
-  function handleOpenPage() {
-    let cleanedPath = $fullFilePath
-      .replace(/\.md$/, "")
-      .replace(/\/_index$/, "")
-      .toLowerCase();
-
+  async function openPage() {
+    if (!target) return;
     try {
-      const fullUrl = new URL(cleanedPath, $url);
-      open(fullUrl.toString().toLowerCase());
-    } catch (error) {
-      console.error("Failed to open page:", error);
-      addToast("Invalid blog URL. Check the url in settings.");
-    }
-  }
-
-  async function checkHidden() {
-    try {
-      const path = $relativeFilePath;
-      const value = await invoke<boolean>("check_file_hidden", { path });
-      if (path === $relativeFilePath) isHidden = value;
-    } catch (error) {
-      console.error("Failed to check hidden status:", error);
-      isHidden = false;
-      addToast("Failed to check hidden status.");
+      await open(target);
+    } catch {
+      addToast("사이트 주소를 열 수 없습니다.");
     }
   }
 
   async function toggleHidden() {
-    if (!$relativeFilePath || isLoading || !tree.canChange()) return;
-
-    isLoading = true;
+    if (!active || !tree.canChange()) return;
+    const wasHidden = active.hidden;
     try {
-      await tree.setHidden($relativeFilePath, isHidden);
-      isHidden = !isHidden;
+      await tree.setHidden($relativeFilePath, wasHidden);
       await tree.refreshList();
-      addToast(isHidden ? "File hidden." : "File visible.", "success");
+      addToast(wasHidden ? "File visible." : "File hidden.", "success");
     } catch (error) {
       console.error("Failed to toggle hidden status:", error);
-      addToast("Failed to toggle hidden status.");
-    } finally {
-      isLoading = false;
+      addToast("숨김 상태를 변경하지 못했습니다. 파일을 다시 확인해 주세요.");
     }
   }
-
-  $: if ($relativeFilePath) {
-    // 파일 선택 시 숨김 상태를 확인하고 전체 경로를 설정
-    if (site.hugo_tools) checkHidden();
-
-    // relativeFilePath가 갱신되면 전체 파일 경로 갱신
-    // relativeFilePath에 섹션이 포함됨: e.g. "/posts/my-post/_index.md"
-    const newPath = (site.hugo_tools && isHidden ? `/${$hiddenPath}` : '') + $relativeFilePath;
-    fullFilePath.set(newPath);
-  } else fullFilePath.set("");
 </script>
 
-<!-- 메인 행: [사이드바 토글] [탭들 ...] [Hide/Show] [브라우저 열기] -->
 <div class="topbar-row">
   {#if !isMenuOpen}
     <button class="icon-action" on:click={toggleMenu} title="Open sidebar">
@@ -78,25 +45,21 @@
   {/if}
   <div class="tabs-host"><TabBar /></div>
   <div class="actions">
-    {#if previewUrl}
-      <button class="vis-btn preview" title={previewUrl}
-        on:click={() => previewUrl && open(previewUrl).catch(() => addToast("사이트 주소를 열 수 없습니다."))}>
-        <ExternalLink size={13}/>사이트 보기
-      </button>
-    {/if}
-    {#if site.hugo_tools && $relativeFilePath && !$relativeFilePath.endsWith('_index.md')}
+    <slot />
+    {#if site.hugo_tools && active && $hiddenPath && !active.path.endsWith('_index.md')}
       <button
         on:click={toggleHidden}
+        disabled={$busy}
         class="vis-btn"
-        class:btn-visible={!isHidden}
-        class:btn-hidden={isHidden}
+        class:btn-visible={!active.hidden}
+        class:btn-hidden={active.hidden}
       >
-        {isHidden ? "Show" : "Hide"}
+        {active.hidden ? "Show" : "Hide"}
       </button>
     {/if}
-    {#if site.hugo_tools && $relativeFilePath}
-      <button class="icon-action" on:click={handleOpenPage} title="Open in browser">
-        <ExternalLink size={14} />
+    {#if site.site_url}
+      <button class="vis-btn preview" title={target} disabled={!target} on:click={openPage}>
+        <ExternalLink size={13}/>사이트 보기
       </button>
     {/if}
   </div>

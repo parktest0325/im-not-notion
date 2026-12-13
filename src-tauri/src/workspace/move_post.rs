@@ -22,14 +22,14 @@ impl Workspace {
         let text = match (name, next) {
             ("index.md", "index.md") => {
                 self.move_bundle(dir, target)?;
-                current.text
+                current
             }
             ("index.md", _) | (_, "index.md") => {
                 anyhow::bail!("묶음 글은 다른 폴더의 index.md로 옮겨 주세요.")
             }
-            _ => self.move_single(&source, current, dest)?,
+            _ => self.move_single(path, &source, current, dest)?,
         };
-        Ok(WorkspaceDocument::new(dest, text))
+        Ok(self.document(dest, &self.full(dest), text))
     }
 
     // A bundle may contain its own index. A .assets directory must not contain any articles.
@@ -64,9 +64,8 @@ impl Workspace {
         self.store.rename(&folder, &self.full(target))
     }
 
-    fn move_single(&self, source: &str, current: WorkspaceDocument, dest: &str) -> Result<String> {
+    fn move_single(&self, path: &str, source: &str, current: String, dest: &str) -> Result<String> {
         let dst = self.full(dest);
-        let path = &current.path;
         if matches!(self.images, ImageLayout::Adjacent) {
             let old = assets(path);
             let new = assets(dest);
@@ -80,9 +79,9 @@ impl Workspace {
                     "첨부 폴더 아래로 이동할 수 없습니다."
                 );
                 self.check_articles(&before, false)?;
-                let updated = change_links(&current.text, &old, &new);
+                let updated = change_links(&current, &old, &new);
                 self.store.rename(&before, &after)?;
-                if let Err(error) = self.move_and_update(source, &dst, &current.text, &updated) {
+                if let Err(error) = self.move_and_update(source, &dst, &current, &updated) {
                     self.store
                         .rename(&after, &before)
                         .context("원래 첨부 위치를 복구하지 못했습니다.")?;
@@ -93,7 +92,7 @@ impl Workspace {
         }
         // Shared Hugo static files and posts without attachments need only one rename.
         self.store.rename(source, &dst)?;
-        Ok(current.text)
+        Ok(current)
     }
 
     fn move_and_update(&self, src: &str, dst: &str, original: &str, updated: &str) -> Result<()> {

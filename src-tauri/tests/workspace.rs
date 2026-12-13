@@ -42,13 +42,21 @@ fn registered_hugo_editor_uses_legacy_hidden_and_static_paths() {
     fs::create_dir_all(root.path().join("content/unlisted/blog")).unwrap();
     let hidden = root.path().join("content/unlisted/blog/page.md");
     fs::write(&hidden, "before").unwrap();
-    let editor =
+    let mut editor =
         Workspace::configured_hugo(Store::local(root.path()).unwrap(), "unlisted", "static")
             .unwrap();
+    editor.set_site_url("https://blog.example/Root");
     let post = editor.read("blog/page.md").unwrap();
+    assert!(post.hidden);
+    assert_eq!(
+        post.page_url.as_deref(),
+        Some("https://blog.example/Root/unlisted/blog/page/")
+    );
     let saved = editor
         .save(&post.path, &post.revision, "after".into())
         .unwrap();
+    assert!(saved.hidden);
+    assert_eq!(saved.page_url, post.page_url);
     assert_eq!(fs::read_to_string(hidden).unwrap(), "after");
     assert!(!root.path().join("content/blog/page.md").exists());
     let link = editor.attach(&saved.path, &saved.revision, IMG).unwrap();
@@ -457,4 +465,120 @@ fn move_and_remove_directories_as_one_tree() -> anyhow::Result<()> {
     assert!(!base.join("폴더").exists());
     assert!(editor.read("dup.md").is_ok());
     Ok(())
+}
+
+// B48. The address follows the file on disk, never the title, UUID or category.
+#[test]
+fn innk_page_links_follow_the_current_document() {
+    let (root, _) = site();
+    fs::write(
+        root.path().join("config.toml"),
+        "content_dir='articles'\nbase_url='https://blog.example'\n",
+    )
+    .unwrap();
+    let mut editor = Workspace::discover(Store::local(root.path()).unwrap(), None).unwrap();
+    assert_eq!(
+        editor.info.site_url.as_deref(),
+        Some("https://blog.example/")
+    );
+    for (file, expected) in [
+        ("index.md", "blog/index/"),
+        ("Notes/index.md", "blog/Notes/"),
+        ("blog/nested.md", "blog/blog/nested/"),
+        ("projects/demo/index.md", "projects/demo/"),
+        ("projects/Other.md", "projects/Other/"),
+        ("Rust/글 #1+%.md", "blog/Rust/%EA%B8%80%20%231%2B%25/"),
+    ] {
+        let post = editor.create(file, "변하지 않는 제목").unwrap();
+        assert!(!post.hidden);
+        assert_eq!(
+            post.page_url,
+            Some(format!("https://blog.example/{expected}"))
+        );
+        assert_eq!(editor.read(file).unwrap().page_url, post.page_url);
+    }
+    editor.set_site_url("http://127.0.0.1:8082/");
+    let post = editor.create("welcome.md", "글").unwrap();
+    let moved = editor
+        .move_post(&post.path, &post.revision, "docs/Hello.md")
+        .unwrap();
+    assert_eq!(
+        moved.page_url.as_deref(),
+        Some("http://127.0.0.1:8082/blog/docs/Hello/")
+    );
+    let saved = editor
+        .save(
+            &moved.path,
+            &moved.revision,
+            moved.text.replace("draft", "private"),
+        )
+        .unwrap();
+    assert_eq!(saved.page_url, moved.page_url);
+}
+
+#[test]
+fn hugo_page_links_use_site_path_bundles_and_saved_front_matter() {
+    let (root, _) = site();
+    fs::write(
+        root.path().join("hugo.toml"),
+        "baseURL='https://blog.example/Root'\ncontentDir='articles'",
+    )
+    .unwrap();
+    let editor =
+        Workspace::discover(Store::local(root.path()).unwrap(), Some("hugo.toml")).unwrap();
+    for (file, expected) in [
+        ("_index.md", ""),
+        ("Blog/_index.md", "blog/"),
+        ("Blog/First Post/index.md", "blog/first-post/"),
+        ("Blog/ABC #1 +한글.md", "blog/abc-%231-+%ED%95%9C%EA%B8%80/"),
+        ("Blog/Code & Tips.md", "blog/code--tips/"),
+        ("Blog/C++.md", "blog/c++/"),
+    ] {
+        let doc = editor.create(file, "Hugo").unwrap();
+        assert_eq!(
+            doc.page_url,
+            Some(format!("https://blog.example/Root/{expected}"))
+        );
+    }
+    let mut doc = editor.read("Blog/First Post/index.md").unwrap();
+    for (text, expected) in [
+        ("---\nslug: Rust Basics\n---\n", "blog/rust-basics/"),
+        (
+            "+++\nurl = '/Article/Upper Case/'\n+++\n",
+            "Article/Upper%20Case/",
+        ),
+        (r#"{"url":"My/Post.html","slug":"unused"}"#, "My/Post.html"),
+        (
+            "---\nurl: https://elsewhere.example/other\n---\n",
+            "blog/first-post/",
+        ),
+        ("---\nurl: //elsewhere.example/\n---\n", "blog/first-post/"),
+        ("---\n# no closing line\nurl: /never/", "blog/first-post/"),
+    ] {
+        doc = editor.save(&doc.path, &doc.revision, text.into()).unwrap();
+        assert_eq!(
+            doc.page_url,
+            Some(format!("https://blog.example/Root/{expected}"))
+        );
+    }
+}
+
+#[test]
+fn no_page_link_without_a_site_address() {
+    let (root, mut editor) = site();
+    let doc = editor.create("entry.md", "제목").unwrap();
+    assert!(doc.page_url.is_none());
+    for invalid in [
+        "file:///tmp",
+        "not a site",
+        "https://name:secret@blog.example",
+        "https://blog.example/?token=example",
+        "https://blog.example/#x",
+    ] {
+        editor.set_site_url(invalid);
+        assert!(editor.info.site_url.is_none());
+        assert!(editor.read("entry.md").unwrap().page_url.is_none());
+    }
+    let plain = Workspace::open(Store::local(root.path()).unwrap(), Markdown, None).unwrap();
+    assert!(plain.create("memo.md", "일지").unwrap().page_url.is_none());
 }

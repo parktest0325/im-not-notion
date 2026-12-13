@@ -1,4 +1,4 @@
-//! B43, CMS-06..08. The innk integration runner creates independent, temporary sites.
+//! B43, B48, CMS-06..08. The innk integration runner creates independent, temporary sites.
 //! Compile the normal public workspace API here. No alternate writer or test-only CMS command.
 use anyhow::{ensure, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -36,6 +36,11 @@ fn render_sites() -> Result<()> {
     )?;
     let moved = hugo.move_post(&saved.path, &saved.revision, "blog/guide.md")?;
     assert_eq!(hugo.read(&moved.path)?.text, moved.text);
+    // B48. These are the paths checked on the rendered sites by tools/check_workspace.py.
+    assert_eq!(
+        moved.page_url.as_deref(),
+        Some("http://localhost/blog/guide/")
+    );
     hugo.create("blog/draft.md", "HUGO-DRAFT")?;
 
     let page = innk.create("intro/한 글.md", "Innk title")?;
@@ -51,6 +56,10 @@ fn render_sites() -> Result<()> {
     )?;
     let moved = innk.move_post(&saved.path, &saved.revision, "notes/guide.md")?;
     assert_eq!(innk.read(&moved.path)?.text, moved.text);
+    assert_eq!(
+        moved.page_url.as_deref(),
+        Some("http://127.0.0.1/blog/notes/guide/")
+    );
     assert_eq!(moved.text.lines().nth(1), page.text.lines().nth(1));
     innk.create("draft.md", "INNK-DRAFT")?;
     // Exercise both kinds of protection with the public test fixture's password.
@@ -78,11 +87,19 @@ fn render_sites() -> Result<()> {
         let text = page
             .text
             .replace("visibility: draft", &format!("visibility: {state}"));
-        innk.save(
+        let saved = innk.save(
             path,
             &page.revision,
             format!("{text}{marker}\n\n![image]({link})"),
         )?;
+        let route = match path {
+            "protected/index.md" => "blog/protected/",
+            "unlisted.md" => "blog/unlisted/",
+            "combined.md" => "blog/combined/",
+            "projects/one.md" => "projects/one/",
+            _ => unreachable!(),
+        };
+        assert_eq!(saved.page_url, Some(format!("http://127.0.0.1/{route}")));
     }
     Ok(())
 }

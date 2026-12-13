@@ -1,6 +1,7 @@
 //! CMS-02 through CMS-08. One workspace owns one selected directory and one transport.
 mod assets;
 mod entries;
+mod frontmatter;
 pub mod links;
 mod move_post;
 mod profile;
@@ -41,6 +42,8 @@ pub struct WorkspaceInfo {
     pub profile: WorkspaceProfile,
     pub content_dir: String,
     pub config_file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub site_url: Option<String>,
     pub shared_password: bool,
 }
 
@@ -58,17 +61,13 @@ pub struct WorkspaceDocument {
     pub path: String,
     pub text: String,
     pub revision: String,
+    pub hidden: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_url: Option<String>,
 }
 
-impl WorkspaceDocument {
-    fn new(path: &str, text: String) -> Self {
-        let revision = format!("{:x}", Sha256::digest(text.as_bytes()));
-        Self {
-            path: path.into(),
-            text,
-            revision,
-        }
-    }
+fn revision(text: &str) -> String {
+    format!("{:x}", Sha256::digest(text.as_bytes()))
 }
 
 pub struct Workspace {
@@ -105,11 +104,35 @@ impl Workspace {
                 content_dir: layout.content,
                 shared_password: layout.shared,
                 config_file: layout.config,
+                site_url: layout.site_url,
             },
             store,
             images: layout.images,
             hidden_dir: layout.hidden_dir,
         })
+    }
+
+    // B48. A portable port or registered Hugo connection overrides the site's TOML.
+    pub fn set_site_url(&mut self, raw: &str) {
+        self.info.site_url = profile::site_url(raw);
+    }
+
+    // B48. Resolve the page from the exact source we read, including hidden Hugo posts.
+    fn document(&self, path: &str, source: &str, text: String) -> WorkspaceDocument {
+        let published = source
+            .strip_prefix(&self.info.content_dir)
+            .unwrap_or(source)
+            .trim_start_matches('/');
+        WorkspaceDocument {
+            path: path.into(),
+            hidden: published != path,
+            page_url: self
+                .info
+                .profile
+                .page_url(self.info.site_url.as_deref(), published, &text),
+            revision: revision(&text),
+            text,
+        }
     }
 
     fn full(&self, path: &str) -> String {
@@ -159,18 +182,16 @@ impl Workspace {
     }
 
     pub fn read(&self, path: &str) -> Result<WorkspaceDocument> {
-        Ok(WorkspaceDocument::new(
-            path,
-            self.store.read(&self.source(path)?)?,
-        ))
+        let source = self.source(path)?;
+        Ok(self.document(path, &source, self.store.read(&source)?))
     }
 
-    fn check_revision(&self, path: &str, revision: &str) -> Result<(String, WorkspaceDocument)> {
+    fn check_revision(&self, path: &str, expected: &str) -> Result<(String, String)> {
         let source = self.source(path)?;
         let text = self.store.existing_text(&source)?.ok_or(Conflict)?;
-        let current = WorkspaceDocument::new(path, text);
-        ensure!(current.revision == revision, Conflict);
-        Ok((source, current))
+        // A write precondition does not need to parse Hugo front matter or resolve a URL.
+        ensure!(revision(&text) == expected, Conflict);
+        Ok((source, text))
     }
 
     fn check_new_path(&self, path: &str) -> Result<()> {
@@ -188,8 +209,9 @@ impl Workspace {
     pub fn create(&self, path: &str, title: &str) -> Result<WorkspaceDocument> {
         self.check_new_path(path)?;
         let text = self.info.profile.draft(path, title)?;
-        self.store.write(&self.full(path), text.as_bytes(), None)?;
-        Ok(WorkspaceDocument::new(path, text))
+        let source = self.full(path);
+        self.store.write(&source, text.as_bytes(), None)?;
+        Ok(self.document(path, &source, text))
     }
 
     pub fn save(&self, path: &str, revision: &str, text: String) -> Result<WorkspaceDocument> {
@@ -197,11 +219,10 @@ impl Workspace {
         let text =
             self.info
                 .profile
-                .prepare_save(path, &current.text, text, self.info.shared_password)?;
-        if current.text != text {
-            self.store
-                .write(&source, text.as_bytes(), Some(&current.text))?;
+                .prepare_save(path, &current, text, self.info.shared_password)?;
+        if current != text {
+            self.store.write(&source, text.as_bytes(), Some(&current))?;
         }
-        Ok(WorkspaceDocument::new(path, text))
+        Ok(self.document(path, &source, text))
     }
 }

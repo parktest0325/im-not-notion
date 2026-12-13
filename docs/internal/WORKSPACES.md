@@ -35,9 +35,19 @@
 
 [treeDrag](../../src/sidebar/treeDrag.ts)가 포인터 이동, 자동 펼침과 빈 공간 드롭을 처리한다. [트리](../../src/workspace/contentTree.ts)의 `move`는 파일을 [move_post](../../src-tauri/src/workspace/move_post.rs), 폴더를 [move_directory](../../src-tauri/src/workspace/entries.rs)로 보낸다. SSH Hugo는 섹션용 `move_file_or_folder`를 사용한다. 작업 잠금이 풀리고 나서 [탭과 현재 경로](../../src/stores.ts)를 함께 갱신한다. [경로 대화상자](../../src/workspace/PathDialog.svelte)와 우클릭 메뉴도 같은 작업을 호출한다. `remove_entry`는 경로·파일 지문과 삭제 범위를 검사하고 개별 파일과 빈 폴더만 제거한다. [트리 테스트](../../tests/content-tree.test.mjs), [로컬](../../src-tauri/tests/workspace.rs)과 [SFTP](../../src-tauri/tests/sftp.rs) 검사가 동작을 확인한다.
 
+## CMS-15 · B48 현재 글의 사이트 주소
+
+[open_server](../../src-tauri/src/services/workspace_service.rs)가 실제로 연 연결의 `site_url`을 정한다. [Workspace::document](../../src-tauri/src/workspace/mod.rs)는 실제 파일 위치에서 `hidden`과 `page_url`을 계산한다. [WorkspaceProfile::page_url](../../src-tauri/src/workspace/profile.rs)은 [innk의 글·프로젝트](../../src-tauri/src/workspace/profile/innk.rs) 또는 [Hugo 폴더·머리말](../../src-tauri/src/workspace/profile/hugo.rs) 규칙을 적용한다. [TopBar.openPage](../../src/topbar/TopBar.svelte)는 현재 경로가 활성 탭과 맞을 때만 문서의 주소를 연다. 주소가 없거나 문서를 읽는 중에는 이전 탭 주소를 사용하지 않는다.
+
+[주소 테스트](../../src-tauri/tests/workspace.rs)와 [실제 엔진 검사](../../src-tauri/tests/render_sites.rs)에서 한글, 공백, 특수 문자, 이동, 보호 글과 프로젝트 주소를 확인한다.
+
+## CMS-16 · B49 탭 도구와 하단 상태
+
+[MainContent](../../src/content/MainContent.svelte)는 기존 탭 줄의 슬롯에 편집 상태에 맞는 작업 아이콘을 넣는다. 글 속성, `attach`, `saveContent`는 기존 작업 세션을 사용한다. [StatusBar](../../src/component/StatusBar.svelte)가 변경 여부와 저장 시각을 표시한다. 글을 다시 읽으면 시각을 초기화한다. 충돌과 자동 저장 오류는 본문 위에서 안내한다.
+
 ## 설정과 세션
 
-1. [ClientConfig](../../src-tauri/src/types/config/client_config.rs)는 연결 목록·최근 성공 ID·환경 설정을 저장한다. 일반 앱의 경로는 `~/.inn_config.json`이다. `workspace_sites`에는 이름, ID, 최근 사용 여부와 선택적 브라우저 주소만 전달한다. 연결 정보 전체는 설정 창에서 `load_config`로 조회한다.
+1. [ClientConfig](../../src-tauri/src/types/config/client_config.rs)는 연결 목록·최근 성공 ID·환경 설정을 저장한다. 일반 앱의 경로는 `~/.inn_config.json`이다. `workspace_sites`에는 이름, ID와 최근 사용 여부만 전달한다. 연결 정보 전체는 설정 창에서 `load_config`로 조회한다.
 2. `save_servers`는 PC의 연결 목록만 교체한다. 설정 창의 `switch_server`는 서버 ID로 접속하여 원격 설정을 읽는다. `save_config`는 서버 ID, `cms_config`와 `shortcuts`를 받는다. [ServerConfig](../../src-tauri/src/types/config/server_config.rs)가 원본의 다른 엔진과 추가 필드를 보존하며 선택한 사이트를 갱신한다. 원본 설정 문자열은 비교용으로 Rust에만 보관한다.
 3. `workspace_open_server`에는 ID만 전달한다. 등록한 innk는 `innk_config.base_path`에서 `config_path`를 해석한다. `post_password_hash`는 형식을 검사하고 공통 보호 가능 여부만 작업 정보로 보낸다. 원격 Hugo는 `hugo_config.base_path/content`와 기존 섹션, 숨김, 정적 경로를 사용한다.
 4. [명령 처리](../../src-tauri/src/commands/workspace_command.rs)는 파일 I/O를 `spawn_blocking`으로 실행한다. 열린 작업을 잠그고 요청 ID와 현재 ID를 비교한 뒤 수행한다. 설정 변경과 열기 명령도 이 잠금을 거친다. `workspace_close`가 기존 작업을 버리고 원격 연결을 정리한다. 이미 닫힌 작업에서 보낸 요청은 새 파일에 쓰이지 않는다.
@@ -73,7 +83,7 @@ python tests/loopback_sftp.py
 
 ### Windows 앱에서 다시 확인하기
 
-[tests/windows_editor.py](../../tests/windows_editor.py)는 별도의 임시 폴더에 릴리스 파일을 복사한 뒤 해당 앱의 WebView2를 조작한다. 두 임시 SFTP 홈과 로컬의 Hugo, innk, Markdown 폴더로 연결 등록, 재실행, 태그 필터, 결과 줄 이동, 우클릭, 드래그 직후 저장과 활성 탭을 확인한다. 개인 설정이나 운영 서버를 사용하지 않는다. Windows에서 이 검사를 실행하려면 Python의 `playwright`와 `paramiko`가 필요하다.
+[tests/windows_editor.py](../../tests/windows_editor.py)는 별도의 임시 폴더에 릴리스 파일을 복사한 뒤 해당 앱의 WebView2를 조작한다. 두 임시 SFTP 홈과 로컬의 Hugo, innk, Markdown 폴더로 연결 등록, 재실행, 태그 필터, 결과 줄 이동, 우클릭, 드래그 직후 저장, 탭 전환과 숨김에 따른 실제 브라우저 호출 주소, 이미지 첨부와 상태 표시를 확인한다. 테스트 전용 웹뷰에서 브라우저 열기 요청만 기록하므로 사용자의 브라우저가 실행되지 않는다. 개인 설정이나 운영 서버를 사용하지 않는다. Windows에서 이 검사를 실행하려면 Python의 `playwright`와 `paramiko`가 필요하다.
 
 ```powershell
 npm run tauri build -- --no-bundle

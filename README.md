@@ -2,6 +2,8 @@
 
 앱을 열면 마지막으로 사용한 서버에 로그인하거나 로컬 폴더를 다시 엽니다. 편집기 왼쪽 위의 **연결 메뉴 → 연결 추가**에서 SSH 서버와 폴더를 등록하세요. Hugo, innk, 일반 Markdown에서 같은 검색·태그 필터와 파일 트리를 사용합니다. 글과 폴더는 끌어 옮기고 우클릭으로 관리할 수 있습니다.
 
+탭 오른쪽의 **사이트 보기**를 누르면 선택한 글을 브라우저에서 엽니다. 연필을 누르거나 글을 더블 클릭하면 같은 자리에 이미지·글 속성·저장 아이콘이 나타납니다. 저장 여부는 아래 상태바에서 확인하세요.
+
 [서버 연결과 글 작성](./docs/guide/WORKSPACES.md) · [설치와 실행](./docs/guide/GETTING_STARTED.md) · [편집기 구조와 테스트](./docs/internal/WORKSPACES.md)
 
 Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](https://git.dongkim.dev/blog/innk/-/blob/master/tools/local_preview/template/README.md)의 `start.cmd`를 실행하세요. 처음에는 innk가 열립니다. 테스트용 `INN.local.exe`도 연결 추가와 관리를 지원합니다. 목록과 최근 연결은 실행 파일 옆 `INN.local.client.json`에 저장합니다. 추가한 SSH 서버에 저장하면 실제 원격 파일이 변경됩니다.

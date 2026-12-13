@@ -40,7 +40,7 @@ use commands::{
     file_command::{
         get_file_tree, move_file_or_folder,
         new_content_for_hugo, remove_file,
-        toggle_hidden_file, check_file_hidden, download_remote_files, sync_pasted_refs,
+        toggle_hidden_file, download_remote_files, sync_pasted_refs,
     },
     config_command::{
         load_config, save_servers, save_config, save_plugin_local_path, switch_server, check_connection,
@@ -139,7 +139,6 @@ fn main() -> Result<()> {
             check_server,
             execute_ssh,
             toggle_hidden_file,
-            check_file_hidden,
             download_remote_files,
             sync_pasted_refs,
             check_prerequisites_cmd,

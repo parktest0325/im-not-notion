@@ -13,7 +13,7 @@ after(() => vite.close());
 const { chooseConnection } = await vite.ssrLoadModule("/src/workspace/connections.ts");
 
 const menu = [
-  { id: "hugo", name: "Blog", recent: false, preview_url: "http://127.0.0.1:1313/" },
+  { id: "hugo", name: "Blog", recent: false },
   { id: "ssh", name: "Blog", recent: true },
   { id: "notes", name: "Markdown", recent: false },
 ];

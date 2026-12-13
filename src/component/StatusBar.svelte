@@ -1,6 +1,10 @@
 <script lang="ts">
   import { isConnected, activeServerName, lastSavedAt } from "../stores";
 
+  // B49. Keep save feedback outside the document's scrolling area.
+  export let hasDocument: boolean;
+  export let dirty: boolean;
+
   function fmtTime(d: Date): string {
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
@@ -17,9 +21,15 @@
     ></span>
     {$isConnected ? "연결됨" : "연결 안 됨"}{$activeServerName ? ` · ${$activeServerName}` : ""}
   </span>
-  <!-- 파일 경로는 TopBar 브레드크럼에 표시 -->
-  {#if $lastSavedAt}
-    <span class="item saved">저장됨 {fmtTime($lastSavedAt)}</span>
+  {#if hasDocument}
+    <span class="item saved" role="status">
+      {#if dirty}
+        변경 사항 있음
+      {:else}
+        <span>저장됨</span>
+        {#if $lastSavedAt}<span>{fmtTime($lastSavedAt)}</span>{/if}
+      {/if}
+    </span>
   {/if}
 </div>
 
@@ -46,6 +56,7 @@
   }
   .saved {
     margin-left: auto;
+    gap: 4px;
   }
   .dot {
     width: 7px;

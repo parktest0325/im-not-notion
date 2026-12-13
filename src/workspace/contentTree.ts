@@ -213,6 +213,16 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   return { directoryStructure, expanded, loading, changes, refreshList, expand, expandAll, reveal, canChange,
     write, move, remove, search, dispose,
     createHugo: (filePath: string) => write(() => invoke<string>("new_content_for_hugo", { filePath })),
-    setHidden: (path: string, state: boolean) => write(() => invoke<void>("toggle_hidden_file", { path, state })),
+    // B48. A legacy Hugo hide/show moves the backing file without changing its tab path.
+    setHidden: (path: string, state: boolean) => write(async () => {
+      await invoke<void>("toggle_hidden_file", { path, state });
+      const doc = get(current);
+      if (doc?.path !== relative(path)) return;
+      const moved = { ...doc, hidden: !state, page_url: undefined };
+      current.set(moved);
+      const updated = await api.read(doc.path);
+      // Keep the original revision so an external edit still triggers a save conflict.
+      if (get(current) === moved) current.set({ ...doc, hidden: updated.hidden, page_url: updated.page_url });
+    }),
   };
 }

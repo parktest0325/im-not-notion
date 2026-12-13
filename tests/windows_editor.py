@@ -1,4 +1,4 @@
-"""B45–B47. Windows-only release check with isolated content, settings and two loopback SFTP homes.
+"""B45–B49. Windows-only release check with isolated content, settings and two loopback SFTP homes.
 
 Run 'npm run tauri build -- --no-bundle' first. Requires Python playwright and paramiko.
 Uses the application's own WebView2 runtime. No separate browser installation or real login.
@@ -34,7 +34,8 @@ def seed(folder):
     for site in sites:
         root = folder / site["root"]
         (root / "content/notes").mkdir(parents=True)
-        config = "title='Hugo'" if site["id"] == "hugo" else "content_dir='content'"
+        config = ("baseURL='https://hugo.example/'" if site["id"] == "hugo" else
+                  "content_dir='content'\nbase_url='https://innk.example/'")
         (root / site["config"]).write_text(config, encoding="utf8")
     (folder / "hugo/content/entry.md").write_text("---\ntitle: Hugo\n---\nHello Hugo", encoding="utf8")
     content = folder / "innk/content"
@@ -47,14 +48,16 @@ def seed(folder):
     (folder / "markdown").mkdir()
     (folder / "markdown/일지.md").write_text("# 일반 문서\n", encoding="utf8")
     (folder / "remote/site/content").mkdir(parents=True)
-    (folder / "remote/site/config.toml").write_text("content_dir='content'", encoding="utf8")
+    (folder / "remote/site/config.toml").write_text(
+        "content_dir='content'\nbase_url='https://remote.example/'", encoding="utf8")
     (folder / "remote/site/content/remote.md").write_text("---\ntitle: test\n---\nRemote innk\n", encoding="utf8")
     (folder / "legacy/site/content/blog/notes").mkdir(parents=True)
     (folder / "legacy/site/content/unlisted/blog").mkdir(parents=True)
     (folder / "legacy/site/content/blog/old.md").write_text("---\ntitle: old\n---\nLegacy Hugo\n", encoding="utf8")
     (folder / "legacy/site/content/unlisted/blog/hidden.md").write_text("Hugo hidden\n", encoding="utf8")
     (folder / "legacy/.inn_server_config.json").write_text(json.dumps({
-        "cms_config": {"hugo_config": {"base_path": "/site", "content_path": "blog", "hidden_path": "unlisted"}}
+        "cms_config": {"hugo_config": {"base_path": "/site", "content_path": "blog", "hidden_path": "unlisted",
+                                         "url": "https://hugo.example/Base/"}}
     }), encoding="utf8")
 
 
@@ -114,15 +117,42 @@ def editor(pw, folder):
                 proc.wait(timeout=5)
 
 
+# B48. Capture just the outbound browser-open call. Do not launch a browser during a test.
+def capture_site_clicks(page):
+    """Record the real site button's open request inside this test WebView only."""
+    page.evaluate("""() => {
+        const fetch = window.fetch.bind(window);
+        window.siteClicks = [];
+        window.fetch = (resource, init) => {
+            const address = new URL(resource instanceof Request ? resource.url : resource, location.href);
+            if (address.hostname === 'ipc.localhost' && decodeURIComponent(address.pathname) === '/plugin:shell|open') {
+                window.siteClicks.push(JSON.parse(init.body).path);
+                return Promise.resolve(new Response("null", {
+                    headers: {'Content-Type': 'application/json', 'Tauri-Response': 'ok'}
+                }));
+            }
+            return fetch(resource, init);
+        };
+    }""")
+
+
 class Editor:
     def __init__(self, page):
         self.page = page
+        capture_site_clicks(page)
         self.menu = page.get_by_role("button", name=re.compile("^연결 메뉴"))
         self.tree = page.get_by_role("group", name="글 목록")
         self.selected = page.get_by_role("tab", selected=True)
 
     def button(self, label):
         return self.page.get_by_role("button", name=label, exact=True)
+
+    def check_site(self, expected):
+        button = self.button("사이트 보기")
+        expect(button).to_have_attribute("title", expected)
+        expect(button).to_be_enabled()
+        button.click()
+        assert self.page.evaluate("window.siteClicks.splice(0)") == [expected], expected
 
     def field(self, label):
         return self.page.get_by_label(label, exact=True)
@@ -176,7 +206,9 @@ class Editor:
 def check_editor(ui, folder, port):
     # B46. A collapsed folder survives OR filtering and vanishes under AND.
     ui.connected("innk")
+    ui.check_site("http://127.0.0.1:8082/")
     ui.find("본문 확인")
+    ui.check_site("http://127.0.0.1:8082/blog/entry/")
     expect(ui.selected).to_have_attribute("title", "/entry.md")
     ui.choose("연결 추가")
     ui.page.locator(".popup-close").click()
@@ -196,19 +228,46 @@ def check_editor(ui, folder, port):
     expect(ui.selected).to_have_attribute("title", "/notes/entry.md")
     expect(ui.page.get_by_role("tab")).to_have_count(1)
     assert (content / "notes/entry.assets/sample.png").is_file()
-    ui.button("편집").click()
+    ui.check_site("http://127.0.0.1:8082/blog/notes/entry/")
+    ui.item("notes/example.md").click()
+    ui.check_site("http://127.0.0.1:8082/blog/notes/example/")
+    ui.page.get_by_role("tab").and_(ui.page.get_by_title("/notes/entry.md", exact=True)).click()
+    ui.check_site("http://127.0.0.1:8082/blog/notes/entry/")
+    # B49. Read and edit use one tab row with no controls between breadcrumbs and text.
+    expect(ui.page.locator(".document-actions")).to_have_count(0)
+    top = ui.page.locator(".topbar-row")
+    body = ui.page.locator(".document-body")
+    initial_top = body.bounding_box()["y"]
+    top.get_by_role("button", name="편집", exact=True).click()
+    assert body.bounding_box()["y"] == initial_top
+    for action in ("이미지", "글 속성", "저장"):
+        expect(top.get_by_role("button", name=action, exact=True)).to_be_enabled()
+    expect(ui.page.locator(".document-actions")).to_have_count(0)
+    ui.button("글 속성").click()
+    expect(ui.page.locator("aside[aria-label='글 속성']")).to_be_visible()
+    ui.button("글 속성").click()
+    expect(ui.page.locator("aside[aria-label='글 속성']")).to_have_count(0)
+    ui.check_site("http://127.0.0.1:8082/blog/notes/entry/")
     code = ui.page.locator(".cm-content")
     code.press("Control+End")
     ui.page.keyboard.insert_text("이동 후 저장")
+    status = ui.page.locator(".statusbar")
+    expect(status).to_contain_text("변경 사항 있음")
+    with ui.page.expect_file_chooser() as chooser:
+        ui.button("이미지").click()
+    chooser.value.set_files(content / "notes/entry.assets/sample.png")
+    expect(code).to_contain_text("entry.assets/")
     ui.button("저장").click()
-    expect(ui.page.get_by_text("저장됨", exact=True).first).to_be_visible()
-    assert "이동 후 저장" in (content / "notes/entry.md").read_text(encoding="utf8")
+    expect(status.get_by_text("저장됨", exact=True)).to_be_visible()
+    saved = (content / "notes/entry.md").read_text(encoding="utf8")
+    assert "이동 후 저장" in saved and "entry.assets/" in saved
     assert not (content / "entry.md").exists()
     code.press("Escape")
     expect(ui.button("편집")).to_be_visible()
     ui.drag("notes/entry.md", "")
     expect(ui.selected).to_have_attribute("title", "/entry.md")
     assert (content / "entry.assets/sample.png").is_file()
+    ui.check_site("http://127.0.0.1:8082/blog/entry/")
     ui.button("새 폴더").click()
     ui.field("폴더 경로").fill("새폴더")
     ui.button("만들기").click()
@@ -224,8 +283,28 @@ def check_editor(ui, folder, port):
     ui.choose("Hugo")
     ui.connected("Hugo")
     ui.find("Hello Hugo")
+    ui.check_site("http://127.0.0.1:1313/entry/")
     ui.drag("entry.md", "notes")
     expect(ui.selected).to_have_attribute("title", "/notes/entry.md")
+    ui.check_site("http://127.0.0.1:1313/notes/entry/")
+    # B49. The previous keyboard and double-click workflow works from the same document.
+    hugo = folder / "hugo/content/notes/entry.md"
+    body.get_by_text("Hello Hugo", exact=True).first.dblclick()
+    expect(ui.button("저장")).to_be_enabled()
+    code.press("Control+End")
+    ui.page.keyboard.insert_text("\nAutosave")
+    expect(status).to_contain_text("변경 사항 있음")
+    expect(status).to_contain_text("저장됨", timeout=8000)
+    assert "Autosave" in hugo.read_text(encoding="utf8")
+    code.press("Control+End")
+    ui.page.keyboard.insert_text("\nManual save")
+    code.press("Control+s")
+    ui.button("Yes").click()
+    expect(ui.button("편집")).to_be_visible()
+    assert "Manual save" in hugo.read_text(encoding="utf8")
+    ui.page.locator(".tab-close").click()
+    expect(status.locator(".saved")).to_have_count(0)
+    ui.check_site("http://127.0.0.1:1313/")
     # B45. A folder and an SSH server share one menu. Both reopen without a start screen.
     ui.choose("연결 추가")
     ui.page.get_by_role("combobox", name="연결 방식").select_option("folder")
@@ -234,8 +313,10 @@ def check_editor(ui, folder, port):
     ui.button("저장 후 연결").click()
     ui.connected("기술 노트")
     ui.find("일반 문서")
+    expect(ui.button("사이트 보기")).to_have_count(0)
     ui.register("개발 서버", port)
     ui.find("Remote innk")
+    ui.check_site("https://remote.example/blog/remote/")
 
 
 def main():
@@ -255,16 +336,23 @@ def main():
                 ui.register("기존 서버", legacy)
                 expect(ui.button("플러그인")).to_be_enabled()
                 ui.find("Hugo hidden")
+                ui.check_site("https://hugo.example/Base/unlisted/blog/hidden/")
+                ui.button("Show").click()
+                ui.check_site("https://hugo.example/Base/blog/hidden/")
+                ui.button("Hide").click()
+                ui.check_site("https://hugo.example/Base/unlisted/blog/hidden/")
                 ui.find("Legacy Hugo")
+                ui.check_site("https://hugo.example/Base/blog/old/")
                 ui.drag("blog/old.md", "blog/notes")
                 expect(ui.selected).to_have_attribute("title", "/blog/notes/old.md")
+                ui.check_site("https://hugo.example/Base/blog/notes/old/")
                 assert (folder / "legacy/site/content/blog/notes/old.md").is_file()
                 ui.choose("기술 노트")
                 ui.connected("기술 노트")
             with editor(pw, folder) as ui:
                 ui.connected("기술 노트")
                 ui.find("일반 문서")
-        print("B45/B46/B47 Windows OK - connection menu, relaunch, tags, search, moves, tabs and saved files")
+        print("B45–B49 Windows OK - connections, search, moves, current URLs, tab actions and saved files")
 
 
 if __name__ == "__main__":

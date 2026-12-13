@@ -557,12 +557,6 @@ pub fn toggle_hidden(path: &str, state: bool) -> Result<()> {
     move_file(&sftp, Path::new(&src), Path::new(&dst))
 }
 
-/// 숨김 상태 확인
-pub fn check_hidden(path: &str) -> Result<bool> {
-    let (sftp, hugo_config) = sftp_and_config()?;
-    Ok(!hugo_config.hidden_path.is_empty() && sftp.stat(Path::new(&hugo_config.hidden_abs(path))).is_ok())
-}
-
 // ============================================================
 // 저수준 SFTP 작업
 // ============================================================

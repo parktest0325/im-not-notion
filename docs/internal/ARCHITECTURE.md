@@ -216,7 +216,7 @@ WorkspaceHost
 
 ### 5.1 앱 시작과 설정
 
-`workspace_sites`는 연결 이름, ID, 최근 사용 여부와 선택적인 로컬 미리보기 주소를 돌려준다. 서버에 접속할 때 `connect_saved_server`가 연결된 홈에서 `.inn_server_config.json`을 읽는다. `workspace_open_server`는 `OpenedWorkspace`에 사이트 정보, 실행 폴더, 단축키와 필요한 경우 Hugo 도구 설정을 담는다. `save_servers`는 PC의 등록 목록, `save_config`는 활성 서버의 사이트 설정을 갱신한다.
+`workspace_sites`는 연결 이름, ID, 최근 사용 여부를 돌려준다. 서버에 접속할 때 `connect_saved_server`가 연결된 홈에서 `.inn_server_config.json`을 읽는다. `workspace_open_server`는 `OpenedWorkspace`에 사이트 정보와 사용 가능한 사이트 주소, 실행 폴더, 단축키와 필요한 경우 Hugo 도구 설정을 담는다. `save_servers`는 PC의 등록 목록, `save_config`는 활성 서버의 사이트 설정을 갱신한다.
 
 ### 5.2 파일 목록
 
@@ -224,7 +224,7 @@ WorkspaceHost
 
 ### 5.3 파일 편집과 저장
 
-`workspace_read`는 UTF-8 원문과 SHA-256 지문을 반환한다. CodeMirror 입력과 속성 양식은 같은 버퍼를 갱신한다. 5초 자동 저장과 수동 저장은 `workspace_save`를 사용한다. 등록한 Hugo 사이트의 수동 저장에서만 `after_hugo_save`로 이미지 동기화와 훅을 시도한다. [저장 충돌과 복구](WORKSPACES.md)에 실패 경로가 있다.
+`workspace_read`는 UTF-8 원문, SHA-256 지문, 숨김 여부와 현재 글의 주소를 반환한다. [탭 줄](../../src/topbar/TopBar.svelte)에 현재 글을 여는 버튼과 편집 아이콘을 표시하고 저장 상태는 하단에 표시한다. CodeMirror 입력과 속성 양식은 같은 버퍼를 갱신한다. 5초 자동 저장과 수동 저장은 `workspace_save`를 사용한다. 등록한 Hugo 사이트의 수동 저장에서만 `after_hugo_save`로 이미지 동기화와 훅을 시도한다. [저장 충돌과 복구](WORKSPACES.md)에 실패 경로가 있다.
 
 ### 5.4 숨김과 공개 범위
 

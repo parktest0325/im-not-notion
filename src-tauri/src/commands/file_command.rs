@@ -28,11 +28,6 @@ pub fn toggle_hidden_file(path: &str, state: bool) -> Result<(), InvokeError> {
 }
 
 #[tauri::command]
-pub fn check_file_hidden(path: &str) -> Result<bool, InvokeError> {
-    file_service::check_hidden(path).into_invoke_err()
-}
-
-#[tauri::command]
 pub fn download_remote_files(items: Vec<(String, String)>) -> Vec<Result<(), String>> {
     file_service::download_remote_batch(items)
 }

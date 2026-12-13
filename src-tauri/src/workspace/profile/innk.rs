@@ -31,8 +31,21 @@ pub(super) fn layout(path: &str, table: &toml::Table) -> Result<Layout> {
         content: read_dir(content)?,
         shared,
         config: Some(path.to_string()),
+        site_url: table
+            .get("base_url")
+            .and_then(toml::Value::as_str)
+            .and_then(super::site_url),
         ..Layout::plain()
     })
+}
+
+// B48. Keep this in sync with innk's posts::post_path and posts::parse.
+pub(super) fn page_path(path: &str) -> String {
+    let prefix = if project(path) { "" } else { "blog/" };
+    format!(
+        "{prefix}{}/",
+        crate::workspace::links::encode_path(slug(path))
+    )
 }
 
 pub(super) fn draft(path: &str, common: &str) -> String {
