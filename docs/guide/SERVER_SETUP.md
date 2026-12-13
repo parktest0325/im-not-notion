@@ -236,8 +236,4 @@ ssh -T git@github.com
 
 ## 완료
 
-이제 im-not-notion에서 아래 정보만 입력하면 됩니다:
-- **Host**: 서버 IP (Docker인 경우 `localhost`)
-- **Port**: 22 (Docker인 경우 매핑한 포트, e.g., `2222`)
-- **Username**: 생성한 유저명
-- **Password**: 생성 시 입력한 비밀번호
+편집기 왼쪽 위 **연결 메뉴 → 연결 추가 → SSH 서버**에서 호스트, 포트, 사용자 이름과 비밀번호를 입력합니다. Docker에서는 매핑한 포트를 사용하세요. **사이트 설정**을 눌러 서버에 로그인하고 [Hugo 또는 innk의 사이트 설정](WORKSPACES.md)을 저장합니다.

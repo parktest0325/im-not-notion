@@ -1,8 +1,10 @@
 //! CMS-02 through CMS-08. One workspace owns one selected directory and one transport.
 mod assets;
+mod entries;
 pub mod links;
 mod move_post;
 mod profile;
+mod search;
 mod store;
 
 use anyhow::{ensure, Result};
@@ -14,6 +16,7 @@ use typeshare::typeshare;
 use uuid::Uuid;
 
 pub use profile::{hugo_image_dir, WorkspaceProfile};
+pub use search::WorkspaceMatch;
 pub use store::Store;
 
 #[derive(Debug)]
@@ -34,6 +37,7 @@ pub struct WorkspaceInfo {
     pub id: String,
     pub server_id: Option<String>,
     pub hugo_tools: bool,
+    pub remote: bool,
     pub profile: WorkspaceProfile,
     pub content_dir: String,
     pub config_file: Option<String>,
@@ -92,16 +96,17 @@ impl Workspace {
     fn from_layout(store: Store, layout: Layout) -> Result<Self> {
         layout.check(&store)?;
         Ok(Self {
-            store,
             info: WorkspaceInfo {
                 id: Uuid::new_v4().to_string(),
                 server_id: None,
+                remote: store.is_remote(),
                 hugo_tools: matches!(layout.images, ImageLayout::HugoSections(_)),
                 profile: layout.profile,
                 content_dir: layout.content,
                 shared_password: layout.shared,
                 config_file: layout.config,
             },
+            store,
             images: layout.images,
             hidden_dir: layout.hidden_dir,
         })
@@ -135,6 +140,12 @@ impl Workspace {
         for (name, kind) in self.store.list(&folder)? {
             let path = join(directory, &name);
             let directory = kind == Kind::Directory;
+            if directory
+                && matches!(self.images, ImageLayout::Adjacent)
+                && name.ends_with(".assets")
+            {
+                continue;
+            }
             if self.info.profile.path(&path, directory).is_ok() {
                 entries.push(WorkspaceEntry {
                     name,

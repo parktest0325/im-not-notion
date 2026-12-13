@@ -1,0 +1,81 @@
+<script lang="ts">
+  // CMS-12, B45. The editor frame stays visible during startup and failed connections.
+  import { onMount, tick } from "svelte";
+  import { invoke } from "@tauri-apps/api/core";
+  import App from "../App.svelte";
+  import SettingsPopup from "../sidebar/SettingsPopup.svelte";
+  import type { OpenedWorkspace, SavedSite } from "../types/generated";
+  import { describe } from "./api";
+  import { chooseConnection, type ConnectionAction } from "./connections";
+
+  let entries: SavedSite[] = [];
+  let selected: SavedSite | undefined;
+  let opened: OpenedWorkspace | null = null;
+  let settings: "add" | "manage" | null = null;
+  let busy = true;
+  let error = "";
+  let returnTo = "";
+
+  async function connect(id?: string) {
+    busy = true;
+    error = "";
+    selected = undefined;
+    try {
+      entries = await invoke<SavedSite[]>("workspace_sites");
+      const entry = chooseConnection(entries, id);
+      if (!entry) return;
+      selected = entry;
+      opened = await invoke<OpenedWorkspace>("workspace_open_server", { serverId: entry.id });
+      entries = entries.map(site => ({ ...site, recent: site.id === entry.id }));
+    } catch (cause) {
+      error = describe(cause);
+    } finally {
+      detached = false;
+      busy = false;
+    }
+  }
+
+  onMount(() => { connect(); });
+
+  let editor: App;
+  let detached = false;
+  async function prepareChange() {
+    if (detached) return true;
+    if (!await editor.releaseWorkspace()) return false;
+    detached = true;
+    opened = null;
+    selected = undefined;
+    error = "";
+    await tick();
+    return true;
+  }
+
+  async function change(action: ConnectionAction) {
+    if (busy || settings) return;
+    returnTo = opened?.site.server_id ?? "";
+    if (action === "add" || action === "manage") {
+      settings = action;
+      return;
+    }
+    const id = action === "retry" ? selected?.id : action.open;
+    if (await prepareChange()) await connect(id);
+  }
+
+  async function closeSettings(id?: string) {
+    // Cancelling an unmodified dialog leaves the open editor and login intact.
+    if (!detached && (!id || id === returnTo)) {
+      settings = null;
+      return;
+    }
+    if (!await prepareChange()) return;
+    settings = null;
+    await connect(id ?? returnTo);
+  }
+</script>
+
+{#key opened?.site.id}
+  <App bind:this={editor} {opened} managing={!!settings} menu={{ entries, selected, busy, error }} {change} />
+{/key}
+{#if settings}
+  <SettingsPopup show previous={returnTo} startAdding={settings === "add"} {prepareChange} {closeSettings}/>
+{/if}

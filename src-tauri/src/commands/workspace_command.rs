@@ -5,12 +5,11 @@ use crate::services::{
     workspace_service::{self, OpenedWorkspace, SavedSite},
 };
 use anyhow::{Context, Result};
-use im_not_notion::workspace::{Conflict, Store, Workspace, WorkspaceDocument, WorkspaceEntry};
-use serde::Serialize;
-use std::{
-    path::Path,
-    sync::{Arc, Mutex},
+use im_not_notion::workspace::{
+    Conflict, Workspace, WorkspaceDocument, WorkspaceEntry, WorkspaceMatch,
 };
+use serde::Serialize;
+use std::sync::{Arc, Mutex};
 use tauri::{command, State};
 use typeshare::typeshare;
 
@@ -44,7 +43,7 @@ impl From<anyhow::Error> for WorkspaceError {
 
 pub(super) type Response<T> = std::result::Result<T, WorkspaceError>;
 
-async fn background<T: Send + 'static>(
+pub(super) async fn background<T: Send + 'static>(
     task: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Response<T> {
     tauri::async_runtime::spawn_blocking(task)
@@ -95,8 +94,13 @@ fn ensure_closed(active: &Option<Workspace>) -> Result<()> {
 }
 
 #[command]
-pub async fn workspace_sites() -> Response<Vec<SavedSite>> {
-    background(workspace_service::available_sites).await
+pub async fn workspace_sites(state: Shared<'_>) -> Response<Vec<SavedSite>> {
+    // B45. A temporary SSH login for the settings dialog ends when we return to the editor.
+    while_closed(state, || {
+        config_service::disconnect();
+        workspace_service::available_sites()
+    })
+    .await
 }
 
 async fn open(
@@ -123,22 +127,6 @@ pub async fn workspace_open_server(
 }
 
 #[command]
-pub async fn workspace_open_local(
-    state: Shared<'_>,
-    root: String,
-    config: Option<String>,
-) -> Response<OpenedWorkspace> {
-    open(state, move || {
-        crate::local_preview::require_regular_app()?;
-        let workspace = Workspace::discover(Store::local(Path::new(&root))?, config.as_deref())?;
-        config_service::disconnect();
-        let opened = OpenedWorkspace::local(&workspace, root);
-        Ok((workspace, opened))
-    })
-    .await
-}
-
-#[command]
 pub async fn workspace_close(state: Shared<'_>, id: String) -> Response<()> {
     let shared = Arc::clone(&state);
     background(move || {
@@ -158,6 +146,51 @@ pub async fn workspace_list(
     directory: String,
 ) -> Response<Vec<WorkspaceEntry>> {
     with_workspace(state, id, move |w| w.list(&directory)).await
+}
+
+// B46, CMS-13. Search has the same workspace ID check as file reads.
+#[command]
+pub async fn workspace_search(
+    state: Shared<'_>,
+    id: String,
+    query: String,
+    tags: Vec<String>,
+    match_all: bool,
+) -> Response<Vec<WorkspaceMatch>> {
+    with_workspace(state, id, move |w| {
+        workspace_service::search(w, &query, &tags, match_all)
+    })
+    .await
+}
+
+// B47, CMS-14. Files use workspace_move so a rename preserves their attachments.
+#[command]
+pub async fn workspace_mkdir(state: Shared<'_>, id: String, path: String) -> Response<()> {
+    with_workspace(state, id, move |w| w.create_directory(&path)).await
+}
+
+#[command]
+pub async fn workspace_move_folder(
+    state: Shared<'_>,
+    id: String,
+    path: String,
+    destination: String,
+) -> Response<()> {
+    with_workspace(state, id, move |w| w.move_directory(&path, &destination)).await
+}
+
+#[command]
+pub async fn workspace_remove(
+    state: Shared<'_>,
+    id: String,
+    path: String,
+    directory: bool,
+    revision: Option<String>,
+) -> Response<()> {
+    with_workspace(state, id, move |w| {
+        w.remove_entry(&path, directory, revision.as_deref())
+    })
+    .await
 }
 
 #[command]
@@ -252,7 +285,7 @@ pub async fn workspace_attach(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use im_not_notion::workspace::WorkspaceProfile;
+    use im_not_notion::workspace::{Store, WorkspaceProfile};
 
     #[test]
     fn old_workspace_requests_never_apply_to_the_next_folder() {

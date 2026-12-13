@@ -1,203 +1,121 @@
 <script lang="ts">
-    import { writable } from "svelte/store";
-    import TreeNode from "./TreeNode.svelte";
-    import { relativeFilePath, selectedCursor, draggingInfo, isEditingFileName, renamingPath, addToast, treeExpandSignal, treeContextMenu, renameOpenTabs } from "../stores";
-    import { dropTargetPath, onNodePointerDown, HOVER_EXPAND_MS } from "./treeDrag";
+    // B47. The same nodes handle keyboard, context menus and pointer drags on every connection.
     import { onDestroy } from "svelte";
-    import { hugoTree } from "../workspace/session";
+    import { relativeFilePath, selectedCursor, draggingInfo, isEditingFileName, renamingPath, addToast, treeContextMenu } from "../stores";
+    import { dropTargetPath, onNodePointerDown, HOVER_EXPAND_MS } from "./treeDrag";
+    import { session } from "../workspace/session";
+    import { childPath } from "../workspace/contentTree";
+    import { describe } from "../workspace/api";
     import { NodeType, type FileSystemNode } from "../types/setting";
     import FolderClose from '../resource/InvaderClose.svelte';
     import FolderOpen from '../resource/InvaderOpen.svelte';
 
-    export let path: string = "/";
+    export let path: string;
     export let node: FileSystemNode;
-    let filenameInput: HTMLInputElement;
+    const { site, tree, busy } = session();
+    const { expanded } = tree;
+    let isEditing = false;
+    let editableName = "";
+    let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+    $: filePath = childPath(path, node.name);
+    $: directory = node.type_ === NodeType.Directory;
+    $: opened = $expanded.has(filePath);
 
-    const { refreshList, canChange, mutate } = hugoTree();
-
-    const isExpanded = writable(false);
-
-    $: filePath = `${path}${node.name}`;
-
-    function toggleExpand(event: MouseEvent) {
-        event.stopPropagation();
-        if (node.type_ === NodeType.Directory) {
-            isExpanded.update((value) => !value);
-        }
-    }
-
-    function onFileClick(event: MouseEvent) {
-        event.stopPropagation();
+    function onFileClick() {
         selectedCursor.set(filePath);
-        if (node.type_ === NodeType.File) {
-            relativeFilePath.set(filePath);
-        } else {
-            relativeFilePath.set(filePath + "/_index.md");
-        }
-    }
-
-    $: if ($selectedCursor) {
-        isEditing = false;
-        isEditingFileName.set(false);
+        if (!directory) relativeFilePath.set(filePath);
+        else if (site.hugo_tools) relativeFilePath.set(filePath + "/_index.md");
+        else tree.expand(filePath, !opened);
     }
 
     function onContextMenu(event: MouseEvent) {
         event.preventDefault();
         event.stopPropagation();
-        treeContextMenu.set({
-            x: event.clientX,
-            y: event.clientY,
-            path: filePath,
-            isDir: node.type_ === NodeType.Directory,
-        });
+        treeContextMenu.set({x: event.clientX, y: event.clientY, path: filePath, isDir: directory});
     }
 
-    let isEditing = false;
-    let editableName = node.name;
+    function finishEditing() {
+        if (isEditing) {
+            isEditing = false;
+            isEditingFileName.set(false);
+        }
+    }
 
-    // 변경 사항 저장 또는 취소
     async function handleEdit(event: KeyboardEvent) {
-        if (event.key === "Enter") {
-            isEditing = false;
-            isEditingFileName.set(false);
-            event.preventDefault(); // 이벤트의 기본 동작 방지
-            event.stopPropagation(); // 이벤트의 전파 방지
-            if (!canChange()) { editableName = node.name; return; }
-            try {
-                const dstPath = path + editableName;
-                await mutate("move_file_or_folder", {
-                    src: filePath,
-                    dst: dstPath,
-                });
-                // 열려있는 탭 경로 갱신 (폴더면 하위 탭도 함께) — 스토어 갱신 전에
-                renameOpenTabs(filePath, dstPath);
-                node.name = editableName;
-                selectedCursor.set(dstPath);
-                relativeFilePath.set(
-                    node.type_ === NodeType.Directory
-                        ? dstPath + "/_index.md"
-                        : dstPath,
-                );
-                await refreshList();
-                addToast("Item renamed.", "success");
-            } catch (error) {
-                console.error("Failed to rename file:", error);
-                addToast("Failed to rename item.");
-            }
-        } else if (event.key === "Escape") {
-            isEditing = false;
-            isEditingFileName.set(false);
-            editableName = node.name; // 변경을 취소하고 원래 이름으로 복원
+        if (event.key !== "Enter" && event.key !== "Escape") return;
+        event.stopPropagation();
+        event.preventDefault();
+        finishEditing();
+        if (event.key === "Escape" || !tree.canChange()) return;
+        let name = editableName.trim();
+        if (!name || name.includes("/") || name.includes("\\")) {
+            addToast("파일이나 폴더 이름만 입력하세요.");
+            return;
         }
+        if (!directory && node.name.endsWith(".md") && !name.endsWith(".md")) name += ".md";
+        try {
+            await tree.move(filePath, childPath(path, name));
+        } catch (error) { addToast(describe(error)); }
     }
 
-    // true일때만 filenameInput에 포커스
-    $: if (isEditing) {
-        filenameInput?.focus();
+    function selectName(input: HTMLInputElement) {
+        input.focus();
+        input.setSelectionRange(0, !directory && node.name.endsWith(".md") ? node.name.length - 3 : node.name.length);
     }
 
-    // renamingPath store가 이 노드의 경로와 일치하면 편집 모드 진입
     $: if ($renamingPath === filePath && !isEditing) {
-        isEditing = true;
-        isEditingFileName.set(true);
-        editableName = node.name;
         renamingPath.set("");
-    }
-
-    $: isDragging = $draggingInfo?.path === filePath;
-    // 컨텍스트 메뉴가 이 항목을 대상으로 열려있는지
-    $: isMenuTarget = $treeContextMenu?.path === filePath;
-
-    // 섹션 전체 펼치기/접기 신호 적용 (펼치기 중 새로 마운트되는 하위 노드도
-    // 같은 flush 안에서 신호를 읽어 연쇄적으로 펼쳐진다)
-    // exact=true면 해당 경로의 폴더 하나만 펼친다
-    $: if ($treeExpandSignal && node.type_ === NodeType.Directory
-        && ($treeExpandSignal.exact
-            ? filePath === $treeExpandSignal.prefix
-            : (filePath + "/").startsWith($treeExpandSignal.prefix + "/"))) {
-        isExpanded.set($treeExpandSignal.expand);
-    }
-
-    // 드래그 중 닫힌 폴더 위에 잠시 머물면 자동으로 펼침
-    let hoverExpandTimer: ReturnType<typeof setTimeout> | null = null;
-    $: {
-        if ($draggingInfo && $dropTargetPath === filePath
-            && node.type_ === NodeType.Directory && !$isExpanded) {
-            if (!hoverExpandTimer) {
-                hoverExpandTimer = setTimeout(() => {
-                    hoverExpandTimer = null;
-                    isExpanded.set(true);
-                }, HOVER_EXPAND_MS);
-            }
-        } else if (hoverExpandTimer) {
-            clearTimeout(hoverExpandTimer);
-            hoverExpandTimer = null;
+        if (tree.canChange()) {
+            isEditing = true;
+            isEditingFileName.set(true);
+            editableName = node.name;
         }
     }
 
+    $: if ($draggingInfo && $dropTargetPath === filePath && directory && !opened) {
+        if (!hoverTimer) hoverTimer = setTimeout(() => tree.expand(filePath, true), HOVER_EXPAND_MS);
+    } else {
+        clearTimeout(hoverTimer);
+        hoverTimer = undefined;
+    }
     onDestroy(() => {
-        if (hoverExpandTimer) clearTimeout(hoverExpandTimer);
+        clearTimeout(hoverTimer);
+        finishEditing();
     });
 </script>
 
-<li data-drop-dir={node.type_ === NodeType.Directory ? filePath : undefined}
+<li data-drop-dir={directory ? filePath : undefined}
     class:drag-over-target={$dropTargetPath === filePath}
-    class:dragging={isDragging}
-    on:pointerdown={(e) => onNodePointerDown(e, filePath)}
-    on:contextmenu={onContextMenu}
-    >
-    <div class="flex items-center" class:menu-target={isMenuTarget}>
-        {#if node.type_ === NodeType.Directory}
-            <button
-                on:click={(event) => {
-                    toggleExpand(event);
-                    // onFileClick(event, `${path}${node.name}`);
-                }}
-                class="cursor-pointer w-6 h-6 rounded"
-            >
-            {#if $isExpanded}
-                <FolderOpen />
-            {:else}
-                <FolderClose />
-            {/if}
+    class:dragging={$draggingInfo?.path === filePath}
+    on:pointerdown={(e) => { if (!$busy) onNodePointerDown(e, filePath); }}
+    on:contextmenu={onContextMenu}>
+    <div class="flex items-center" class:menu-target={$treeContextMenu?.path === filePath}>
+        {#if directory}
+            <button on:click={() => tree.expand(filePath, !opened)} aria-label={node.name + (opened ? " 접기" : " 펼치기")}
+                aria-expanded={opened} class="cursor-pointer w-6 h-6 rounded shrink-0">
+                {#if opened}<FolderOpen />{:else}<FolderClose />{/if}
             </button>
         {/if}
-
         {#if isEditing}
-            <input
-                bind:this={filenameInput}
-                class="pl-2 pr-2"
-                type="text"
-                bind:value={editableName}
-                on:keydown={handleEdit}
-                on:blur={() => {
-                    isEditing = false;
-                    isEditingFileName.set(false);
-                }}
-            />
+            <input use:selectName class="pl-2 pr-2 min-w-0" type="text" aria-label="이름 변경" bind:value={editableName}
+                on:keydown={handleEdit} on:blur={finishEditing} />
         {:else}
-            <button
-                class="pl-2 pr-2 font-bold cursor-pointer flex-grow text-left overflow-hidden overflow-ellipsis whitespace-nowrap
-                {$selectedCursor === filePath
-                    ? 'bg-selected-file'
-                    : ''} {node.is_hidden ? 'text-hidden' : ''}"
-                on:click={onFileClick}
-            >
+            <button class="pl-2 pr-2 font-bold cursor-pointer flex-grow text-left overflow-hidden overflow-ellipsis whitespace-nowrap
+                {$selectedCursor === filePath ? 'bg-selected-file' : ''} {node.is_hidden ? 'text-hidden' : ''}"
+                title={filePath} aria-current={$relativeFilePath === filePath ? "page" : undefined}
+                disabled={$busy} on:click={onFileClick}>
                 {node.name}
             </button>
         {/if}
-
     </div>
-
-    {#if node.type_ === NodeType.Directory && $isExpanded}
+    {#if directory && opened}
         <ul class="pl-4">
-            {#each node.children as child}
-                <TreeNode path={`${filePath}/`} node={child} />
+            {#each node.children as child (child.name)}
+                <svelte:self path={filePath} node={child} />
             {/each}
         </ul>
     {/if}
 </li>
-
 
 <style>
     /* 트리 항목은 플랫하게 — 전역 버튼 스타일(둥근 테두리/그림자)이
@@ -207,8 +125,9 @@
         background: none;
         box-shadow: none;
         border-radius: 3px;
-        padding-top: 1px;
-        padding-bottom: 1px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        min-height: 28px;
     }
     li :global(button:hover) {
         border: none;

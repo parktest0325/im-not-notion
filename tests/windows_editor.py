@@ -1,0 +1,271 @@
+"""B45–B47. Windows-only release check with isolated content, settings and two loopback SFTP homes.
+
+Run 'npm run tauri build -- --no-bundle' first. Requires Python playwright and paramiko.
+Uses the application's own WebView2 runtime. No separate browser installation or real login.
+"""
+from contextlib import contextmanager
+import ctypes
+from ctypes import wintypes
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+
+from playwright.sync_api import expect, sync_playwright
+
+from loopback_sftp import fixture
+
+ROOT = Path(__file__).resolve().parents[1]
+BINARY = ROOT / "src-tauri/target/release/im_not_notion.exe"
+
+
+def seed(folder):
+    shutil.copy2(BINARY, folder / "INN.local.exe")
+    sites = [
+        dict(id="hugo", name="Hugo", root="hugo", config="hugo.toml", port=1313),
+        dict(id="innk", name="innk", root="innk", config="config.toml", port=8082),
+    ]
+    (folder / "INN.local.json").write_text(json.dumps({"sites": sites}), encoding="utf8")
+    for site in sites:
+        root = folder / site["root"]
+        (root / "content/notes").mkdir(parents=True)
+        config = "title='Hugo'" if site["id"] == "hugo" else "content_dir='content'"
+        (root / site["config"]).write_text(config, encoding="utf8")
+    (folder / "hugo/content/entry.md").write_text("---\ntitle: Hugo\n---\nHello Hugo", encoding="utf8")
+    content = folder / "innk/content"
+    (content / "entry.md").write_text(
+        "---\nid: 9b596637-349e-4d35-8948-3c2c85bc2980\ntitle: 한글\n"
+        "tags: [Rust, 작업]\nvisibility: draft\n---\n본문 확인\n", encoding="utf8")
+    (content / "entry.assets").mkdir()
+    (content / "entry.assets/sample.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (content / "notes/example.md").write_text("---\ntags: [작업]\n---\n예제\n", encoding="utf8")
+    (folder / "markdown").mkdir()
+    (folder / "markdown/일지.md").write_text("# 일반 문서\n", encoding="utf8")
+    (folder / "remote/site/content").mkdir(parents=True)
+    (folder / "remote/site/config.toml").write_text("content_dir='content'", encoding="utf8")
+    (folder / "remote/site/content/remote.md").write_text("---\ntitle: test\n---\nRemote innk\n", encoding="utf8")
+    (folder / "legacy/site/content/blog/notes").mkdir(parents=True)
+    (folder / "legacy/site/content/unlisted/blog").mkdir(parents=True)
+    (folder / "legacy/site/content/blog/old.md").write_text("---\ntitle: old\n---\nLegacy Hugo\n", encoding="utf8")
+    (folder / "legacy/site/content/unlisted/blog/hidden.md").write_text("Hugo hidden\n", encoding="utf8")
+    (folder / "legacy/.inn_server_config.json").write_text(json.dumps({
+        "cms_config": {"hugo_config": {"base_path": "/site", "content_path": "blog", "hidden_path": "unlisted"}}
+    }), encoding="utf8")
+
+
+def app_window(pid):
+    """Find only the top-level window of the test process, never the user's editor."""
+    windows = []
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def check(hwnd, _):
+        owner = wintypes.DWORD()
+        ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and ctypes.windll.user32.IsWindowVisible(hwnd):
+            windows.append(hwnd)
+        return True
+
+    ctypes.windll.user32.EnumWindows(check, 0)
+    return windows[0] if windows else None
+
+
+@contextmanager
+def editor(pw, folder):
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    env = dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=str(folder / "test-webview"),
+               WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port} --remote-debugging-address=127.0.0.1")
+    startup = subprocess.STARTUPINFO()
+    startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startup.wShowWindow = subprocess.SW_HIDE
+    proc = subprocess.Popen([folder / "INN.local.exe"], cwd=folder, env=env, startupinfo=startup)
+    try:
+        deadline = time.monotonic() + 15
+        while True:
+            assert proc.poll() is None, "editor closed during launch"
+            assert time.monotonic() < deadline, "WebView2 startup timeout"
+            if hwnd := app_window(proc.pid):
+                ctypes.windll.user32.SetWindowPos(hwnd, 0, -17000, 0, 0, 0, 0x15)
+                try:
+                    with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+                        break
+                except OSError:
+                    pass
+            time.sleep(0.1)
+        browser = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", timeout=5000)
+        context = browser.contexts[0]
+        page = context.pages[0] if context.pages else context.wait_for_event("page", timeout=5000)
+        page.wait_for_url(re.compile(r"^https?://tauri\.localhost/"), timeout=5000)
+        page.set_default_timeout(5000)
+        yield Editor(page)
+    finally:
+        if proc.poll() is None:
+            if hwnd := app_window(proc.pid):
+                ctypes.windll.user32.PostMessageW(hwnd, 0x10, 0, 0)
+            try:
+                proc.wait(timeout=4)
+            except subprocess.TimeoutExpired:
+                proc.terminate()
+                proc.wait(timeout=5)
+
+
+class Editor:
+    def __init__(self, page):
+        self.page = page
+        self.menu = page.get_by_role("button", name=re.compile("^연결 메뉴"))
+        self.tree = page.get_by_role("group", name="글 목록")
+        self.selected = page.get_by_role("tab", selected=True)
+
+    def button(self, label):
+        return self.page.get_by_role("button", name=label, exact=True)
+
+    def field(self, label):
+        return self.page.get_by_label(label, exact=True)
+
+    def item(self, path):
+        return self.tree.get_by_title("/" + path, exact=True)
+
+    def connected(self, name):
+        expect(self.menu).to_have_text(name)
+        expect(self.menu).to_be_enabled()
+        expect(self.tree).to_be_visible()
+
+    def choose(self, name):
+        self.menu.click()
+        self.page.get_by_role("group", name="연결 목록").get_by_role("button", name=name, exact=True).click()
+
+    def register(self, name, port):
+        self.choose("연결 추가")
+        for field, value in (("연결 이름", name), ("호스트", "127.0.0.1"), ("포트", str(port)),
+                             ("사용자 이름", "editor"), ("비밀번호", "test-only")):
+            self.field(field).fill(value)
+        if name == "기존 서버":
+            self.button("연결 정보만 저장").click()
+            self.page.get_by_title(name + " 연결", exact=True).click()
+        else:
+            self.button("사이트 설정").click()
+            self.page.get_by_role("combobox", name="블로그 서버").select_option(label="innk")
+            self.field("서버 실행 폴더").fill("/site")
+            self.button("저장 후 연결").click()
+        self.connected(name)
+
+    def find(self, text):
+        search = self.field("본문 검색")
+        search.fill(text)
+        search.press("Enter")
+        self.page.locator(".result-line").first.click()
+        expect(self.page.locator(".highlight-line")).to_contain_text(text)
+        self.button("검색 닫기").click()
+
+    def drag(self, src, dst):
+        source = self.item(src).bounding_box()
+        target = (self.item(dst) if dst else self.tree.locator(".section-content")).bounding_box()
+        mouse = self.page.mouse
+        mouse.move(source["x"] + 30, source["y"] + source["height"] / 2)
+        mouse.down()
+        mouse.move(source["x"] + 15, source["y"] + 6, steps=3)
+        mouse.move(target["x"] + 24, target["y"] + (target["height"] / 2 if dst else target["height"] - 10), steps=6)
+        mouse.up()
+
+
+def check_editor(ui, folder, port):
+    # B46. A collapsed folder survives OR filtering and vanishes under AND.
+    ui.connected("innk")
+    ui.find("본문 확인")
+    expect(ui.selected).to_have_attribute("title", "/entry.md")
+    ui.choose("연결 추가")
+    ui.page.locator(".popup-close").click()
+    expect(ui.selected).to_have_attribute("title", "/entry.md")
+    for tag in ("Rust", "작업"):
+        ui.field("태그 필터").fill(tag)
+        ui.field("태그 필터").press("Enter")
+    expect(ui.item("notes")).to_be_visible()
+    ui.button("OR").click()
+    expect(ui.item("notes")).to_have_count(0)
+    ui.button("태그 모두 지우기").click()
+    expect(ui.item("notes")).to_be_visible()
+    # B47. Test the actual pointer path, document, tabs and backing files together.
+    content = folder / "innk/content"
+    ui.drag("entry.md", "notes")
+    expect(ui.item("notes/entry.md")).to_have_attribute("aria-current", "page")
+    expect(ui.selected).to_have_attribute("title", "/notes/entry.md")
+    expect(ui.page.get_by_role("tab")).to_have_count(1)
+    assert (content / "notes/entry.assets/sample.png").is_file()
+    ui.button("편집").click()
+    code = ui.page.locator(".cm-content")
+    code.press("Control+End")
+    ui.page.keyboard.insert_text("이동 후 저장")
+    ui.button("저장").click()
+    expect(ui.page.get_by_text("저장됨", exact=True).first).to_be_visible()
+    assert "이동 후 저장" in (content / "notes/entry.md").read_text(encoding="utf8")
+    assert not (content / "entry.md").exists()
+    code.press("Escape")
+    expect(ui.button("편집")).to_be_visible()
+    ui.drag("notes/entry.md", "")
+    expect(ui.selected).to_have_attribute("title", "/entry.md")
+    assert (content / "entry.assets/sample.png").is_file()
+    ui.button("새 폴더").click()
+    ui.field("폴더 경로").fill("새폴더")
+    ui.button("만들기").click()
+    ui.item("새폴더").click(button="right")
+    ui.button("이름 변경").click()
+    ui.field("이름 변경").fill("정리")
+    ui.field("이름 변경").press("Enter")
+    ui.item("정리").click(button="right")
+    ui.button("삭제").click()
+    ui.button("삭제").click()
+    expect(ui.item("정리")).to_have_count(0)
+    assert not (content / "정리").exists()
+    ui.choose("Hugo")
+    ui.connected("Hugo")
+    ui.find("Hello Hugo")
+    ui.drag("entry.md", "notes")
+    expect(ui.selected).to_have_attribute("title", "/notes/entry.md")
+    # B45. A folder and an SSH server share one menu. Both reopen without a start screen.
+    ui.choose("연결 추가")
+    ui.page.get_by_role("combobox", name="연결 방식").select_option("folder")
+    ui.field("연결 이름").fill("기술 노트")
+    ui.field("폴더").fill(str(folder / "markdown"))
+    ui.button("저장 후 연결").click()
+    ui.connected("기술 노트")
+    ui.find("일반 문서")
+    ui.register("개발 서버", port)
+    ui.find("Remote innk")
+
+
+def main():
+    if os.name != "nt" or not BINARY.is_file():
+        raise SystemExit("Build the Windows release first (npm run tauri build -- --no-bundle).")
+    with tempfile.TemporaryDirectory(dir=ROOT / "src-tauri/target", prefix="editor-ui-") as tmp:
+        folder = Path(tmp).resolve()
+        assert folder.parent == BINARY.parents[1].resolve()
+        seed(folder)
+        with fixture(folder / "remote") as port, fixture(folder / "legacy") as legacy, sync_playwright() as pw:
+            with editor(pw, folder) as ui:
+                check_editor(ui, folder, port)
+            with editor(pw, folder) as ui:
+                ui.connected("개발 서버")
+                ui.find("Remote innk")
+                expect(ui.button("원격 파일 탐색기")).to_be_enabled()
+                ui.register("기존 서버", legacy)
+                expect(ui.button("플러그인")).to_be_enabled()
+                ui.find("Hugo hidden")
+                ui.find("Legacy Hugo")
+                ui.drag("blog/old.md", "blog/notes")
+                expect(ui.selected).to_have_attribute("title", "/blog/notes/old.md")
+                assert (folder / "legacy/site/content/blog/notes/old.md").is_file()
+                ui.choose("기술 노트")
+                ui.connected("기술 노트")
+            with editor(pw, folder) as ui:
+                ui.connected("기술 노트")
+                ui.find("일반 문서")
+        print("B45/B46/B47 Windows OK - connection menu, relaunch, tags, search, moves, tabs and saved files")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,25 +1,23 @@
 <script lang="ts">
-    import { invoke } from "@tauri-apps/api/core";
-    import { addToast } from "../stores";
-    import type { FileSystemNode } from "../types/setting";
-    import { hugoTree } from "../workspace/session";
-    const { directoryStructure, refreshList, canChange, mutate } = hugoTree();
-    import { Search, RefreshCw, FilePlus, FolderPlus, ChevronsUpDown, ChevronsDownUp } from "lucide-svelte";
-    import { treeExpandSignal, renameOpenTabs, treeContextMenu, closeTabsUnder, renamingPath } from "../stores";
+    // B46/B47. All connections share this search, tag filter, tree and context menu.
+    import { session } from "../workspace/session";
+    import { childPath, parentPath, filterTree, pathsWithParents, type SearchMatch } from "../workspace/contentTree";
+    import { describe } from "../workspace/api";
+    import PathDialog from "../workspace/PathDialog.svelte";
+    import { Search, RefreshCw, FilePlus, FolderPlus, FolderInput, ChevronsUpDown, ChevronsDownUp } from "lucide-svelte";
+    import { addToast, treeContextMenu, closeTabsUnder, renamingPath, selectedCursor, relativeFilePath, gotoLine } from "../stores";
     import ConfirmModal from "./ConfirmModal.svelte";
-    import { NodeType } from "../types/setting";
     import TreeNode from "./TreeNode.svelte";
-    import { onMount, afterUpdate } from "svelte";
-    import { selectedCursor, relativeFilePath, gotoLine } from "../stores";
+    import { onMount, afterUpdate, onDestroy } from "svelte";
     import { dropTargetPath, registerMoveHandler, HOVER_EXPAND_MS } from "./treeDrag";
-    import { onDestroy } from "svelte";
 
-    interface SearchMatch {
-        file_path: string;
-        line_num: number;
-        line_text: string;
-        is_hidden: boolean;
-    }
+    const { tree, site, current, busy } = session();
+    const { directoryStructure, refreshList, canChange, loading, changes } = tree;
+    const rootName = site.content_dir || "Markdown";
+    let dialog: PathDialog;
+    let searchSeq = 0;
+    let tagsSeq = 0;
+    let lastChange = 0;
 
     interface GroupedResult {
         file_path: string;
@@ -36,7 +34,7 @@
     let hasSearched = false;
     let activeResultKey = "";
 
-    onMount(refreshList);
+    onMount(() => { refreshList(); });
 
     // 최초 로드 시에만 첫 번째 섹션 활성화
     $: {
@@ -46,15 +44,10 @@
         }
     }
 
-    // 섹션 내 모든 폴더 펼치기/접기
-    let expandSeq = 0;
     function setSectionExpanded(event: MouseEvent, sectionName: string, expand: boolean) {
         event.stopPropagation();
-        if (expand) activeSection = sectionName; // 닫힌 섹션이면 먼저 열기
-        treeExpandSignal.set({ prefix: `/${sectionName}`, expand, seq: ++expandSeq });
-        // 연쇄 펼침은 같은 flush 안에서 끝나므로, 이후 마운트되는 노드에
-        // 신호가 잔존 적용되지 않도록 바로 비운다
-        setTimeout(() => treeExpandSignal.set(null), 0);
+        if (expand) activeSection = sectionName;
+        tree.expandAll("/" + sectionName, expand);
     }
 
     function toggleSection(name: string) {
@@ -73,7 +66,7 @@
         const hovered = target
             ? $directoryStructure.find(s => `/${s.name}` === target)?.name ?? null
             : null;
-        if (hovered && hovered !== activeSection) {
+        if (hovered != null && hovered !== activeSection) {
             if (sectionHoverName !== hovered) {
                 if (sectionHoverTimer) clearTimeout(sectionHoverTimer);
                 sectionHoverName = hovered;
@@ -93,61 +86,41 @@
     }
 
     onDestroy(() => {
+        searchSeq++;
+        tagsSeq++;
         releaseMoveHandler();
         if (sectionHoverTimer) clearTimeout(sectionHoverTimer);
     });
 
-    async function createInSection(event: MouseEvent, sectionName: string, createType: string) {
-        event.stopPropagation();
-        if (!canChange()) return;
-        try {
-            const basePath = createType === "Directory"
-                ? `/${sectionName}/new_folder/_index.md`
-                : `/${sectionName}/new_file.md`;
-            const createdPath: string = await mutate<string>("new_content_for_hugo", {
-                filePath: basePath,
-            });
-            selectedCursor.set(createdPath);
-            relativeFilePath.set(createdPath);
-            activeSection = sectionName;
-            await refreshList();
-            addToast("Item created.", "success");
-        } catch (error) {
-            console.error("failed to create item:", error);
-            addToast("Failed to create item.");
-        }
+    let pendingDelete: { path: string; directory: boolean } | null = null;
+    async function createInSection(sectionName: string, createType: "File" | "Directory") {
+        activeSection = sectionName;
+        await create("/" + sectionName, createType);
     }
-
-    // ── 트리 우클릭 컨텍스트 메뉴 ──
-    let pendingDeletePath: string | null = null;
 
     async function menuCreate(createType: "File" | "Directory") {
         const menu = $treeContextMenu;
         treeContextMenu.set(null);
-        if (!menu || !canChange()) return;
+        if (!menu) return;
+        if (menu.isSection) activeSection = menu.path.slice(1);
+        await create(menu.path, createType);
+    }
+
+    async function create(dir: string, createType: "File" | "Directory") {
+        if (!canChange()) return;
+        if (!site.hugo_tools) {
+            await dialog.promptPath(createType === "Directory" ? "directory" : "file", dir);
+            return;
+        }
         try {
-            const basePath = createType === "Directory"
-                ? menu.path + "/new_folder/_index.md"
-                : menu.path + "/new_file.md";
-            const createdPath: string = await mutate<string>("new_content_for_hugo", {
-                filePath: basePath,
-            });
-            if (menu.isSection) {
-                // 섹션이면 아코디언 열기
-                activeSection = menu.path.slice(1);
-            } else {
-                // 대상 폴더만 펼치기
-                treeExpandSignal.set({ prefix: menu.path, expand: true, seq: ++expandSeq, exact: true });
-                setTimeout(() => treeExpandSignal.set(null), 0);
-            }
+            const file = createType === "Directory" ? "new_folder/_index.md" : "new_file.md";
+            const createdPath = await tree.createHugo(childPath(dir, file));
+            tree.reveal(createdPath);
             selectedCursor.set(createdPath);
             relativeFilePath.set(createdPath);
             await refreshList();
-            addToast("Item created.", "success");
-        } catch (error) {
-            console.error("failed to create item:", error);
-            addToast("Failed to create item.");
-        }
+            addToast("만들었습니다.", "success");
+        } catch (error) { addToast(describe(error)); }
     }
 
     function onSectionContextMenu(event: MouseEvent, sectionName: string) {
@@ -168,49 +141,40 @@
         if (menu) renamingPath.set(menu.path);
     }
 
+    function menuMove() {
+        const menu = $treeContextMenu;
+        treeContextMenu.set(null);
+        if (menu) dialog.promptPath("move", menu.path, menu.isDir);
+    }
+
     function menuDelete() {
         const menu = $treeContextMenu;
         treeContextMenu.set(null);
-        if (menu) pendingDeletePath = menu.path;
+        if (menu && canChange()) pendingDelete = { path: menu.path, directory: menu.isDir };
     }
 
     async function confirmDelete() {
-        const target = pendingDeletePath;
-        pendingDeletePath = null;
-        if (!target || !canChange()) return;
+        if (!pendingDelete || !canChange()) return;
+        const { path, directory } = pendingDelete;
+        pendingDelete = null;
         try {
-            await mutate("remove_file", { path: target });
-            closeTabsUnder(target);
-            if ($relativeFilePath === target || $relativeFilePath.startsWith(target + "/")) {
-                selectedCursor.set("");
-                relativeFilePath.set("");
-            }
+            await tree.remove(path, directory);
+            closeTabsUnder(path);
+            if ($relativeFilePath === path || $relativeFilePath.startsWith(path + "/")) relativeFilePath.set("");
+            if ($selectedCursor === path || $selectedCursor.startsWith(path + "/")) selectedCursor.set("");
             await refreshList();
-            addToast("Item deleted.", "success");
-        } catch (error) {
-            console.error("failed to delete item:", error);
-            addToast("Failed to delete item.");
-        }
+            addToast("삭제했습니다.", "success");
+        } catch (error) { addToast(describe(error)); }
     }
 
     const releaseMoveHandler = registerMoveHandler(async (src: string, dstDir: string) => {
-        const name = src.split('/').pop();
-        const dst = `${dstDir}/${name}`;
-
-        // 같은 위치면 무시
-        if (src === dst || !canChange()) return;
-
+        if (parentPath(src) === dstDir || !canChange()) return;
         try {
-            await mutate('move_file_or_folder', { src, dst });
-            renameOpenTabs(src, dst); // 열려있는 탭 경로 갱신 (폴더면 하위 탭 포함)
-            selectedCursor.set(dst);
-            relativeFilePath.set(dst);
-            await refreshList();
-            addToast("Item moved.", "success");
-        } catch (e) {
-            console.error('Failed to move file:', e);
-            addToast("Failed to move item.");
-        }
+            const name = src.slice(src.lastIndexOf("/") + 1);
+            await tree.move(src, childPath(dstDir, name));
+            activeSection = site.hugo_tools ? dstDir.split("/")[1] : "";
+            addToast("이동했습니다.", "success");
+        } catch (error) { addToast(describe(error)); }
     });
 
     function groupByFile(matches: SearchMatch[]): GroupedResult[] {
@@ -228,29 +192,32 @@
 
     async function doSearch() {
         const query = searchTerm.trim();
-        if (!query) {
-            searchResults = [];
-            hasSearched = false;
-            return;
-        }
+        if (!query) { clearSearch(); return; }
+        const seq = ++searchSeq;
         isSearching = true;
+        hasSearched = true;
+        searchResults = [];
+        activeResultKey = "";
         try {
-            const raw: SearchMatch[] = await invoke("search_content_cmd", { query, tags: searchTags, matchAll: tagMatchAll });
-            searchResults = groupByFile(raw);
-            hasSearched = true;
-        } catch (e) {
-            console.error("search_content_cmd error:", e);
-            addToast("Search failed.");
-            searchResults = [];
+            const raw = await tree.search(query, searchTags, tagMatchAll);
+            if (seq === searchSeq) searchResults = groupByFile(raw);
+        } catch (error) {
+            if (seq === searchSeq) addToast(describe(error));
         } finally {
-            isSearching = false;
+            if (seq === searchSeq) isSearching = false;
         }
     }
 
     function clearSearch() {
+        searchSeq++;
         searchTerm = "";
         searchResults = [];
+        isSearching = false;
         hasSearched = false;
+        if ($relativeFilePath) {
+            tree.reveal($relativeFilePath);
+            if (!site.hugo_tools) refreshList(false);
+        }
     }
 
     // ── 태그 필터 (검색 결과 화면이 아니라 섹션 트리 자체를 필터링) ──
@@ -263,38 +230,22 @@
     let tagFilterPaths: Set<string> | null = null;
 
     async function refreshTagFilter() {
+        const seq = ++tagsSeq;
         if (searchTags.length === 0) {
             tagFilterPaths = null;
             return;
         }
         try {
-            const raw: SearchMatch[] = await invoke("search_content_cmd", {
-                query: "",
-                tags: searchTags,
-                matchAll: tagMatchAll,
-            });
-            tagFilterPaths = new Set(raw.map((m) => m.file_path));
-        } catch (e) {
-            console.error("tag filter error:", e);
-            addToast("Tag filter failed.");
+            const raw = await tree.search("", searchTags, tagMatchAll);
+            if (seq === tagsSeq) tagFilterPaths = pathsWithParents(raw);
+        } catch (error) {
+            if (seq === tagsSeq) { tagFilterPaths = null; addToast(describe(error)); }
         }
     }
 
-    /** 태그 매칭 파일만 남기고 트리 필터링 (매칭 파일을 품은 조상 폴더는 유지) */
-    function filterTree(nodes: FileSystemNode[], parentPath: string, keep: Set<string>): FileSystemNode[] {
-        const out: FileSystemNode[] = [];
-        for (const node of nodes) {
-            const path = `${parentPath}/${node.name}`;
-            if (node.type_ === NodeType.Directory) {
-                const children = filterTree(node.children, path, keep);
-                if (children.length > 0 || keep.has(`${path}/_index.md`)) {
-                    out.push({ ...node, children });
-                }
-            } else if (keep.has(path)) {
-                out.push(node);
-            }
-        }
-        return out;
+    $: if ($changes !== lastChange) {
+        lastChange = $changes;
+        onTagsChanged();
     }
 
     $: displayStructure = tagFilterPaths
@@ -367,6 +318,7 @@
     }
 
     function onSearchKeydown(e: KeyboardEvent) {
+        if (e.isComposing) return;
         if (e.key === "Enter") {
             doSearch();
         } else if (e.key === "Escape") {
@@ -375,6 +327,7 @@
     }
 
     function openSearchResult(filePath: string, lineNum: number) {
+        if ($busy) return;
         activeResultKey = `${filePath}:${lineNum}`;
         selectedCursor.set(filePath);
         relativeFilePath.set(filePath);
@@ -396,23 +349,23 @@
 
 <svelte:window on:click|capture={onWindowClick} on:contextmenu={onWindowContextMenu} />
 
-<div class="flex flex-col h-full" style="font-family: var(--font-mono); font-size: 15px;">
+<div class="flex flex-col h-full" style="font-family: var(--font-mono); font-size: 13px;">
     <!-- 검색 영역 -->
-    <div class="flex space-x-2 h-6 mb-4" style="flex-wrap: nowrap;">
+    <div class="flex space-x-2 h-8 mb-2" style="flex-wrap: nowrap;">
         <input
             type="text"
-            placeholder="Search..."
-            class="flex-grow p-2 border rounded"
+            aria-label="본문 검색" placeholder="본문 검색"
+            class="flex-grow p-2 border rounded text-sm"
             bind:value={searchTerm}
             on:keydown={onSearchKeydown}
             style="min-width: 0; width: auto; flex-grow: 1;"
         />
-        <button on:click={doSearch} title="Search">
+        <button on:click={doSearch} title="검색" aria-label="검색">
             <div class="w-5 h-5">
                 <Search size="100%" />
             </div>
         </button>
-        <button on:click={refreshList} title="Refresh">
+        <button on:click={() => refreshList()} title="목록 새로고침" aria-label="목록 새로고침">
             <div class="w-5 h-5">
                 <RefreshCw size="100%" />
             </div>
@@ -420,13 +373,13 @@
     </div>
 
     <!-- 태그 필터: Enter로 추가, 칩 클릭으로 제거, [+n] 클릭 시 전체 목록 말풍선 -->
-    <div class="flex space-x-2 h-6 mb-2" style="flex-wrap: nowrap;">
+    <div class="flex space-x-2 h-8 mb-2" style="flex-wrap: nowrap;">
         <input
             type="text"
-            placeholder="Tag filter..."
-            class="flex-grow p-2 border rounded"
+            aria-label="태그 필터" placeholder="태그 입력 후 Enter"
+            class="flex-grow p-2 border rounded text-sm"
             bind:value={tagInput}
-            on:keydown={(e) => { if (e.key === "Enter") addTag(); }}
+            on:keydown={(e) => { if (!e.isComposing && e.key === "Enter") addTag(); }}
             style="min-width: 0; width: auto; flex-grow: 1;"
         />
         <button
@@ -438,7 +391,7 @@
         </button>
         <button
             class="tag-mode-btn tag-clear-btn"
-            title="Remove all tags"
+            title="태그 모두 지우기" aria-label="태그 모두 지우기"
             disabled={searchTags.length === 0}
             on:click={clearTags}
         >×</button>
@@ -447,17 +400,17 @@
         <div class="tag-chips-wrap">
             <div class="tag-chips" bind:this={chipsEl}>
                 {#each searchTags as tag (tag)}
-                    <button class="tag-chip" style="--tag-h: {tagHue(tag)}" title="Remove tag" on:click={() => removeTag(tag)}>{tag} ×</button>
+                    <button class="tag-chip" style="--tag-h: {tagHue(tag)}" title="태그 제거" on:click={() => removeTag(tag)}>{tag} ×</button>
                 {/each}
             </div>
             {#if hiddenTagCount > 0}
-                <button class="tag-more" title="Show all tags" on:click={() => (showTagPopover = !showTagPopover)}>+{hiddenTagCount}</button>
+                <button class="tag-more" title="모든 태그 보기" on:click={() => (showTagPopover = !showTagPopover)}>+{hiddenTagCount}</button>
             {/if}
             {#if showTagPopover}
                 <!-- 줄에서 가려진(+n) 태그들만 표시 -->
                 <div class="tag-popover" role="dialog">
                     {#each searchTags.slice(searchTags.length - hiddenTagCount) as tag (tag)}
-                        <button class="tag-chip" style="--tag-h: {tagHue(tag)}" title="Remove tag" on:click={() => removeTag(tag)}>{tag} ×</button>
+                        <button class="tag-chip" style="--tag-h: {tagHue(tag)}" title="태그 제거" on:click={() => removeTag(tag)}>{tag} ×</button>
                     {/each}
                 </div>
             {/if}
@@ -467,15 +420,15 @@
     {#if hasSearched}
         <!-- 검색 결과 헤더 (고정) -->
         {#if isSearching}
-            <div class="search-status">Searching...</div>
+            <div class="search-status">검색 중…</div>
         {:else if searchResults.length === 0}
-            <div class="search-status">No results found.
-                <button class="search-clear" on:click={clearSearch} title="Clear search">&times;</button>
+            <div class="search-status">검색 결과가 없습니다.
+                <button class="search-clear" on:click={clearSearch} title="검색 닫기" aria-label="검색 닫기">&times;</button>
             </div>
         {:else}
             <div class="search-header">
-                <span>{searchResults.reduce((n, g) => n + g.matches.length, 0)} results in {searchResults.length} files</span>
-                <button class="search-clear" on:click={clearSearch} title="Clear search">&times;</button>
+                <span>글 {searchResults.length}개 · 일치 {searchResults.reduce((n, g) => n + g.matches.length, 0)}건</span>
+                <button class="search-clear" on:click={clearSearch} title="검색 닫기" aria-label="검색 닫기">&times;</button>
             </div>
         {/if}
         <!-- 검색 결과 리스트 (스크롤) -->
@@ -501,48 +454,56 @@
         </div>
     {:else}
         <!-- 섹션 아코디언: 헤더는 항상 보이고, 열린 섹션만 나머지 공간 차지 -->
-        <div class="section-accordion">
+        <div class="section-accordion" aria-label="글 목록" role="group">
+            {#if $loading && !displayStructure.length}<p class="search-status">목록을 읽는 중…</p>{/if}
             {#each displayStructure as section}
-                <button class="section-header"
+                <div class="section-header" role="group"
                     data-drop-dir={`/${section.name}`}
                     class:active={activeSection === section.name}
                     class:drag-over-section={$dropTargetPath === `/${section.name}`}
-                    on:click={() => toggleSection(section.name)}
                     on:contextmenu={(e) => onSectionContextMenu(e, section.name)}
                 >
+                    <button class="section-toggle" aria-expanded={activeSection === section.name} on:click={() => toggleSection(section.name)}>
                     <span class="section-arrow">{activeSection === section.name ? '\u25BC' : '\u25B6'}</span>
-                    <span class="section-name">{section.name}</span>
+                    <span class="section-name" title={section.name || rootName}>{section.name || rootName}</span>
+                    </button>
                     <span class="section-actions">
+                        {#if !site.hugo_tools}
+                            <button class="section-action-btn" title="이동·이름 변경" aria-label="이동·이름 변경"
+                                disabled={!$current} on:click|stopPropagation={() => dialog.promptPath("move", $relativeFilePath)}>
+                                <FolderInput size={13}/>
+                            </button>
+                        {/if}
                         <button
                             class="section-action-btn"
-                            on:click|stopPropagation={(e) => createInSection(e, section.name, "File")}
-                            title="New file"
+                            on:click|stopPropagation={() => createInSection(section.name, "File")}
+                            title="새 글" aria-label="새 글"
                         >
                             <div class="w-3 h-3"><FilePlus size="100%" /></div>
                         </button>
                         <button
                             class="section-action-btn"
-                            on:click|stopPropagation={(e) => createInSection(e, section.name, "Directory")}
-                            title="New folder"
+                            on:click|stopPropagation={() => createInSection(section.name, "Directory")}
+                            title="새 폴더" aria-label="새 폴더"
                         >
                             <div class="w-3 h-3"><FolderPlus size="100%" /></div>
                         </button>
                         <button
                             class="section-action-btn"
                             on:click|stopPropagation={(e) => setSectionExpanded(e, section.name, true)}
-                            title="Expand all"
+                            title="모두 펼치기" aria-label="모두 펼치기"
                         >
                             <div class="w-3 h-3"><ChevronsUpDown size="100%" /></div>
                         </button>
                         <button
                             class="section-action-btn"
                             on:click|stopPropagation={(e) => setSectionExpanded(e, section.name, false)}
-                            title="Collapse all"
+                            title="모두 접기" aria-label="모두 접기"
                         >
                             <div class="w-3 h-3"><ChevronsDownUp size="100%" /></div>
                         </button>
                     </span>
-                </button>
+                </div>
                 {#if activeSection === section.name}
                     <!-- 빈 배경 우클릭도 섹션 메뉴 (트리 항목의 우클릭은 전파가 막혀
                          여기 도달하지 않으므로, 도달한 것 = 빈 영역) -->
@@ -556,8 +517,10 @@
                         on:contextmenu={(e) => onSectionContextMenu(e, section.name)}
                     >
                         <ul class="list-none p-0">
-                            {#each section.children as node}
-                                <TreeNode path={`/${section.name}/`} {node} />
+                            {#each section.children as node (node.name)}
+                                <TreeNode path={"/" + section.name} {node} />
+                            {:else}
+                                <li class="search-status">{tagFilterPaths ? "일치하는 글이 없습니다." : "빈 폴더"}</li>
                             {/each}
                         </ul>
                     </div>
@@ -567,40 +530,43 @@
     {/if}
 </div>
 
+<PathDialog bind:this={dialog} />
+
 <!-- 트리 우클릭 컨텍스트 메뉴 -->
 {#if $treeContextMenu}
     <div class="tree-context-menu fixed z-[100] modal-surface rounded shadow-lg text-xs min-w-[150px]"
-         style="left: {$treeContextMenu.x}px; top: {$treeContextMenu.y}px; font-family: var(--font-ui);"
+         style="left: {Math.max(4, Math.min($treeContextMenu.x, window.innerWidth - 208))}px; top: {Math.max(4, Math.min($treeContextMenu.y, window.innerHeight - 244))}px; font-family: var(--font-ui);"
          role="menu">
         <!-- 대상 항목 표시 -->
         <div class="menu-header" title={$treeContextMenu.path}>
-            {$treeContextMenu.isSection ? "🗂" : $treeContextMenu.isDir ? "📁" : "📄"} {$treeContextMenu.path.split("/").pop()}
+            {$treeContextMenu.isSection ? "🗂" : $treeContextMenu.isDir ? "📁" : "📄"} {$treeContextMenu.path.split("/").pop() || rootName}
         </div>
         <div class="border-t modal-divider"></div>
         {#if $treeContextMenu.isDir}
-            <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={() => menuCreate("File")}>New file</button>
-            <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={() => menuCreate("Directory")}>New folder</button>
+            <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={() => menuCreate("File")}>새 글</button>
+            <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={() => menuCreate("Directory")}>새 폴더</button>
         {/if}
         {#if !$treeContextMenu.isSection}
             {#if $treeContextMenu.isDir}<div class="border-t modal-divider"></div>{/if}
-            <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={menuRename}>Rename</button>
+            {#if !site.hugo_tools}
+                <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={menuMove}>경로 이동</button>
+            {/if}
+            <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={menuRename}>이름 변경</button>
             <div class="border-t modal-divider"></div>
-            <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface text-danger" on:click={menuDelete}>Delete</button>
+            <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface text-danger" on:click={menuDelete}>삭제</button>
         {/if}
     </div>
 {/if}
 
-{#if pendingDeletePath}
+{#if pendingDelete}
     <ConfirmModal
-        title="Delete"
-        message={`Delete this item?
-
-${pendingDeletePath}`}
-        confirmLabel="Delete"
-        cancelLabel="Cancel"
+        title={pendingDelete.directory ? "폴더 삭제" : "글 삭제"}
+        message={pendingDelete.path + (pendingDelete.directory ? "\n이 폴더와 하위 글 및 첨부를 모두 삭제할까요?" : "\n이 글과 전용 첨부 폴더를 삭제할까요?")}
+        confirmLabel="삭제"
+        cancelLabel="취소"
         danger
         on:confirm={confirmDelete}
-        on:cancel={() => (pendingDeletePath = null)}
+        on:cancel={() => (pendingDelete = null)}
     />
 {/if}
 
@@ -650,15 +616,20 @@ ${pendingDeletePath}`}
         flex-shrink: 0;
     }
 
+    .section-toggle {
+        flex: 1; min-width: 0; display: flex; align-items: center;
+        text-align: left; padding: 2px; border: 0; background: transparent; box-shadow: none;
+    }
     .section-name {
-        flex-grow: 1;
-        text-align: left;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
 
     .section-actions {
         display: flex;
-        gap: 0.25rem;
-        opacity: 0;
+        gap: 0.125rem;
+        opacity: .92;
         transition: opacity 0.15s;
     }
 
@@ -667,16 +638,17 @@ ${pendingDeletePath}`}
     }
 
     .section-action-btn {
-        padding: 0.125rem;
+        padding: 0.275rem;
         border: none;
         background: none;
         cursor: pointer;
-        opacity: 0.6;
+        opacity: 0.85;
         border-radius: 0.25rem;
         box-shadow: none;
     }
 
-    .section-action-btn:hover {
+    .section-action-btn:disabled { opacity: .35; cursor: default; }
+    .section-action-btn:hover:not(:disabled) {
         opacity: 1;
         background-color: var(--button-hover-bg-color);
     }

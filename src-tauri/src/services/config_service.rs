@@ -31,9 +31,10 @@ pub fn get_app_config() -> Result<AppConfig> {
     let client = if ClientConfig::get_config_path()?.try_exists()? {
         ClientConfig::load_from_file()?
     } else {
-        ClientConfig::default()
+        crate::local_preview::initial_client()?
     };
     let config = AppConfig {
+        last_opened: client.active_server.clone(),
         active_server: client.active_server,
         servers: client.servers,
         plugin_local_path: client.plugin_local_path,
@@ -61,7 +62,15 @@ pub fn disconnect() {
     }
 }
 
-fn update_entries(mut config: AppConfig, servers: Vec<ServerEntry>) -> Result<AppConfig> {
+fn update_entries(mut config: AppConfig, mut servers: Vec<ServerEntry>) -> Result<AppConfig> {
+    // B45. Local entries carry no SSH credentials, including in the in-memory settings.
+    for entry in &mut servers {
+        if let Some(folder) = &entry.local {
+            ensure!(!folder.root.trim().is_empty(), "폴더를 선택하세요.");
+            ensure!(folder.port != Some(0), "미리보기 포트를 확인하세요.");
+            entry.ssh_config = Default::default();
+        }
+    }
     let mut ids = HashSet::new();
     ensure!(
         servers
@@ -71,6 +80,9 @@ fn update_entries(mut config: AppConfig, servers: Vec<ServerEntry>) -> Result<Ap
     );
     if !ids.contains(&config.active_server) {
         config.active_server = servers.first().map(|s| s.id.clone()).unwrap_or_default();
+    }
+    if !ids.contains(&config.last_opened) {
+        config.last_opened.clear();
     }
     config.servers = servers;
     config.site_source = None;
@@ -91,7 +103,6 @@ pub fn save_servers(servers: Vec<ServerEntry>) -> Result<AppConfig> {
 
 pub fn connect_saved_server(id: &str) -> Result<AppConfig> {
     let mut config = get_app_config()?;
-    let changed = config.active_server != id;
     config.active_server = id.to_string();
     let ssh = config
         .get_active_ssh_config()
@@ -106,9 +117,6 @@ pub fn connect_saved_server(id: &str) -> Result<AppConfig> {
         let sftp = get_sftp_session()?;
         let home_path = home(&sftp)?;
         config.load_server_config(&sftp, &home_path)?;
-        if changed {
-            config.save_client_config()?;
-        }
         Ok(())
     })();
     if let Err(error) = result {
@@ -117,6 +125,22 @@ pub fn connect_saved_server(id: &str) -> Result<AppConfig> {
     }
     cache(config.clone());
     Ok(config)
+}
+
+// CMS-12, B45. Record only fully opened workspaces, including local folders.
+pub fn remember_workspace(id: &str) -> Result<()> {
+    let mut config = get_app_config()?;
+    ensure!(
+        config.servers.iter().any(|s| s.id == id),
+        "연결이 삭제되었습니다."
+    );
+    config.active_server = id.to_owned();
+    if config.last_opened != id || !ClientConfig::get_config_path()?.try_exists()? {
+        config.last_opened = id.to_owned();
+        config.save_client_config()?;
+    }
+    cache(config);
+    Ok(())
 }
 
 pub fn save_site(server_id: &str, site: ServerConfig) -> Result<AppConfig> {
@@ -237,6 +261,31 @@ fn set_hidden_path(new_hidden_path: &str, new_base: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // B45. Removing the last successful connection must not sign in to an unrelated one.
+    #[test]
+    fn local_entry_validation_and_removing_the_recent_site() {
+        use crate::types::config::server_entry::LocalFolder;
+        let config = AppConfig {
+            last_opened: "deleted".into(),
+            ..Default::default()
+        };
+        let mut entry = ServerEntry {
+            id: "notes".into(),
+            local: Some(LocalFolder::default()),
+            ..Default::default()
+        };
+        entry.ssh_config.host = "ignored".into();
+        assert!(update_entries(config.clone(), vec![entry.clone()]).is_err());
+        entry.local.as_mut().unwrap().root = "notes".into();
+        entry.local.as_mut().unwrap().port = Some(0);
+        assert!(update_entries(config.clone(), vec![entry.clone()]).is_err());
+        entry.local.as_mut().unwrap().port = None;
+        let config = update_entries(config, vec![entry]).unwrap();
+        assert!(config.last_opened.is_empty());
+        assert!(config.servers[0].ssh_config.host.is_empty());
+        assert!(config.get_active_ssh_config().is_none());
+    }
+
     #[test]
     fn editing_connections_never_carries_site_data_to_a_different_host() {
         let mut original = AppConfig {

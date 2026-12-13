@@ -15,11 +15,11 @@
         ? 'var(--status-connected-color)'
         : 'var(--status-disconnected-color)'}"
     ></span>
-    {$isConnected ? "Connected" : "Not Connected"}{$activeServerName ? ` · ${$activeServerName}` : ""}
+    {$isConnected ? "연결됨" : "연결 안 됨"}{$activeServerName ? ` · ${$activeServerName}` : ""}
   </span>
   <!-- 파일 경로는 TopBar 브레드크럼에 표시 -->
   {#if $lastSavedAt}
-    <span class="item saved">Saved {fmtTime($lastSavedAt)}</span>
+    <span class="item saved">저장됨 {fmtTime($lastSavedAt)}</span>
   {/if}
 </div>
 
@@ -40,6 +40,8 @@
   .item {
     display: flex;
     align-items: center;
+    min-width: 0;
+    overflow: hidden;
     white-space: nowrap;
   }
   .saved {

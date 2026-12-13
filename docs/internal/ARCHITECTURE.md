@@ -64,15 +64,15 @@ im-not-notion/
 
 ```
 src/
-├── main.ts                 # Mounts workspace/Launcher.svelte
+├── main.ts                 # Mounts workspace/WorkspaceHost.svelte
 ├── App.svelte              # One instance per opened workspace
 ├── stores.ts               # Svelte writable stores (global state)
 ├── workspace/
-│   ├── Launcher.svelte      # Saved server IDs, last server and local root
+│   ├── WorkspaceHost.svelte, ConnectionMenu.svelte, ConnectionFields.svelte
 │   ├── session.ts           # Editor state scoped to one workspace
 │   ├── api.ts               # IPC via workspace ID and document revision
-│   ├── WorkspaceFiles.svelte, FileTree.svelte  # Local and innk tree
-│   ├── hugoTree.ts          # Registered Hugo section state and refresh
+│   ├── PathDialog.svelte    # New files, directories and moves
+│   ├── contentTree.ts       # Shared per-session tree, filters and operations
 │   └── Properties.svelte, frontmatter.ts      # YAML editing by source range
 ├── theme.ts                # Theme toggle logic (system/light/dark, localStorage)
 ├── shortcut.ts             # Keyboard shortcut registry (registerAction/unregisterAction)
@@ -184,10 +184,10 @@ src-tauri/
 
 ```text
 Tauri webview
-  Launcher → workspace_sites → PC의 등록 목록 또는 INN.local.json
-  ├─ 서버 선택 → workspace_open_server(serverId) → SFTP 홈의 사이트 설정
-  ├─ 테스트 패키지 → workspace_open_server(serverId) → 등록된 로컬 폴더의 TOML
-  └─ 폴더 열기 → workspace_open_local(root, config) → 로컬 TOML 판별
+  WorkspaceHost → workspace_sites → chooseConnection
+  └─ ConnectionMenu → workspace_open_server(serverId)
+                     ├─ SSH → SFTP 홈의 사이트 설정
+                     └─ 폴더 → TOML 판별 또는 일반 Markdown
                                 ↓
   App / CodeMirror ↔ workspace_command ↔ Workspace
                                              ├─ profile  글 규칙
@@ -200,13 +200,13 @@ Tauri webview
 ## 4. Component Hierarchy
 
 ```text
-Launcher
+WorkspaceHost
 ├── SettingsPopup
 │   └── HugoSetup  (Hugo 사이트 설정)
 └── App            (열린 작업 ID로 구분)
     ├── Sidebar
-    │   ├── WorkspaceFiles → FileTree
-    │   └── FileControlSection → TreeNode, Buttons  (등록된 Hugo)
+    │   ├── ConnectionMenu, Buttons
+    │   └── FileControlSection → TreeNode, PathDialog
     ├── TopBar → TabBar
     ├── MainContent → CodeMirror, Properties, SavePopup
     └── StatusBar, Toast
@@ -216,11 +216,11 @@ Launcher
 
 ### 5.1 앱 시작과 설정
 
-`workspace_sites`는 서버 이름, ID와 최근 사용 여부를 돌려준다. 서버에 접속할 때 `connect_saved_server`가 연결된 홈에서 `.inn_server_config.json`을 읽는다. `workspace_open_server`는 `OpenedWorkspace`에 사이트 정보, 실행 폴더, 단축키와 필요한 경우 Hugo 도구 설정을 담는다. `save_servers`는 PC의 등록 목록, `save_config`는 활성 서버의 사이트 설정을 갱신한다.
+`workspace_sites`는 연결 이름, ID, 최근 사용 여부와 선택적인 로컬 미리보기 주소를 돌려준다. 서버에 접속할 때 `connect_saved_server`가 연결된 홈에서 `.inn_server_config.json`을 읽는다. `workspace_open_server`는 `OpenedWorkspace`에 사이트 정보, 실행 폴더, 단축키와 필요한 경우 Hugo 도구 설정을 담는다. `save_servers`는 PC의 등록 목록, `save_config`는 활성 서버의 사이트 설정을 갱신한다.
 
 ### 5.2 파일 목록
 
-일반 트리는 펼친 폴더에서 `workspace_list`를 호출한다. 등록한 Hugo 서버는 `get_file_tree`를 통해 공개 섹션과 숨김 폴더를 병합한다. 명령을 사용할 수 없는 환경에서는 SFTP로 섹션을 읽는다. `hugoTree`는 해당 세션에서만 늦게 도착한 응답과 새 탭을 구분한다.
+`contentTree`가 작업별로 목록·펼침 상태·진행 중 요청을 관리한다. 펼친 폴더는 `workspace_list`를 사용한다. 등록한 SSH Hugo는 `get_file_tree`를 통해 공개 섹션과 숨김 폴더를 병합한다. 셸을 사용할 수 없으면 SFTP로 섹션과 검색 결과를 읽는다.
 
 ### 5.3 파일 편집과 저장
 

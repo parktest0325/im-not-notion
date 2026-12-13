@@ -1,7 +1,7 @@
 use ssh2::{Session, Channel, Sftp};
 use std::{net::{TcpStream, ToSocketAddrs}, sync::Mutex, sync::atomic::{AtomicU64, Ordering}, io::Read, time::Duration, path::Path, ops::{Deref, DerefMut}};
 use anyhow::{Result, Context};
-use serde::Serialize;
+use im_not_notion::workspace::WorkspaceMatch;
 use crate::types::config::SshConfig;
 use crate::services::config_service::get_hugo_config;
 use once_cell::sync::Lazy;
@@ -175,14 +175,6 @@ pub fn execute_ssh_command(channel: &mut Channel, command: &str) -> Result<Strin
 
 // ── Content Search ──
 
-#[derive(Debug, Clone, Serialize)]
-pub struct SearchMatch {
-    pub file_path: String,
-    pub line_num: u32,
-    pub line_text: String,
-    pub is_hidden: bool,
-}
-
 use crate::utils::shell::quote as shell_escape;
 
 /// Search Hugo content (both public + hidden) via SSH grep.
@@ -190,7 +182,7 @@ use crate::utils::shell::quote as shell_escape;
 /// tags가 있으면 front matter의 tags 줄 기준으로 파일을 한정한다.
 /// match_all=true면 모든 태그 보유(AND), false면 하나라도 보유(OR).
 /// query가 함께 있으면 그 파일들 안에서만 본문 전문 검색을 수행한다.
-pub fn search_content(query: &str, tags: &[String], match_all: bool) -> Result<Vec<SearchMatch>> {
+pub fn search_content(query: &str, tags: &[String], match_all: bool) -> Result<Vec<WorkspaceMatch>> {
     let query = query.trim();
     let tags: Vec<&str> = tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()).collect();
     if query.is_empty() && tags.is_empty() {
@@ -242,9 +234,9 @@ pub fn search_content(query: &str, tags: &[String], match_all: bool) -> Result<V
     Ok(results)
 }
 
-/// Parse grep -rn output lines into SearchMatch vec.
+/// Parse grep -rn output lines into WorkspaceMatch vec.
 /// Each line: `/abs/path/content/blog/post/_index.md:12:matched text`
-fn parse_grep_output(output: &str, prefix: &str, hidden_prefix: &str) -> Vec<SearchMatch> {
+fn parse_grep_output(output: &str, prefix: &str, hidden_prefix: &str) -> Vec<WorkspaceMatch> {
     let mut results = Vec::new();
     for line in output.lines() {
         // Split at first two colons: path:linenum:text
@@ -261,13 +253,12 @@ fn parse_grep_output(output: &str, prefix: &str, hidden_prefix: &str) -> Vec<Sea
         };
 
         // Detect hidden files and strip hidden_path prefix
-        let (file_path, is_hidden) = if let Some(stripped) = rel.strip_prefix(hidden_prefix) {
-            (stripped.to_string(), true)
-        } else {
-            (rel, false)
-        };
+        // B46. An empty hidden path must not mark every public result as hidden.
+        let hidden = rel.strip_prefix(hidden_prefix).and_then(|path| path.strip_prefix('/'));
+        let file_path = hidden.unwrap_or_else(|| rel.trim_start_matches('/')).to_owned();
+        let is_hidden = hidden.is_some();
 
-        results.push(SearchMatch {
+        results.push(WorkspaceMatch {
             file_path,
             line_num,
             line_text: text.trim().to_string(),
@@ -275,4 +266,25 @@ fn parse_grep_output(output: &str, prefix: &str, hidden_prefix: &str) -> Vec<Sea
         });
     }
     results
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_grep_output;
+
+    // B46. Hidden folders match whole path components. Legacy servers may have none.
+    #[test]
+    fn search_paths_are_relative_and_keep_their_visibility() {
+        let input = "/site/content/blog/a.md:1:A\n/site/content/private/blog/b.md:3:B\n/site/content/private-notes/a.md:4:C";
+        let all_public = parse_grep_output(input, "/site/content", "/");
+        assert_eq!(all_public.len(), 3);
+        assert!(all_public.iter().all(|m| !m.is_hidden));
+        let results = parse_grep_output(input, "/site/content", "/private");
+        assert_eq!(results[0].file_path, "blog/a.md");
+        assert_eq!(results[1].file_path, "blog/b.md");
+        assert!(results[1].is_hidden);
+        assert_eq!(results[1].line_num, 3);
+        assert!(!results[2].is_hidden);
+        assert_eq!(results[2].file_path, "private-notes/a.md");
+    }
 }

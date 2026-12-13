@@ -1,10 +1,10 @@
 # im-not-notion
 
-Hugo와 innk의 Markdown 글을 관리하는 Tauri 데스크톱 앱입니다. 등록된 SSH 서버에 연결하거나 로컬 사이트 폴더를 열어 같은 편집기로 글을 작성합니다. 서버마다 처음 한 번 연결할 사이트를 지정하면 다음 실행부터 최근 서버의 글 규칙을 적용합니다.
+앱을 열면 마지막으로 사용한 서버에 로그인하거나 로컬 폴더를 다시 엽니다. 편집기 왼쪽 위의 **연결 메뉴 → 연결 추가**에서 SSH 서버와 폴더를 등록하세요. Hugo, innk, 일반 Markdown에서 같은 검색·태그 필터와 파일 트리를 사용합니다. 글과 폴더는 끌어 옮기고 우클릭으로 관리할 수 있습니다.
 
 [서버 연결과 글 작성](./docs/guide/WORKSPACES.md) · [설치와 실행](./docs/guide/GETTING_STARTED.md) · [편집기 구조와 테스트](./docs/internal/WORKSPACES.md)
 
-Windows에서 두 엔진을 바로 비교하려면 [INN 로컬 테스트 패키지](https://git.dongkim.dev/blog/innk/-/blob/master/tools/local_preview/template/README.md)의 `start.cmd`를 실행하세요. `INN.local.exe`는 패키지의 두 테스트 폴더만 사용합니다. 개인 서버 목록과 글은 그대로 유지됩니다.
+Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](https://git.dongkim.dev/blog/innk/-/blob/master/tools/local_preview/template/README.md)의 `start.cmd`를 실행하세요. 처음에는 innk가 열립니다. 테스트용 `INN.local.exe`도 연결 추가와 관리를 지원합니다. 목록과 최근 연결은 실행 파일 옆 `INN.local.client.json`에 저장합니다. 추가한 SSH 서버에 저장하면 실제 원격 파일이 변경됩니다.
 
 ![서버에 연결한 innk의 글과 속성 편집 화면](./docs/static/guide-innk.png)
 

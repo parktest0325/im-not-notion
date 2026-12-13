@@ -1,42 +1,47 @@
 <script lang="ts">
   export let isMenuOpen: boolean;
   export let toggleMenu: () => void;
-  export let leaveWorkspace: (settings?: boolean) => void;
-  import { session } from "../workspace/session";
-  import WorkspaceFiles from "../workspace/WorkspaceFiles.svelte";
-  const { site } = session();
-  import { PanelLeftClose, FolderOpen } from "lucide-svelte";
+  import type { ConnectionAction, ConnectionMenuState } from "../workspace/connections";
+  import type { WorkspaceInfo } from "../types/generated";
+  import ConnectionMenu from "../workspace/ConnectionMenu.svelte";
+  import { PanelLeftClose, Settings } from "lucide-svelte";
+  export let menu: ConnectionMenuState;
+  export let site: WorkspaceInfo | undefined;
+  export let leaveWorkspace: (action: ConnectionAction) => void;
   import FileControlSection from "./FileControlSection.svelte";
   import LogoSVG from '../resource/LogoSVG.svelte';
   import { currentTheme, cycleTheme } from "../theme";
 </script>
 
 <div
-  class={`flex flex-col h-full transition-all duration-300 overflow-hidden ${isMenuOpen ? "w-72" : "w-0"}`}
+  class={`flex flex-col h-full transition-[width] duration-300 overflow-hidden ${isMenuOpen ? "w-72" : "w-0"}`}
   style="flex-shrink: 0; background-color: var(--sidebar-bg-color);"
 >
   <div class="flex items-center justify-between p-4" style="background-color: var(--sidebar-bg-color);">
     {#if isMenuOpen}
       <LogoSVG />
-      <button on:click={toggleMenu} class="text-lg w-6 h-6">
+      <button on:click={toggleMenu} aria-label="사이드바 접기" class="text-lg w-6 h-6">
         <PanelLeftClose size="100%" />
       </button>
     {/if}
   </div>
-  {#if site.hugo_tools}
-    <div class="p-4">
+  {#if isMenuOpen}
+    <ConnectionMenu {menu} change={leaveWorkspace}/>
+  {/if}
+  {#if site}
+    <div class="px-4 pb-2">
       {#await import("./Buttons.svelte") then controls}
-        <svelte:component this={controls.default} toggleSettings={() => leaveWorkspace(true)} />
+        <svelte:component this={controls.default} {site} />
       {/await}
     </div>
-    <div class="flex-grow overflow-y-auto p-4"><FileControlSection /></div>
+    <div class="flex-1 min-h-0 px-3 py-1 min-w-72"><FileControlSection /></div>
   {:else}
-    <WorkspaceFiles />
+    <div class="flex-grow"></div>
   {/if}
   <!-- 연결 상태는 하단 StatusBar로 이동 -->
   <div class="p-4 flex items-center justify-end">
-    <button class="mr-auto flex gap-2 items-center" on:click={() => leaveWorkspace()}>
-      <FolderOpen size={15} /> 서버·폴더 변경
+    <button class="mr-auto flex gap-2 items-center" disabled={menu.busy} on:click={() => leaveWorkspace("manage")}>
+      <Settings size={15} /> 연결 관리
     </button>
     <button
       on:click={cycleTheme}

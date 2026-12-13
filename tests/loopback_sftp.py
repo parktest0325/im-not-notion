@@ -4,6 +4,7 @@ from pathlib import Path
 import errno
 import json
 import os
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -90,6 +91,11 @@ class Files(paramiko.SFTPServerInterface):
         return paramiko.SFTP_OK
 
     @sftp_result
+    def rmdir(self, name):
+        self.local(name).rmdir()
+        return paramiko.SFTP_OK
+
+    @sftp_result
     def remove(self, name):
         self.local(name).unlink()
         return paramiko.SFTP_OK
@@ -131,10 +137,63 @@ def fixture(root, events=None):
                 connection.close()
 
 
+def first_server(repo, root):
+    # CMS-05, B44. Use the real executable-name check in both modes.
+    build = subprocess.run(
+        ["cargo", "test", "--manifest-path", "src-tauri/Cargo.toml", "--locked",
+         "--bin", "im_not_notion", "--no-run", "--message-format=json"],
+        cwd=repo, text=True, stdout=subprocess.PIPE, check=True,
+    )
+    binary, = [Path(item["executable"]) for item in map(json.loads, build.stdout.splitlines())
+               if item.get("executable") and item["target"]["name"] == "im_not_notion"]
+    for mode in ("regular", "portable"):
+        home = root / mode / "editor"
+        remote = root / mode / "remote"
+        home.mkdir(parents=True)
+        (home / "notes").mkdir()
+        (home / "notes/same.md").write_bytes(b"Markdown")
+        (remote / "site/content").mkdir(parents=True)
+        (remote / "site/config.toml").write_text('content_dir = "content"\n', encoding="utf-8")
+        (remote / "site/content/same.md").write_bytes(b"SSH")
+        app = binary
+        manifest = home / "INN.local.json"
+        seeds = json.dumps({"sites": [
+            {"id": "hugo", "name": "Hugo", "port": 1313, "root": "hugo", "config": "hugo.toml"},
+            {"id": "innk", "name": "innk", "port": 8082, "root": "innk", "config": "config.toml"},
+        ]}).encode()
+        manifest.write_bytes(seeds)
+        if mode == "portable":
+            app = home / ("INN.local.exe" if os.name == "nt" else "INN.local")
+            shutil.copy2(binary, app)
+            (home / ".inn_config.json").write_bytes(b"not the portable client")
+            (home / "innk/content").mkdir(parents=True)
+            (home / "innk/config.toml").write_text('content_dir = "content"\n', encoding="utf-8")
+            (home / "innk/content/same.md").write_bytes(b"Local")
+        with fixture(remote) as port:
+            for restart in (False, True):
+                env = {**os.environ, "WORKSPACE_TEST_HOME": str(home), "WORKSPACE_TEST_PORT": str(port)}
+                if restart:
+                    env["WORKSPACE_TEST_RESTART"] = "1"
+                subprocess.run([app, "register_first_server_from_an_empty_home", "--ignored"],
+                               cwd=home, env=env, check=True)
+        assert manifest.read_bytes() == seeds
+        if mode == "portable":
+            assert (home / ".inn_config.json").read_bytes() == b"not the portable client"
+            assert (home / "innk/content/same.md").read_bytes() == b"Local"
+        else:
+            assert not (home / "INN.local.client.json").exists()
+        saved = json.loads((remote / ".inn_server_config.json").read_text(encoding="utf-8"))
+        assert saved["cms_config"]["engine"] == "innk"
+        assert saved["cms_config"]["innk_config"]["base_path"] == "/site"
+        assert (remote / "site/content/same.md").read_bytes() == b"SSH"
+        print(f"B44/B45 {mode} OK - unified list, first setup, restart, SSH and Markdown reconnection, removal")
+
+
 def main():
     repo = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
+        first_server(repo, root)
         (root / "site/content").mkdir(parents=True)
         (root / "site/config.toml").write_text('content_dir = "content"\n', encoding="utf-8")
         with fixture(root) as port:

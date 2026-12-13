@@ -59,6 +59,10 @@ pub(super) fn split(path: &str) -> (&str, &str) {
 }
 
 impl Store {
+    pub(super) fn is_remote(&self) -> bool {
+        self.remote.is_some()
+    }
+
     pub fn local(root: &Path) -> Result<Self> {
         ensure!(
             root.is_absolute() && root.is_dir(),
@@ -146,6 +150,15 @@ impl Store {
     }
 
     pub(super) fn list(&self, path: &str) -> Result<Vec<(String, Kind)>> {
+        self.entries(path, false)
+    }
+
+    // B47. Refuse a recursive operation on a partial view (e.g. a link or unknown filename).
+    pub(super) fn checked_list(&self, path: &str) -> Result<Vec<(String, Kind)>> {
+        self.entries(path, true)
+    }
+
+    fn entries(&self, path: &str, strict: bool) -> Result<Vec<(String, Kind)>> {
         ensure!(
             self.kind(path)? == Some(Kind::Directory),
             "폴더를 찾지 못했습니다."
@@ -155,8 +168,13 @@ impl Store {
         if let Some(sftp) = &self.remote {
             for (item, stat) in sftp.readdir(&dir)? {
                 let Some(name) = item.file_name().and_then(|n| n.to_str()) else {
+                    ensure!(!strict, "처리할 수 없는 파일 이름입니다.");
                     continue;
                 };
+                ensure!(
+                    !strict || stat.is_dir() || stat.is_file(),
+                    "링크나 특수 파일이 있는 폴더입니다."
+                );
                 if stat.is_dir() || stat.is_file() {
                     entries.push((
                         name.into(),
@@ -172,10 +190,13 @@ impl Store {
             for item in fs::read_dir(&dir)? {
                 let item = item?;
                 let Ok(name) = item.file_name().into_string() else {
+                    ensure!(!strict, "처리할 수 없는 파일 이름입니다.");
                     continue;
                 };
                 if let Some(kind @ (Kind::File | Kind::Directory)) = self.kind_at(&item.path())? {
                     entries.push((name, kind));
+                } else {
+                    ensure!(!strict, "링크나 특수 파일이 있는 폴더입니다.");
                 }
             }
         }
@@ -269,6 +290,34 @@ impl Store {
             tmp.persist(full)?;
         } else {
             tmp.persist_noclobber(full)?;
+        }
+        Ok(())
+    }
+
+    // B47. Only remove individual checked files and empty directories.
+    pub(super) fn remove(&self, path: &str, kind: Kind) -> Result<()> {
+        ensure!(
+            !path.is_empty() && self.kind(path)? == Some(kind),
+            "파일이나 폴더가 변경되었습니다."
+        );
+        let full = self.absolute(path);
+        match (kind, &self.remote) {
+            (Kind::Directory, Some(sftp)) => sftp.rmdir(&full)?,
+            (Kind::File, Some(sftp)) => sftp.unlink(&full)?,
+            (Kind::Directory, None) => fs::remove_dir(full)?,
+            (Kind::File, None) => fs::remove_file(full)?,
+            (Kind::Other, _) => bail!("링크나 특수 파일은 삭제할 수 없습니다."),
+        }
+        Ok(())
+    }
+
+    pub(super) fn mkdir(&self, path: &str) -> Result<()> {
+        self.vacant(path)?;
+        let full = self.prepare(path)?;
+        if let Some(sftp) = &self.remote {
+            sftp.mkdir(&full, 0o755)?;
+        } else {
+            fs::create_dir(full)?;
         }
         Ok(())
     }

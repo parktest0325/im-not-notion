@@ -17,6 +17,11 @@ pub struct AppConfig {
     #[typeshare(skip)]
     pub site_source: Option<String>,
     pub active_server: String,
+    // B45. Editing an SSH site may open a temporary connection. Only an opened
+    // workspace becomes the startup selection saved in ClientConfig.
+    #[serde(skip)]
+    #[typeshare(skip)]
+    pub last_opened: String,
     #[serde(default)]
     pub servers: Vec<ServerEntry>,
     pub cms_config: CmsConfig,
@@ -33,14 +38,14 @@ impl AppConfig {
     pub fn get_active_ssh_config(&self) -> Option<SshConfig> {
         self.servers
             .iter()
-            .find(|s| s.id == self.active_server)
+            .find(|s| s.id == self.active_server && s.local.is_none())
             .map(|s| s.ssh_config.clone())
     }
 
     /// AppConfig를 ClientConfig로 분리
     pub fn to_client_config(&self) -> ClientConfig {
         let mut c = ClientConfig::new(
-            self.active_server.clone(),
+            self.last_opened.clone(),
             self.servers.clone(),
             self.plugin_local_path.clone(),
         );

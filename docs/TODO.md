@@ -13,7 +13,10 @@
 - [x] **CMS-04~05** 마지막 서버 연결, 로컬 TOML 판별, 작업 전환과 SFTP 글 관리를 구현한다.
 - [x] **CMS-06~08** 공통 편집기와 속성 양식, 지문 비교와 충돌 처리, 이미지 첨부와 이동을 검증한다.
 - [ ] **CMS-09~10** 플러그인별 지원 엔진을 검토하고, 기존 Hugo 전용 파일 작업의 중복을 확인한다.
-- [x] **CMS-11 · B44** [로컬 두 서버와 테스트 전용 편집기](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b44.md)를 묶고 설정 분리와 재시작을 확인한다.
+- [x] **CMS-11 · B44** [Windows 테스트 패키지](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b44.md)에 두 예제 서버와 편집기를 포함한다.
+- [x] **CMS-12 · B45** [연결 메뉴와 자동 로그인](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b45.md)으로 SSH와 폴더를 등록·관리한다.
+- [x] **CMS-13 · B46** [본문 검색·태그 필터](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b46.md)로 일치한 줄로 이동한다.
+- [x] **CMS-14 · B47** [공통 트리](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b47.md)에서 드래그앤드롭, 우클릭 작업과 탭 이동을 처리한다.
 
 [사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 

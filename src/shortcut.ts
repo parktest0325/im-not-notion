@@ -149,6 +149,7 @@ export function eventToShortcutString(e: KeyboardEvent): string | null {
  */
 export function getEffectiveShortcuts(
   clientOverrides: Record<string, string[]>,
+  plugins: PluginShortcutDef[] = get(pluginShortcutDefs),
 ): Array<{ id: string; description: string; shortcuts: string[] }> {
   const result: Array<{ id: string; description: string; shortcuts: string[] }> = [];
   const seen = new Set<string>();
@@ -164,7 +165,6 @@ export function getEffectiveShortcuts(
   }
 
   // 2. Plugin shortcuts
-  const plugins = get(pluginShortcutDefs);
   for (const ps of plugins) {
     if (!seen.has(ps.id)) {
       const defaults = ps.shortcut ? [ps.shortcut] : [];

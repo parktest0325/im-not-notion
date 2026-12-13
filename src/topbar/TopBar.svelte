@@ -42,11 +42,11 @@
   }
 
   async function toggleHidden() {
-    if (!$relativeFilePath || isLoading || !tree?.canChange()) return;
+    if (!$relativeFilePath || isLoading || !tree.canChange()) return;
 
     isLoading = true;
     try {
-      await tree.mutate("toggle_hidden_file", { path: $relativeFilePath, state: isHidden });
+      await tree.setHidden($relativeFilePath, isHidden);
       isHidden = !isHidden;
       await tree.refreshList();
       addToast(isHidden ? "File hidden." : "File visible.", "success");
@@ -80,7 +80,7 @@
   <div class="actions">
     {#if previewUrl}
       <button class="vis-btn preview" title={previewUrl}
-        on:click={() => previewUrl && open(previewUrl).catch(() => addToast("테스트 서버 주소를 열 수 없습니다."))}>
+        on:click={() => previewUrl && open(previewUrl).catch(() => addToast("사이트 주소를 열 수 없습니다."))}>
         <ExternalLink size={13}/>사이트 보기
       </button>
     {/if}

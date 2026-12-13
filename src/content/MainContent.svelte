@@ -298,6 +298,7 @@
   }
 
   function handleUnsavedCancel() {
+    gotoLine.set(0);
     showUnsavedDialog = false;
     // stores는 handleFilePathChange에서 이미 되돌림
     unsavedAction = null;
@@ -334,10 +335,18 @@
   }
 
   // 같은 파일 내에서 검색 결과 라인 클릭 시 (relativeFilePath 변경 없이 gotoLine만 변경)
-  $: if ($gotoLine > 0 && currentFilePath) {
-    highlightLine = $gotoLine;
+  // B46. Do not consume the requested line before the new file has finished loading.
+  $: if ($gotoLine > 0 && $current && currentFilePath === $relativeFilePath && !showUnsavedDialog) {
+    const lineNumber = $gotoLine;
     gotoLine.set(0);
-    scrollToHighlight();
+    if (editable && view) {
+      const line = view.state.doc.line(Math.min(view.state.doc.lines, lineNumber));
+      view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: "center" }) });
+      view.focus();
+    } else {
+      highlightLine = lineNumber;
+      scrollToHighlight();
+    }
   }
 
   $: if (editable) {
@@ -970,12 +979,12 @@
     <!-- 빈 상태: 파일 미선택 -->
     <div class="empty-state">
       <div class="empty-logo"><LogoSVG /></div>
-      <p class="empty-title">Select a file from the sidebar to start writing</p>
+      <p class="empty-title">왼쪽에서 글을 선택하거나 새 글을 만드세요.</p>
       <div class="empty-hints">
-        <span><kbd>Double-click</kbd> edit</span>
-        <span><kbd>Ctrl+S</kbd> save</span>
-        <span><kbd>F2</kbd> rename</span>
-        <span><kbd>Esc</kbd> exit edit</span>
+        <span><kbd>더블 클릭</kbd> 편집</span>
+        <span><kbd>Ctrl+S</kbd> 저장</span>
+        <span><kbd>F2</kbd> 이름 변경</span>
+        <span><kbd>Esc</kbd> 편집 종료</span>
       </div>
     </div>
   {:else}

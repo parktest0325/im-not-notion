@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { WorkspaceDocument, WorkspaceEntry, WorkspaceError, WorkspaceSave, WorkspaceInfo } from "../types/generated";
+import type { WorkspaceDocument, WorkspaceEntry, WorkspaceError, WorkspaceSave, WorkspaceInfo, WorkspaceMatch } from "../types/generated";
 
 export function describe(error: unknown): string {
   if (typeof error === "object" && error && "message" in error) return String(error.message);
@@ -14,6 +14,13 @@ export function workspaceApi({ id }: WorkspaceInfo) {
   const current = ({ path, revision }: WorkspaceDocument) => ({ id, path, revision });
   return {
     list: (directory: string) => invoke<WorkspaceEntry[]>("workspace_list", { id, directory }),
+    // B46, B47. Every request is scoped to this opened workspace, including search and drops.
+    search: (query: string, tags: string[], matchAll: boolean) =>
+      invoke<WorkspaceMatch[]>("workspace_search", { id, query, tags, matchAll }),
+    mkdir: (path: string) => invoke<void>("workspace_mkdir", { id, path }),
+    moveFolder: (path: string, destination: string) => invoke<void>("workspace_move_folder", { id, path, destination }),
+    remove: (path: string, directory: boolean, revision?: string) =>
+      invoke<void>("workspace_remove", { id, path, directory, revision }),
     read: (path: string) => invoke<WorkspaceDocument>("workspace_read", { id, path }),
     image: (path: string, link: string) => invoke<string>("workspace_image", { id, path, link }),
     create: (path: string, title: string) => invoke<WorkspaceDocument>("workspace_create", { id, path, title }),

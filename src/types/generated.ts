@@ -9,11 +9,18 @@ export interface SshConfig {
 	password: string;
 }
 
-/** 서버 항목: ID + 이름 + SSH 설정 */
+export interface LocalFolder {
+	root: string;
+	config?: string;
+	port?: number;
+	shortcuts?: Record<string, string[]>;
+}
+
 export interface ServerEntry {
 	id: string;
 	name: string;
 	ssh_config: SshConfig;
+	local?: LocalFolder;
 }
 
 export enum SiteEngine {
@@ -102,6 +109,7 @@ export interface WorkspaceInfo {
 	id: string;
 	server_id?: string;
 	hugo_tools: boolean;
+	remote: boolean;
 	profile: WorkspaceProfile;
 	content_dir: string;
 	config_file?: string;
@@ -259,6 +267,13 @@ export interface WorkspaceEntry {
 export interface WorkspaceError {
 	message: string;
 	conflict: boolean;
+}
+
+export interface WorkspaceMatch {
+	file_path: string;
+	line_num: number;
+	line_text: string;
+	is_hidden: boolean;
 }
 
 export interface WorkspaceSave {

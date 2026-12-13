@@ -32,7 +32,9 @@ pub fn app_handle() -> Option<&'static tauri::AppHandle> {
 }
 use commands::{
     workspace_command::{
-        WorkspaceState, workspace_sites, workspace_open_local, workspace_open_server, workspace_close, workspace_list,
+        WorkspaceState, workspace_sites,
+        workspace_open_server, workspace_close, workspace_list,
+        workspace_search, workspace_mkdir, workspace_move_folder, workspace_remove,
         workspace_read, workspace_create, workspace_save, workspace_move, workspace_attach, workspace_image,
     },
     file_command::{
@@ -44,7 +46,7 @@ use commands::{
         load_config, save_servers, save_config, save_plugin_local_path, switch_server, check_connection,
         save_download_path, get_download_path,
     },
-    ssh_command::{kill_server, start_server, check_server, execute_ssh, search_content_cmd},
+    ssh_command::{kill_server, start_server, check_server, execute_ssh},
     setup_command::{
         check_prerequisites_cmd, check_hugo_installed_cmd,
         detect_server_platform_cmd, get_latest_hugo_version_cmd,
@@ -109,10 +111,13 @@ fn main() -> Result<()> {
         })
         .invoke_handler(tauri::generate_handler![
             workspace_sites,
-            workspace_open_local,
             workspace_open_server,
             workspace_close,
             workspace_list,
+            workspace_search,
+            workspace_mkdir,
+            workspace_move_folder,
+            workspace_remove,
             workspace_read,
             workspace_create,
             workspace_save,
@@ -133,7 +138,6 @@ fn main() -> Result<()> {
             start_server,
             check_server,
             execute_ssh,
-            search_content_cmd,
             toggle_hidden_file,
             check_file_hidden,
             download_remote_files,

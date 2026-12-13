@@ -5,7 +5,9 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { provideSession } from "./workspace/session";
   import { describe } from "./workspace/api";
-  import type { OpenedWorkspace, SavedSite } from "./types/generated";
+  import type { OpenedWorkspace } from "./types/generated";
+  import type { ConnectionAction, ConnectionMenuState } from "./workspace/connections";
+  import { PanelLeftOpen } from "lucide-svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import MainContent from "./content/MainContent.svelte";
   import Sidebar from "./sidebar/Sidebar.svelte";
@@ -20,39 +22,52 @@
   import type { PluginAction, DownloadItem } from "./types/setting";
   import "./theme"; // Initialize theme on app startup
 
-  export let opened: OpenedWorkspace;
-  export let server: SavedSite | undefined;
-  export let leave: (settings: boolean) => void;
-  const { site, root, shortcuts, hugo } = opened;
+  // CMS-12, B45. A missing connection leaves the normal editor and menu available.
+  export let managing = false;
+  export let opened: OpenedWorkspace | null;
+  export let menu: ConnectionMenuState;
+  export let change: (action: ConnectionAction) => Promise<void>;
+  const hugo = opened?.hugo;
   url.set(hugo?.url ?? "");
   contentPaths.set(hugo?.content_paths ?? []);
   hiddenPath.set(hugo?.hidden_path ?? "");
 
   let isMenuOpen = true;
-  const { api, dirty, busy, tree } = provideSession(opened);
-  isConnected.set(true);
-  activeServerName.set(server?.preview_url
-    ? "로컬 테스트 · " + server.name
-    : (server?.name || root) + " · " + site.profile);
+  let leaving = false;
+  const workspace = opened ? provideSession(opened) : null;
+  const tree = workspace?.tree;
+  onMount(() => {
+    isConnected.set(!!opened);
+    const name = opened ? menu.selected?.name || opened.root : "";
+    const profile = opened?.site.profile;
+    activeServerName.set(profile && name.toLowerCase() !== profile.toLowerCase() ? name + " · " + profile : name);
+  });
 
   async function allowLeave() {
-    if ($busy) { addToast("진행 중인 작업이 끝난 뒤 다시 시도하세요.", "info"); return false; }
-    return !$dirty || await ask("저장하지 않은 편집 내용을 버릴까요?", { title: "저장하지 않은 글" });
+    if (!workspace) return true;
+    if (get(workspace.busy)) { addToast("진행 중인 작업이 끝난 뒤 다시 시도하세요.", "info"); return false; }
+    return !get(workspace.dirty) || await ask("저장하지 않은 편집 내용을 버릴까요?", { title: "저장하지 않은 글" });
   }
 
-  async function leaveWorkspace(settings = false) {
-    if (!await allowLeave()) return;
+  // B45. Inspecting connection settings does not close the current document.
+  export async function releaseWorkspace(): Promise<boolean> {
+    if (leaving || menu.busy) return false;
+    leaving = true;
     try {
-      await api.close();
-      leave(settings);
-    } catch (e) { addToast(describe(e)); }
+      if (!await allowLeave()) return false;
+      if (workspace) await workspace.api.close();
+      return true;
+    } catch (e) {
+      addToast(describe(e));
+      return false;
+    } finally { leaving = false; }
   }
 
   function toggleMenu(): void {
     isMenuOpen = !isMenuOpen;
   }
 
-  buildShortcutMap(shortcuts, []);
+  buildShortcutMap(opened?.shortcuts ?? {}, []);
 
   // Register global rename action
   if (tree) registerAction("rename", () => {
@@ -115,14 +130,35 @@
   });
 </script>
 
-<svelte:window on:keydown={handleShortcutEvent} />
+<svelte:window on:keydown={(event) => { if (opened && !managing && !event.defaultPrevented) handleShortcutEvent(event); }} />
 
-<div class="flex flex-col h-screen">
+<div class="flex flex-col h-screen" inert={managing}>
   <div class="flex flex-1 min-h-0">
-    <Sidebar {isMenuOpen} {toggleMenu} {leaveWorkspace} />
+    <Sidebar {isMenuOpen} {toggleMenu} leaveWorkspace={change} {menu} site={opened?.site} />
     <div class="flex-grow flex flex-col bg-maincontent min-w-0">
-      <TopBar {isMenuOpen} {toggleMenu} previewUrl={server?.preview_url} />
-      <MainContent />
+      {#if opened}
+        <TopBar {isMenuOpen} {toggleMenu} previewUrl={menu.selected?.preview_url} />
+        <MainContent />
+      {:else}
+        {#if !isMenuOpen}
+          <button class="self-start p-3" on:click={toggleMenu} aria-label="사이드바 열기"><PanelLeftOpen size={16}/></button>
+        {/if}
+        <div class="idle">
+          {#if menu.busy}
+            <p role="status">{menu.selected ? menu.selected.name + " 연결 중…" : "연결 확인 중…"}</p>
+          {:else if menu.error}
+            <strong>{menu.selected ? menu.selected.name + " 연결 실패" : "연결 목록을 열 수 없습니다."}</strong>
+            <p role="alert">{menu.error}</p>
+            <button on:click={() => change("retry")}>다시 연결</button>
+            <button on:click={() => change("manage")}>연결 관리</button>
+          {:else if menu.entries.length}
+            <p>왼쪽 연결 메뉴에서 작업할 연결을 선택하세요.</p>
+          {:else}
+            <p>왼쪽 연결 메뉴에서 서버나 폴더를 추가하세요.</p>
+            <button class="btn-primary" on:click={() => change("add")}>연결 추가</button>
+          {/if}
+        </div>
+      {/if}
     </div>
   </div>
   <StatusBar />
@@ -143,3 +179,9 @@
   items={hookDownloadItems}
   onClose={() => { showHookDownload = false; }}
 />
+
+<style>
+  .idle { margin:auto; max-width:480px; padding:24px; text-align:center; line-height:1.75; font-size:14px; color:var(--reverse-secondary-color); overflow-wrap:anywhere; }
+  .idle strong { color:var(--reverse-primary-color); }
+  .idle button { margin:14px 4px 0; padding:8px 14px; border-radius:7px; }
+</style>

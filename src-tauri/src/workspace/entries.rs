@@ -1,0 +1,125 @@
+//! B47, CMS-14. The content tree uses the same paths and site rules as the document editor.
+use super::{
+    profile::{assets, ImageLayout},
+    store::{join, split, validate, Kind},
+    Workspace, WorkspaceProfile,
+};
+use anyhow::{ensure, Result};
+
+impl Workspace {
+    fn check_directory(&self, path: &str) -> Result<()> {
+        ensure!(!self.info.hugo_tools, "등록된 Hugo 섹션 작업을 사용하세요.");
+        self.info.profile.path(path, true)?;
+        if matches!(self.images, ImageLayout::Adjacent) {
+            ensure!(
+                !path.split('/').any(|part| part.ends_with(".assets")),
+                "첨부 폴더는 글과 함께 이동합니다."
+            );
+        }
+        Ok(())
+    }
+
+    pub fn create_directory(&self, path: &str) -> Result<()> {
+        self.check_directory(path)?;
+        self.store.mkdir(&self.full(path))
+    }
+
+    pub fn move_directory(&self, from: &str, to: &str) -> Result<()> {
+        self.check_directory(from)?;
+        self.check_directory(to)?;
+        let source = from.to_lowercase();
+        let dest = to.to_lowercase();
+        ensure!(
+            source != dest && !dest.starts_with(&format!("{source}/")),
+            "같은 폴더나 그 하위로 이동할 수 없습니다."
+        );
+        if self.info.profile == WorkspaceProfile::Innk {
+            ensure!(
+                from != "projects" && to != "projects",
+                "프로젝트 최상위 폴더는 이동할 수 없습니다."
+            );
+            self.info.profile.validate_move(from, to)?;
+        }
+        self.store.vacant(&self.full(to))?;
+        // Check every descendant before a single rename. Bundles and .assets stay together.
+        let mut pending = vec![(from.to_owned(), to.to_owned())];
+        while let Some((old, new)) = pending.pop() {
+            for (name, kind) in self.store.checked_list(&self.full(&old))? {
+                validate(&name)?;
+                let path = join(&old, &name);
+                let dest = join(&new, &name);
+                if kind == Kind::Directory {
+                    pending.push((path, dest));
+                } else if name.ends_with(".md") {
+                    self.info.profile.path(&path, false)?;
+                    self.info.profile.validate_move(&path, &dest)?;
+                    self.check_new_path(&dest)?;
+                }
+            }
+        }
+        self.store.rename(&self.full(from), &self.full(to))
+    }
+
+    // Work out the entire deletion first, including private article attachments. Unknown
+    // files must survive even if someone kept other data inside their Markdown folder.
+    fn deletion_plan(&self, root: &str, attachments: bool) -> Result<Vec<(String, Kind)>> {
+        let mut pending = vec![(root.to_owned(), attachments)];
+        let mut plan = vec![(self.full(root), Kind::Directory)];
+        while let Some((folder, images)) = pending.pop() {
+            let entries = self.store.checked_list(&self.full(&folder))?;
+            let bundle = entries
+                .iter()
+                .any(|(n, k)| n == "index.md" && *k == Kind::File);
+            for (name, kind) in entries {
+                validate(&name)?;
+                let path = join(&folder, &name);
+                if kind == Kind::Directory {
+                    let owned = matches!(self.images, ImageLayout::Adjacent)
+                        && (name.ends_with(".assets") || (bundle && name == "images"));
+                    if !images && !owned {
+                        self.check_directory(&path)?;
+                    }
+                    pending.push((path.clone(), images || owned));
+                } else if !images && name.ends_with(".md") {
+                    self.info.profile.path(&path, false)?;
+                } else {
+                    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+                    ensure!(
+                        (images || bundle)
+                            && matches!(
+                                ext.as_deref(),
+                                Some("png" | "jpg" | "jpeg" | "gif" | "webp")
+                            ),
+                        "글이나 첨부 이미지 외의 파일이 있어 삭제하지 않았습니다. {path}"
+                    );
+                }
+                plan.push((self.full(&path), kind));
+            }
+        }
+        plan.reverse();
+        Ok(plan)
+    }
+
+    pub fn remove_entry(&self, path: &str, directory: bool, revision: Option<&str>) -> Result<()> {
+        ensure!(!self.info.hugo_tools, "등록된 Hugo 섹션 작업을 사용하세요.");
+        let plan = if directory {
+            self.check_directory(path)?;
+            self.deletion_plan(path, false)?
+        } else {
+            let (source, _) = self.check_revision(path, revision.unwrap_or_default())?;
+            let mut plan = vec![];
+            if matches!(self.images, ImageLayout::Adjacent) && split(path).1 != "index.md" {
+                let folder = join(split(path).0, &assets(path));
+                if self.store.kind(&self.full(&folder))?.is_some() {
+                    plan = self.deletion_plan(&folder, true)?;
+                }
+            }
+            plan.insert(0, (source, Kind::File));
+            plan
+        };
+        for (path, kind) in plan {
+            self.store.remove(&path, kind)?;
+        }
+        Ok(())
+    }
+}

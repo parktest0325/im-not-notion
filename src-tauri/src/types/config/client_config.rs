@@ -9,7 +9,7 @@ use rand::{distributions::Alphanumeric, thread_rng, Rng};
 use super::{SshConfig, ServerEntry};
 
 /// 클라이언트(로컬)에 저장되는 설정
-/// 파일 위치: ~/.inn_config.json
+/// 일반 앱은 ~/.inn_config.json, 테스트 패키지는 실행 파일 옆 INN.local.client.json에 저장한다.
 #[derive(Serialize, Deserialize, Default, Debug, Clone)]
 pub struct ClientConfig {
     #[serde(default)]
@@ -39,8 +39,10 @@ impl ClientConfig {
     }
 
     pub fn get_config_path() -> Result<PathBuf> {
-        // B44. The portable test executable must never read or update the user's client file.
-        crate::local_preview::require_regular_app()?;
+        // B44. Both modes use the full client, with independent server lists and preferences.
+        if let Some(path) = crate::local_preview::client_config_path()? {
+            return Ok(path);
+        }
         #[cfg(not(test))]
         let home = home_dir().context("Failed to determine home directory")?;
         // Never open a developer's real server list from a unit test.
@@ -69,6 +71,7 @@ impl ClientConfig {
                 id: id.clone(),
                 name: config.ssh_config.host.clone(),
                 ssh_config: config.ssh_config.clone(),
+                local: None,
             };
             config.servers.push(entry);
             config.active_server = id;
@@ -76,7 +79,11 @@ impl ClientConfig {
         } else {
             // 각 서버의 비밀번호 복호화
             for server in &mut config.servers {
-                server.ssh_config.decrypt_password()?;
+                if server.local.is_none() {
+                    server.ssh_config.decrypt_password()?;
+                } else {
+                    server.ssh_config = SshConfig::default();
+                }
             }
         }
 
@@ -88,12 +95,13 @@ impl ClientConfig {
         // (암호화 실패를 default로 삼키면 저장된 접속정보가 통째로 소실된다)
         let mut servers = Vec::with_capacity(self.servers.len());
         for s in &self.servers {
-            servers.push(ServerEntry {
-                id: s.id.clone(),
-                name: s.name.clone(),
-                ssh_config: s.ssh_config.prepare_for_save()
-                    .context(format!("Failed to encrypt credentials for server '{}'", s.name))?,
-            });
+            let ssh_config = if s.local.is_some() {
+                SshConfig::default()
+            } else {
+                s.ssh_config.prepare_for_save()
+                    .context(format!("Failed to encrypt credentials for server '{}'", s.name))?
+            };
+            servers.push(ServerEntry { ssh_config, ..s.clone() });
         }
         let save_config = ClientConfig {
             active_server: self.active_server.clone(),

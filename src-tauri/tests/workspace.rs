@@ -378,3 +378,83 @@ fn moving_attachments_never_carries_an_unrelated_article() {
     assert!(folder.join("other.md").exists());
     assert!(!root.path().join("articles/moved.assets").exists());
 }
+
+// B46. Content search and tag filtering have one result format for local Hugo, innk and Markdown.
+#[test]
+fn content_search_and_tag_filter_respect_site_and_front_matter() -> anyhow::Result<()> {
+    let (root, editor) = site();
+    let base = root.path().join("articles");
+    fs::write(root.path().join("outside.md"), "needle")?;
+    fs::create_dir_all(base.join("한글/글.assets"))?;
+    fs::write(base.join("한글/글.assets/sample.md"), "needle")?;
+    fs::write(
+        base.join("한글/글.md"),
+        "\u{feff}---\r\ntags:\r\n  - Rust\r\n  - 편집\r\n---\r\nNeedle\r\n한 줄 needle",
+    )?;
+    fs::write(
+        base.join("다른.md"),
+        "---\ntitle: 예제\n---\ntags: [rust]\nneedle",
+    )?;
+    fs::write(base.join("other.txt"), "needle")?;
+    fs::write(base.join("tmp.md"), "+++\ntags = ['문서']\n+++\n본문")?;
+    fs::write(
+        base.join("json.md"),
+        "{\"tags\": [\"문서\", \"Rust\"]}\n내용",
+    )?;
+    assert!(!editor.info.remote);
+    assert!(editor.search(" ", &[], false)?.is_empty());
+    assert_eq!(editor.search("needle", &[], false)?.len(), 3);
+    let tags = ["RUST".to_owned(), "편집".to_owned()];
+    let found = editor.search("needle", &tags, true)?;
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].file_path, "한글/글.md");
+    assert_eq!(found[0].line_num, 6);
+    assert_eq!(found[1].line_text, "한 줄 needle");
+    assert_eq!(editor.search("", &tags, false)?.len(), 2);
+    assert_eq!(editor.search("", &["문서".into()], false)?.len(), 2);
+    assert!(editor.search("needle", &["문서".into()], false)?.is_empty());
+    for profile in [Markdown, Hugo] {
+        fs::write(root.path().join("hugo.toml"), "contentDir = 'articles'")?;
+        let store = Store::local(if profile == Hugo { root.path() } else { &base })?;
+        let site = Workspace::open(store, profile, None)?;
+        assert_eq!(site.search("needle", &tags, true)?.len(), 2);
+    }
+    Ok(())
+}
+
+// B47. Directory operations preserve attached images and never replace other posts.
+#[test]
+fn move_and_remove_directories_as_one_tree() -> anyhow::Result<()> {
+    let (root, editor) = site();
+    let base = root.path().join("articles");
+    editor.create_directory("분류/샘플")?;
+    let doc = editor.create("분류/샘플/글.md", "제목")?;
+    let link = editor.attach(&doc.path, &doc.revision, IMG)?;
+    editor.create("분류/샘플/묶음/index.md", "묶음")?;
+    assert!(editor.move_directory("분류", "분류/하위").is_err());
+    assert!(editor.move_directory("분류/샘플", "projects/a").is_err());
+    assert!(editor.create_directory("../escaped").is_err());
+    assert!(editor.move_directory("", "dest").is_err());
+    editor.create("dup.md", "other")?;
+    assert!(editor.move_directory("분류/샘플/묶음", "dup").is_err());
+    assert!(editor.read(&doc.path).is_ok());
+    editor.move_directory("분류/샘플", "폴더")?;
+    assert_eq!(editor.read("폴더/글.md")?.text, doc.text);
+    assert!(editor
+        .image("폴더/글.md", &link)?
+        .starts_with("data:image/png"));
+    assert!(editor.read("폴더/묶음/index.md").is_ok());
+    assert!(editor
+        .remove_entry("폴더/글.md", false, Some("stale"))
+        .is_err());
+    fs::write(base.join("폴더/untouched.txt"), "unmanaged")?;
+    assert!(editor.remove_entry("폴더", true, None).is_err());
+    assert_eq!(editor.read("폴더/글.md")?.text, doc.text);
+    fs::remove_file(base.join("폴더/untouched.txt"))?;
+    editor.remove_entry("폴더/글.md", false, Some(&doc.revision))?;
+    assert!(!base.join("폴더/글.assets").exists());
+    editor.remove_entry("폴더", true, None)?;
+    assert!(!base.join("폴더").exists());
+    assert!(editor.read("dup.md").is_ok());
+    Ok(())
+}

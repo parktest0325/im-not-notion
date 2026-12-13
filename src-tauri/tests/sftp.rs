@@ -16,6 +16,25 @@ fn sftp_workspace() -> anyhow::Result<()> {
         WorkspaceProfile::Innk,
         None,
     )?;
+    // B46, B47. These operations run even on an SFTP-only server with no shell.
+    assert!(site.info.remote);
+    site.create_directory("분류")?;
+    let draft = site.create("분류/first.md", "첫 글")?;
+    let body = draft
+        .text
+        .replace("visibility: draft", "visibility: draft\ntags: [Rust, SSH]");
+    let draft = site.save(&draft.path, &draft.revision, format!("{body}태그 검색\n"))?;
+    assert_eq!(
+        site.search("태그", &["ssh".into(), "rust".into()], true)?[0].file_path,
+        draft.path
+    );
+    site.move_directory("분류", "문서/새 폴더")?;
+    assert!(site
+        .remove_entry("문서/새 폴더/first.md", false, Some("stale"))
+        .is_err());
+    site.remove_entry("문서", true, None)?;
+    assert!(site.search("태그", &[], false)?.is_empty());
+
     let doc = site.create("개발/test.md", "원격 글")?;
     assert_eq!(site.list("개발")?[0].path, doc.path);
     let link = site.attach(&doc.path, &doc.revision, b"\x89PNG\r\n\x1a\n")?;

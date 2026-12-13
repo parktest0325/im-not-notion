@@ -29,16 +29,20 @@ export const openTabs = writable<string[]>([]);
 
 /** 파일/폴더 이름변경·이동 시 탭 경로 갱신 (폴더면 하위 탭도 prefix 치환) */
 export function renameOpenTabs(oldPath: string, newPath: string) {
-  openTabs.update(tabs => tabs.map(t => {
-    if (t === oldPath) return newPath;
-    if (t.startsWith(oldPath + "/")) return newPath + t.slice(oldPath.length);
-    return t;
-  }));
+  const moved = (path: string) => path === oldPath || path.startsWith(oldPath + "/")
+    ? newPath + path.slice(oldPath.length) : path;
+  openTabs.update(tabs => [...new Set(tabs.map(moved))]);
+  // B47. A recently closed tab must also reopen under the new path.
+  for (let i = 0; i < closedTabHistory.length; i++) closedTabHistory[i] = moved(closedTabHistory[i]);
 }
 
 /** 삭제된 파일/폴더의 탭 제거 (복원 히스토리에는 넣지 않음 — 파일이 사라졌으므로) */
 export function closeTabsUnder(path: string) {
-  openTabs.update(tabs => tabs.filter(t => t !== path && !t.startsWith(path + "/")));
+  const keep = (t: string) => t !== path && !t.startsWith(path + "/");
+  openTabs.update(tabs => tabs.filter(keep));
+  for (let i = closedTabHistory.length - 1; i >= 0; i--) {
+    if (!keep(closedTabHistory[i])) closedTabHistory.splice(i, 1);
+  }
 }
 
 // 최근 닫은 탭 히스토리 (Mod+Shift+T 복원용, LIFO)
@@ -61,10 +65,6 @@ export function popClosedTab(openNow: string[]): string | undefined {
 export function clearClosedTabs() {
   closedTabHistory.length = 0;
 }
-
-// 섹션 전체 펼치기/접기 신호: prefix(예: "/blog") 하위의 모든 폴더에 적용.
-// exact=true면 해당 경로의 폴더 하나만. 디스패치 직후 null로 초기화된다.
-export const treeExpandSignal = writable<{ prefix: string; expand: boolean; seq: number; exact?: boolean } | null>(null);
 
 // 트리 우클릭 컨텍스트 메뉴 (null이면 닫힘). isSection이면 생성 메뉴만 표시.
 export const treeContextMenu = writable<{ x: number; y: number; path: string; isDir: boolean; isSection?: boolean } | null>(null);

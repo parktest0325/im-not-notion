@@ -1,7 +1,7 @@
-//! B44. The portable INN.local executable can only open the neighboring test sites.
+//! B44. The portable editor adds sample sites and keeps its own client settings.
 //! The regular editor does not look for a manifest in the current working directory.
+use crate::types::config::{server_entry::LocalFolder, ClientConfig, ServerEntry};
 use anyhow::{ensure, Context, Result};
-use im_not_notion::workspace::{Store, Workspace};
 use serde::Deserialize;
 use std::{
     collections::HashSet,
@@ -19,12 +19,9 @@ pub fn manifest_path() -> Result<Option<PathBuf>> {
     Ok(beside(&env::current_exe()?))
 }
 
-pub fn require_regular_app() -> Result<()> {
-    ensure!(
-        manifest_path()?.is_none(),
-        "로컬 테스트에서는 등록한 테스트 폴더만 열 수 있습니다."
-    );
-    Ok(())
+// Pick storage by executable name even if the sample manifest is missing or malformed.
+pub fn client_config_path() -> Result<Option<PathBuf>> {
+    Ok(manifest_path()?.map(|p| p.with_file_name("INN.local.client.json")))
 }
 
 #[derive(Deserialize)]
@@ -41,20 +38,14 @@ pub struct Site {
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub sites: Vec<Site>,
-    #[serde(skip)]
-    base: PathBuf,
 }
 
 impl Manifest {
     pub fn load(file: &Path) -> Result<Self> {
         let text = fs::read_to_string(file)
             .with_context(|| format!("로컬 테스트 설정을 읽지 못했습니다. {}", file.display()))?;
-        let mut manifest: Self = serde_json::from_str(text.trim_start_matches('\u{feff}'))
+        let manifest: Self = serde_json::from_str(text.trim_start_matches('\u{feff}'))
             .context("INN.local.json 형식을 확인하세요.")?;
-        manifest.base = file
-            .parent()
-            .context("테스트 실행 폴더가 없습니다.")?
-            .canonicalize()?;
         ensure!(!manifest.sites.is_empty(), "등록된 테스트 서버가 없습니다.");
         let (mut ids, mut ports, mut roots) = (HashSet::new(), HashSet::new(), HashSet::new());
         for site in &manifest.sites {
@@ -77,30 +68,73 @@ impl Manifest {
         Ok(manifest)
     }
 
-    pub fn open(&self, id: &str) -> Result<(Workspace, String)> {
-        let site = self
+    // B44, B45. The manifest provides first-run defaults, never a second list.
+    fn into_client(self) -> ClientConfig {
+        let servers: Vec<_> = self
             .sites
+            .into_iter()
+            .map(|site| ServerEntry {
+                id: site.id,
+                name: site.name,
+                local: Some(LocalFolder {
+                    root: site.root,
+                    config: site.config,
+                    port: Some(site.port),
+                    ..LocalFolder::default()
+                }),
+                ..ServerEntry::default()
+            })
+            .collect();
+        let initial = servers
             .iter()
-            .find(|site| site.id == id)
-            .context("등록된 테스트 서버를 찾지 못했습니다.")?;
-        let root = self.base.join(&site.root);
-        let canonical = root
-            .canonicalize()
-            .with_context(|| format!("테스트 폴더를 확인하세요. {}", site.root))?;
-        ensure!(
-            canonical.parent() == Some(self.base.as_path()) && canonical == root,
-            "로컬 테스트 폴더에 있는 실제 사이트를 지정하세요."
-        );
-        let mut workspace = Workspace::discover(Store::local(&canonical)?, Some(&site.config))?;
-        workspace.info.server_id = Some(site.id.clone());
-        Ok((workspace, site.root.clone()))
+            .find(|s| s.id == "innk")
+            .or(servers.first())
+            .map(|s| s.id.clone())
+            .unwrap_or_default();
+        ClientConfig::new(initial, servers, String::new())
     }
+}
+
+pub fn initial_client() -> Result<ClientConfig> {
+    if let Some(path) = manifest_path()? {
+        if path.try_exists()? {
+            return Ok(Manifest::load(&path)?.into_client());
+        }
+    }
+    Ok(ClientConfig::default())
+}
+
+// Relative roots keep the portable installation relocatable. Selected folders use absolute paths.
+pub fn resolve_folder(root: &str) -> Result<PathBuf> {
+    let path = Path::new(root);
+    if path.is_absolute() {
+        return Ok(path.to_owned());
+    }
+    let file = manifest_path()?.context("폴더의 절대 경로를 선택하세요.")?;
+    relative_folder(file.parent().context("실행 폴더가 없습니다.")?, root)
+}
+
+fn relative_folder(base: &Path, name: &str) -> Result<PathBuf> {
+    ensure!(
+        !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', ':']),
+        "실행 파일 옆 폴더 이름이나 절대 경로를 입력하세요."
+    );
+    let base = base.canonicalize()?;
+    let path = base.join(name);
+    let resolved = path
+        .canonicalize()
+        .with_context(|| format!("폴더를 확인하세요. {name}"))?;
+    ensure!(
+        resolved.parent() == Some(base.as_path()) && resolved == path,
+        "실행 폴더에 있는 실제 사이트를 지정하세요."
+    );
+    Ok(path)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use im_not_notion::workspace::WorkspaceProfile;
+    use im_not_notion::workspace::{Store, Workspace, WorkspaceProfile};
 
     const SITES: &str = r#"{"sites":[
         {"id":"a","name":"첫 번째","port":1313,"root":"hugo","config":"hugo.toml"},
@@ -130,14 +164,21 @@ mod tests {
         }
         fs::write(dir.join("hugo/hugo.toml"), "title='Hugo'")?;
         fs::write(dir.join("innk/config.toml"), "content_dir='content'")?;
-        let manifest = Manifest::load(&file)?;
-        let (hugo, _) = manifest.open("a")?;
-        let (innk, _) = manifest.open("b")?;
+        let client = Manifest::load(&file)?.into_client();
+        let open = |index: usize| -> Result<Workspace> {
+            let local = client.servers[index].local.as_ref().unwrap();
+            Workspace::discover(
+                Store::local(&relative_folder(dir, &local.root)?)?,
+                Some(&local.config),
+            )
+        };
+        let hugo = open(0)?;
+        let innk = open(1)?;
         assert_eq!(hugo.info.profile, WorkspaceProfile::Hugo);
         assert_eq!(innk.info.profile, WorkspaceProfile::Innk);
         assert!(!hugo.info.hugo_tools && !innk.info.hugo_tools);
         assert_ne!(hugo.info.id, innk.info.id);
-        assert!(manifest.open("unknown").is_err());
+        assert!(relative_folder(dir, "missing").is_err());
         let post = "blog/test.md";
         assert!(hugo.create(post, "Hugo")?.text.contains("draft: true"));
         assert!(innk
@@ -166,7 +207,11 @@ mod tests {
         }
         fs::create_dir(temp.path().join("hugo"))?;
         fs::write(&file, SITES.replace("hugo.toml", "../wrong.toml"))?;
-        assert!(Manifest::load(&file)?.open("a").is_err());
+        let client = Manifest::load(&file)?.into_client();
+        let folder = client.servers[0].local.as_ref().unwrap();
+        let root = relative_folder(temp.path(), &folder.root)?;
+        assert!(Workspace::discover(Store::local(&root)?, Some(&folder.config)).is_err());
+        assert!(relative_folder(temp.path(), "../other").is_err());
         Ok(())
     }
 }

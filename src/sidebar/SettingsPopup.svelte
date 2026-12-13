@@ -1,18 +1,25 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { SiteEngine, type ServerConfig } from "../types/generated";
+  import ConnectionFields from "../workspace/ConnectionFields.svelte";
+  import { Pencil, Trash2 } from "lucide-svelte";
   import DynamicField from "../component/DynamicField.svelte";
   import HugoSetup from "./HugoSetup.svelte";
   import { createDefaultAppConfig, createDefaultServerEntry, type AppConfig, type ServerEntry } from "../types/setting";
   import Popup from "../component/Popup.svelte";
   import { addToast } from "../stores";
   import { describe } from "../workspace/api";
-  import { buildShortcutMap, getEffectiveShortcuts, eventToShortcutString, isRecordingShortcut, pluginShortcutDefs } from "../shortcut";
+  import { getEffectiveShortcuts, eventToShortcutString, isRecordingShortcut, type PluginShortcutDef } from "../shortcut";
   import type { PluginInfo } from "../types/setting";
 
   export let show: boolean;
-  export let closeSettings: () => void;
-  export let onServerSwitch: () => void;
+  export let startAdding = false;
+  export let closeSettings: (id?: string) => void;
+  export let previous: string;
+  export let prepareChange: () => Promise<boolean>;
+  let pluginDefs: PluginShortcutDef[] = [];
+  onDestroy(cancelRecording);
   const asFields = (obj: object): Record<string, string> =>
     obj as unknown as Record<string, string>;
 
@@ -21,14 +28,13 @@
   let isLoading = true;
 
   // ── View state ──
-  // "list" = 서버 목록, "edit" = 서버 편집
+  // "list" = 연결 목록, "edit" = 연결 편집
   let view: "list" | "edit" = "list";
   let editingServer: ServerEntry | null = null;
   let isNewServer = false;
   let editTab: "ssh" | "site" | "shortcuts" = "ssh";
   let isSetupRunning = false;
   let isSwitching = false;
-  let isConnected = true;
   let deletingServerId: string | null = null;
 
   // Shortcuts state
@@ -37,8 +43,6 @@
   let recordingIndex: number = -1;
 
   // ── Config loading ──
-
-
   $: if (show) {
     loadConfig();
     view = "list";
@@ -47,10 +51,7 @@
 
   function applyConfig(loaded: AppConfig) {
     config = loaded;
-    isConnected = !!(config.cms_config.engine === SiteEngine.Innk
-      ? config.cms_config.innk_config.base_path : config.cms_config.hugo_config.base_path);
-    pluginShortcutDefs.set([]);
-    buildShortcutMap(config.shortcuts ?? {}, []);
+    pluginDefs = [];
     refreshShortcutEntries();
   }
 
@@ -59,32 +60,18 @@
     loadError = "";
     try {
       applyConfig(await invoke<AppConfig>("load_config"));
+      if (startAdding) openAddServer();
     } catch (error) {
       loadError = describe(error);
-      isConnected = false;
     } finally {
       isLoading = false;
     }
   }
 
-  async function connectServer(id: string) {
-    if (isSwitching) return;
-    isSwitching = true;
-    try {
-      applyConfig(await invoke<AppConfig>("switch_server", { serverId: id }));
-      onServerSwitch();
-      addToast("서버에 연결했습니다.", "success");
-    } catch (error) {
-      isConnected = false;
-      addToast(describe(error));
-    } finally {
-      isSwitching = false;
-    }
-  }
-
-  // ── Server CRUD ──
-
   function openAddServer() {
+    config.shortcuts = {};
+    pluginDefs = [];
+    refreshShortcutEntries();
     editingServer = createDefaultServerEntry();
     editingServer.id = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
     isNewServer = true;
@@ -93,7 +80,10 @@
   }
 
   function openEditServer(server: ServerEntry) {
-    editingServer = { ...server, ssh_config: { ...server.ssh_config } };
+    editingServer = structuredClone(server);
+    pluginDefs = [];
+    config.shortcuts = structuredClone(server.local?.shortcuts ?? {});
+    refreshShortcutEntries();
     isNewServer = false;
     editTab = "ssh";
     view = "edit";
@@ -102,6 +92,7 @@
   function backToList() {
     cancelRecording();
     editingServer = null;
+    deletingServerId = null;
     view = "list";
   }
 
@@ -118,16 +109,27 @@
     isNewServer = false;
   }
 
+  // CMS-12, B45. Local shortcuts are per connection. Only SSH needs a remote binding.
+  function validateConnection(entry: ServerEntry) {
+    if (entry.local) {
+      if (!entry.local.root.trim()) throw new Error("폴더를 선택하세요.");
+      const port = entry.local.port;
+      if (port != null && (!Number.isInteger(port) || port < 1 || port > 65535))
+        throw new Error("미리보기 포트는 1부터 65535까지 입력하세요.");
+    } else if (!entry.ssh_config.host.trim()) throw new Error("SSH 호스트를 입력하세요.");
+  }
+
   async function switchEditTab(tab: "ssh" | "site" | "shortcuts") {
     if (tab === editTab || isSwitching || !editingServer || isSetupRunning) return;
-    if (editTab === "ssh") {
+    cancelRecording();
+    if (editTab === "ssh" && !editingServer.local) {
       isSwitching = true;
       try {
+        validateConnection(editingServer);
+        if (!await prepareChange()) return;
         await persistConnection(editingServer);
         applyConfig(await invoke<AppConfig>("switch_server", { serverId: editingServer.id }));
-        onServerSwitch();
       } catch (error) {
-        isConnected = false;
         addToast(describe(error));
         return;
       } finally {
@@ -142,15 +144,22 @@
     cancelRecording();
     isSwitching = true;
     try {
-      if (editTab === "ssh") {
+      validateConnection(editingServer);
+      if (!await prepareChange()) return;
+      const id = editingServer.id;
+      if (editingServer.local) {
+        editingServer.local.shortcuts = config.shortcuts ?? {};
         await persistConnection(editingServer);
+      } else if (editTab === "ssh") {
+        await persistConnection(editingServer);
+        addToast("연결 정보를 저장했습니다.", "success");
+        backToList();
+        return;
       } else {
         const site: ServerConfig = { cms_config: config.cms_config, shortcuts: config.shortcuts };
-        applyConfig(await invoke<AppConfig>("save_config", { serverId: editingServer.id, site }));
+        applyConfig(await invoke<AppConfig>("save_config", { serverId: id, site }));
       }
-      onServerSwitch();
-      addToast("설정을 저장했습니다.", "success");
-      backToList();
+      closeSettings(id);
     } catch (error) {
       addToast(describe(error));
     } finally {
@@ -167,10 +176,9 @@
     if (confirmed && deletingServerId) {
       isSwitching = true;
       try {
-        const wasActive = deletingServerId === config.active_server;
+        if (!await prepareChange()) return;
         await saveEntries((config.servers ?? []).filter(server => server.id !== deletingServerId));
-        if (wasActive) onServerSwitch();
-        addToast("서버 목록에서 삭제했습니다.", "success");
+        addToast("연결 목록에서 삭제했습니다.", "success");
       } catch (error) {
         addToast(describe(error));
       } finally {
@@ -183,11 +191,12 @@
   // ── Shortcuts ──
 
   function refreshShortcutEntries() {
-    shortcutEntries = getEffectiveShortcuts(config?.shortcuts ?? {});
+    shortcutEntries = getEffectiveShortcuts(config?.shortcuts ?? {}, pluginDefs);
   }
 
   async function loadPluginShortcuts() {
     try {
+      const id = editingServer?.id;
       const plugins: PluginInfo[] = await invoke("list_plugins", { localPath: "" });
       const defs: Array<{ id: string; shortcut?: string; description: string }> = [];
       for (const p of plugins) {
@@ -201,13 +210,13 @@
           }
         }
       }
-      pluginShortcutDefs.set(defs);
-      buildShortcutMap();
+      if (id !== editingServer?.id) return;
+      pluginDefs = defs;
       refreshShortcutEntries();
     } catch (_) {}
   }
 
-  $: if (view === "edit" && editTab === "shortcuts" && config.cms_config.engine === SiteEngine.Hugo) {
+  $: if (view === "edit" && editTab === "shortcuts" && !editingServer?.local && config.cms_config.engine === SiteEngine.Hugo) {
     loadPluginShortcuts();
   }
 
@@ -268,56 +277,27 @@
   {#if loadError}
     <p role="alert">{loadError}</p>
   {:else if view === "list"}
-    <!-- ═══ Server List View ═══ -->
-    <h3 class="text-lg font-bold">Servers</h3>
+    <h3 class="text-lg font-bold">연결 관리</h3>
     <div class="space-y-3 max-h-96 overflow-y-auto">
       {#each config.servers ?? [] as server (server.id)}
-        <div class="server-card" class:server-active={server.id === config.active_server && isConnected} class:server-disconnected={server.id === config.active_server && !isConnected}>
+        {@const label = server.name.trim() || server.local?.root || server.ssh_config.host}
+        <div class="server-card" class:server-active={server.id === previous}>
           <div class="server-card-header">
-            <button
-              class="server-radio"
-              class:selected={server.id === config.active_server && isConnected}
-              class:disconnected={server.id === config.active_server && !isConnected}
-              on:click={() => connectServer(server.id)}
-              disabled={isSwitching}
-              title="Set as active server"
-            >
-              {#if server.id === config.active_server}
-                <div class="radio-dot" class:dot-disconnected={!isConnected}></div>
-              {/if}
+            <button class="server-info" disabled={isSwitching} on:click={() => closeSettings(server.id)} title={label + " 연결"}>
+              <span class="server-name">{label}</span>
+              <span class="server-host">{server.local?.root ?? (server.ssh_config.host + ":" + (server.ssh_config.port || "22") + " · " + server.ssh_config.username)}</span>
             </button>
-            <div class="server-info">
-              <span class="server-name">{server.name || server.ssh_config.host}</span>
-              <span class="server-host">{server.ssh_config.host}:{server.ssh_config.port || "22"} · {server.ssh_config.username}</span>
-            </div>
             <div class="server-actions">
-              {#if server.id === config.active_server && !isConnected}
-                <button class="server-action-btn reconnect" on:click={() => connectServer(config.active_server)} disabled={isSwitching} title="Reconnect">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
-                  </svg>
-                </button>
-              {/if}
-              <button class="server-action-btn" on:click={() => openEditServer(server)} disabled={isSwitching || isSetupRunning} title="Edit">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                </svg>
-              </button>
-              <button class="server-action-btn delete" on:click={() => confirmDeleteServer(server.id)} disabled={isSwitching || isSetupRunning} title="Delete">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="3 6 5 6 21 6"/>
-                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
-                </svg>
-              </button>
+              <button class="server-action-btn" on:click={() => openEditServer(server)} disabled={isSwitching} aria-label={label + " 수정"} title="수정"><Pencil size={14}/></button>
+              <button class="server-action-btn delete" on:click={() => confirmDeleteServer(server.id)} disabled={isSwitching} aria-label={label + " 삭제"} title="삭제"><Trash2 size={14}/></button>
             </div>
           </div>
           {#if deletingServerId === server.id}
             <div class="confirm-box">
-              <p class="text-sm">Delete this server?</p>
+              <p class="text-sm">연결 목록에서 삭제할까요? 글과 폴더는 그대로 남습니다.</p>
               <div class="flex justify-end gap-2 mt-2">
-                <button class="px-3 py-1 rounded text-xs btn-danger" on:click={() => proceedDeleteServer(true)}>Delete</button>
-                <button class="px-3 py-1 rounded text-xs btn-cancel" on:click={() => proceedDeleteServer(false)}>Cancel</button>
+                <button class="px-3 py-1 rounded text-xs btn-danger" on:click={() => proceedDeleteServer(true)}>삭제</button>
+                <button class="px-3 py-1 rounded text-xs btn-cancel" on:click={() => proceedDeleteServer(false)}>취소</button>
               </div>
             </div>
           {/if}
@@ -325,48 +305,50 @@
       {/each}
 
       {#if !config.servers || config.servers.length === 0}
-        <div class="empty-state">No servers configured.</div>
+        <div class="empty-state">등록된 연결이 없습니다.</div>
       {/if}
 
       <button class="add-server-btn" on:click={openAddServer} disabled={isSwitching || isSetupRunning}>
-        + Add Server
+        + 연결 추가
       </button>
     </div>
 
   {:else if view === "edit" && editingServer}
     <!-- ═══ Server Edit View ═══ -->
     <div class="edit-header">
-      <button class="back-btn" on:click={backToList} disabled={isSwitching || isSetupRunning} title="Back">
+      <button class="back-btn" on:click={backToList} disabled={isSwitching || isSetupRunning} title="연결 목록" aria-label="연결 목록">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <polyline points="15 18 9 12 15 6"/>
         </svg>
       </button>
-      <span class="edit-title">{isNewServer ? "Add Server" : editingServer.name || "Edit Server"}</span>
+      <span class="edit-title">{isNewServer ? "연결 추가" : editingServer.name || "연결 수정"}</span>
     </div>
 
-    <!-- 탭 버튼 -->
     <div class="flex space-x-4">
       <button class="tab-button" class:active={editTab === "ssh"} on:click={() => switchEditTab("ssh")} disabled={isSwitching || isSetupRunning}>
-        SSH
+        연결
       </button>
-      <button class="tab-button" class:active={editTab === "site"} on:click={() => switchEditTab("site")} disabled={isSwitching}>
-        사이트
-      </button>
+      <button class="tab-button" class:active={editTab === "site"} on:click={() => switchEditTab("site")} disabled={isSwitching}>사이트</button>
       <button class="tab-button" class:active={editTab === "shortcuts"} on:click={() => switchEditTab("shortcuts")} disabled={isSwitching || isSetupRunning}>
-        Shortcuts
+        단축키
       </button>
     </div>
 
-    <!-- 탭 콘텐츠 -->
-    <div class="max-h-72 overflow-y-auto">
+    <div class="editor-fields">
       {#if editTab === "ssh"}
+        <ConnectionFields bind:entry={editingServer} adding={isNewServer} disabled={isSwitching} />
+      {:else if editTab === "site" && editingServer.local}
         <div class="space-y-3">
-          <DynamicField config={asFields(editingServer)} configKey="name" />
-          {#each Object.keys(editingServer.ssh_config) as key}
-            <DynamicField config={asFields(editingServer.ssh_config)} configKey={key} />
-          {/each}
+          <label class="flex items-center space-x-2">
+            <span class="block min-w-[120px]">설정 파일</span>
+            <input class="flex-1 min-w-0 p-2 border rounded" bind:value={editingServer.local.config} placeholder="자동 탐색 · 예) docs/preview.toml" />
+          </label>
+          <label class="flex items-center space-x-2">
+            <span class="block min-w-[120px]">미리보기 포트</span>
+            <input class="flex-1 min-w-0 p-2 border rounded" type="number" min="1" max="65535" bind:value={editingServer.local.port} placeholder="선택 사항 · 예) 8082" />
+          </label>
+          <p class="text-xs leading-relaxed">두 항목 모두 비워도 됩니다. 설정 파일 경로는 선택한 폴더 기준입니다. 포트를 지정하면 실행 중인 로컬 사이트를 브라우저에서 열 수 있습니다.</p>
         </div>
-
       {:else if editTab === "site"}
         <div class="space-y-3">
           <label class="flex items-center space-x-2">
@@ -379,11 +361,11 @@
           {#if config.cms_config.engine === SiteEngine.Innk}
             <label class="flex items-center space-x-2">
               <span class="block min-w-[120px]">서버 실행 폴더</span>
-              <input class="flex-1 min-w-0" required placeholder="/srv/innk" bind:value={config.cms_config.innk_config.base_path}/>
+              <input class="flex-1 min-w-0 p-2 border rounded" required placeholder="/srv/innk" bind:value={config.cms_config.innk_config.base_path}/>
             </label>
             <label class="flex items-center space-x-2">
               <span class="block min-w-[120px]">설정 파일</span>
-              <input class="flex-1 min-w-0" placeholder="config.toml" bind:value={config.cms_config.innk_config.config_path}/>
+              <input class="flex-1 min-w-0 p-2 border rounded" placeholder="config.toml" bind:value={config.cms_config.innk_config.config_path}/>
             </label>
             <p class="text-xs">실행 폴더 기준의 TOML 경로입니다. 저장하면 이 서버에 연결할 때마다 설정의 content_dir을 엽니다.</p>
           {:else}
@@ -444,9 +426,14 @@
       {/if}
     </div>
 
-    <button class="save-button" on:click={saveServer} disabled={isSetupRunning || isSwitching}>
-      Save
-    </button>
+    <div class="actions">
+      <button class="save-button" class:btn-primary={editTab !== "ssh" || !!editingServer.local} on:click={saveServer} disabled={isSetupRunning || isSwitching}>
+        {editTab === "ssh" && !editingServer.local ? "연결 정보만 저장" : "저장 후 연결"}
+      </button>
+      {#if editTab === "ssh" && !editingServer.local}
+        <button class="save-button btn-primary" disabled={isSwitching} on:click={() => switchEditTab("site")}>사이트 설정</button>
+      {/if}
+    </div>
   {/if}
 </Popup>
 
@@ -464,10 +451,6 @@
     border-color: var(--status-connected-color);
   }
 
-  .server-card.server-disconnected {
-    border-color: var(--error-color);
-  }
-
   .confirm-box {
     margin-top: 0.5rem;
     padding: 0.75rem;
@@ -482,57 +465,16 @@
   .btn-cancel { background-color: var(--btn-cancel-bg); color: var(--btn-cancel-text); }
   .btn-cancel:hover { background-color: var(--btn-cancel-hover-bg); }
 
-  .server-action-btn.reconnect {
-    color: var(--error-color);
-    opacity: 0.8;
-  }
-
-  .server-action-btn.reconnect:hover {
-    opacity: 1;
-    color: var(--error-color);
-  }
-
   .server-card-header {
     display: flex;
     align-items: center;
     gap: 0.5rem;
   }
 
-  .server-radio {
-    width: 16px;
-    height: 16px;
-    min-width: 16px;
-    border-radius: 50%;
-    border: 2px solid var(--border-color);
-    background: none;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    box-shadow: none;
-  }
-
-  .server-radio.selected {
-    border-color: var(--status-connected-color);
-  }
-
-  .server-radio.disconnected {
-    border-color: var(--error-color);
-  }
-
-  .radio-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background-color: var(--status-connected-color);
-  }
-
-  .radio-dot.dot-disconnected {
-    background-color: var(--error-color);
-  }
-
+  .editor-fields { max-height:min(410px, calc(100vh - 265px)); overflow:auto; }
+  .actions { display:flex; gap:10px; }
   .server-info {
+    background:transparent; padding:0; border:0; text-align:left; box-shadow:none;
     flex: 1;
     min-width: 0;
     display: flex;
@@ -548,6 +490,7 @@
   }
 
   .server-host {
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
     font-size: 0.75rem;
     opacity: 0.6;
   }

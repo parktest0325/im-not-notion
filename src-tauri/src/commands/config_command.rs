@@ -1,4 +1,4 @@
-use super::workspace_command::{while_closed, Response, Shared};
+use super::workspace_command::{background, while_closed, Response, Shared};
 use crate::services::config_service::{
     self, get_download_path as get_dl_path, save_download_path as save_dl_path,
     save_plugin_local_path as save_plugin_path,
@@ -9,8 +9,9 @@ use tauri::{command, ipc::InvokeError};
 
 /// CMS-05. The full list is needed only in the settings dialog.
 #[command]
-pub async fn load_config(state: Shared<'_>) -> Response<AppConfig> {
-    while_closed(state, config_service::get_app_config).await
+pub async fn load_config() -> Response<AppConfig> {
+    // B45. This is a read-only snapshot. Mutations still require a closed workspace.
+    background(config_service::get_app_config).await
 }
 
 #[command]
