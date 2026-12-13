@@ -46,7 +46,7 @@ def seed(folder):
     (content / "entry.assets/sample.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     (content / "notes/example.md").write_text("---\ntags: [작업]\n---\n예제\n", encoding="utf8")
     (folder / "markdown").mkdir()
-    (folder / "markdown/일지.md").write_text("# 일반 문서\n", encoding="utf8")
+    (folder / "markdown/일지.md").write_text("# 일반 문서\n```js\nconst n = 1;\n```\n", encoding="utf8")
     (folder / "remote/site/content").mkdir(parents=True)
     (folder / "remote/site/config.toml").write_text(
         "content_dir='content'\nbase_url='https://remote.example/'", encoding="utf8")
@@ -281,20 +281,28 @@ def check_editor(ui, folder, port):
     ui.check_site("http://127.0.0.1:8082/blog/notes/example/")
     ui.page.get_by_role("tab").and_(ui.page.get_by_title("/notes/entry.md", exact=True)).click()
     ui.check_site("http://127.0.0.1:8082/blog/notes/entry/")
-    # B49. Read and edit use one tab row with no controls between breadcrumbs and text.
-    expect(ui.page.locator(".document-actions")).to_have_count(0)
+    # B49. Properties are the only document action in both preview and edit mode.
     top = ui.page.locator(".topbar-row")
     body = ui.page.locator(".document-body")
+    props = ui.button("글 속성")
+    panel = ui.page.locator("aside[aria-label='글 속성']")
     initial_top = body.bounding_box()["y"]
-    top.get_by_role("button", name="편집", exact=True).click()
-    assert body.bounding_box()["y"] == initial_top
-    for action in ("이미지", "글 속성", "저장"):
-        expect(top.get_by_role("button", name=action, exact=True)).to_be_enabled()
     expect(ui.page.locator(".document-actions")).to_have_count(0)
-    ui.button("글 속성").click()
-    expect(ui.page.locator("aside[aria-label='글 속성']")).to_be_visible()
-    ui.button("글 속성").click()
-    expect(ui.page.locator("aside[aria-label='글 속성']")).to_have_count(0)
+    expect(top.locator(".actions button")).to_have_count(2)  # properties and site link
+    expect(props).to_have_attribute("aria-pressed", "false")
+    props.click()
+    expect(panel).to_be_visible()
+    expect(props).to_have_attribute("aria-pressed", "true")
+    title = panel.get_by_label("제목", exact=True)
+    expect(title).to_have_value("한글")
+    expect(top.locator(".actions button")).to_have_count(2)
+    expect(top.locator('input[type="file"]')).to_have_count(0)
+    for action in ("편집", "저장", "이미지", "이미지 추가"):
+        expect(ui.button(action)).to_have_count(0)
+    assert body.bounding_box()["y"] == initial_top
+    props.click()
+    expect(panel).to_have_count(0)
+    expect(props).to_have_attribute("aria-pressed", "false")
     ui.check_site("http://127.0.0.1:8082/blog/notes/entry/")
     code = ui.page.locator(".cm-content")
     expect(ui.page.locator(".cm-lineNumbers")).to_be_visible()
@@ -315,18 +323,30 @@ def check_editor(ui, folder, port):
     ui.button("테마 변경 · 시스템").click()
     ui.button("테마 변경 · 밝게").click()
     expect(ui.page.locator("body")).to_have_css("background-color", "rgb(30, 30, 30)")
-    with ui.page.expect_file_chooser() as chooser:
-        ui.button("이미지").click()
-    chooser.value.set_files(content / "notes/entry.assets/sample.png")
-    expect(code).to_contain_text("entry.assets/")
-    ui.button("저장").click()
+    # Paste an actual PNG through CodeMirror without replacing the user's system clipboard.
+    code.evaluate("""async editor => {
+        const png = await new Promise(resolve => document.createElement('canvas').toBlob(resolve));
+        const clipboardData = new DataTransfer();
+        clipboardData.items.add(new File([png], 'paste.png', {type: 'image/png'}));
+        editor.dispatchEvent(new ClipboardEvent('paste', {clipboardData, bubbles:true, cancelable:true}));
+    }""")
+    expect(code.locator("img.cm-inline-img")).to_have_js_property("naturalWidth", 300)
+    attached = list((content / "notes/entry.assets").glob("*.png"))
+    assert len(attached) == 2 and any(p.stat().st_size > 8 for p in attached)
+    props.click()
+    title.fill("속성 저장 확인")
+    title.press("Enter")
+    expect(code).to_contain_text("속성 저장 확인")
+    code.press("Control+s")
+    ui.button("Yes").click()
+    expect(body.locator(".preview-body")).to_be_visible()
+    expect(props).to_have_attribute("aria-pressed", "false")
+    expect(panel).to_have_count(0)
     expect(status.get_by_text("저장됨", exact=True)).to_be_visible()
     expect(ui.page.locator(".tab-close.modified")).to_have_count(0)
     saved = (content / "notes/entry.md").read_text(encoding="utf8")
-    assert "이동 후 저장" in saved and "entry.assets/" in saved
+    assert "속성 저장 확인" in saved and "이동 후 저장" in saved and "entry.assets/" in saved
     assert not (content / "entry.md").exists()
-    code.press("Escape")
-    expect(ui.button("편집")).to_be_visible()
     ui.drag("notes/entry.md", "")
     expect(ui.selected).to_have_attribute("title", "/entry.md")
     assert (content / "entry.assets/sample.png").is_file()
@@ -365,7 +385,9 @@ def check_editor(ui, folder, port):
     # B49. The previous keyboard and double-click workflow works from the same document.
     hugo = folder / "hugo/content/notes/entry.md"
     body.get_by_text("Hello Hugo", exact=True).first.dblclick()
-    expect(ui.button("저장")).to_be_enabled()
+    expect(props).to_be_enabled()
+    expect(panel).to_have_count(0)
+    expect(code).to_be_visible()
     code.press("Control+End")
     ui.page.keyboard.insert_text("\nAutosave")
     expect(status).to_contain_text("변경 사항 있음")
@@ -375,10 +397,11 @@ def check_editor(ui, folder, port):
     ui.page.keyboard.insert_text("\nManual save")
     code.press("Control+s")
     ui.button("Yes").click()
-    expect(ui.button("편집")).to_be_visible()
+    expect(body.locator(".preview-body")).to_be_visible()
     assert "Manual save" in hugo.read_text(encoding="utf8")
     ui.page.locator(".tab-close").click()
     expect(status.locator(".saved")).to_have_count(0)
+    expect(props).to_have_count(0)
     ui.check_site("http://127.0.0.1:1313/")
     # B45. A folder and an SSH server share one menu. Both reopen without a start screen.
     ui.choose("연결 추가")
@@ -389,6 +412,20 @@ def check_editor(ui, folder, port):
     ui.connected("기술 노트")
     ui.find("일반 문서")
     expect(ui.button("사이트 보기")).to_have_count(0)
+    # B49/B50. Markdown has no post properties. Wrapping stays reachable in the status bar.
+    expect(top.locator(".actions button")).to_have_count(0)
+    wrap = status.get_by_role("button", name="코드 줄 바꿈")
+    expect(wrap).to_have_attribute("aria-pressed", "false")
+    wrap.click()
+    expect(body.locator(".preview-code-block > div").first).to_have_css("white-space", "pre-wrap")
+    body.locator(".preview-body").press("Enter")
+    expect(code).to_be_visible()
+    expect(top.locator(".actions button")).to_have_count(0)
+    expect(body.locator(".cm-codeblock-line").first).to_have_css("white-space", "pre-wrap")
+    wrap.click()
+    expect(body.locator(".cm-codeblock-line").first).to_have_css("white-space", "pre")
+    code.press("Escape")
+    expect(body.locator(".preview-body")).to_be_visible()
     ui.register("개발 서버", port)
     ui.find("Remote innk")
     ui.check_site("https://remote.example/blog/remote/")

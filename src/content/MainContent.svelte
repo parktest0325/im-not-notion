@@ -2,7 +2,7 @@
   import { isConnected, relativeFilePath, selectedCursor, isEditingContent, addToast, gotoLine, lastSavedAt, url } from "../stores";
   import { invoke } from "@tauri-apps/api/core";
   import { ask } from "@tauri-apps/plugin-dialog";
-  import { ImagePlus, Settings2, Pencil, Save, WrapText } from "lucide-svelte";
+  import { Settings2 } from "lucide-svelte";
   import { WorkspaceProfile } from "../types/generated";
   import { session } from "../workspace/session";
   import { bodyStart, imageChange } from "../workspace/frontmatter";
@@ -29,7 +29,6 @@
   const { api, site, current, busy, dirty, properties, cursor: cursorPosition } = session();
   let conflictMessage = "";
   let autoSaveError = "";
-  let imageInput: HTMLInputElement;
   let fileContent: string = "";
   let editable: boolean = false;
   let showDialog: boolean = false;
@@ -122,6 +121,19 @@
   //       in `$:` blocks — Svelte tracks them as reactive dependencies
   //       and would cause infinite re-runs when createEditorView sets `view`.
 
+  // B49. Keep the editor keyboard-accessible even without a separate edit button.
+  function editFromStart() {
+    if (!$current) return;
+    targetLine = -1;
+    highlightLine = 0;
+    editable = true;
+  }
+
+  function toggleProperties() {
+    if (!editable) editFromStart();
+    $properties = !$properties;
+  }
+
   function handlePreviewDblClick(e: MouseEvent) {
     if ($current && $relativeFilePath != "") {
       const target = (e.target as HTMLElement).closest('[data-line]');
@@ -174,6 +186,7 @@
   }
 
   function exitEditMode() {
+    $properties = false;
     cursorPosition.set(null);
     isEditingContent.set(false);
     if (view) {
@@ -432,8 +445,10 @@
     return blocks;
   }
 
-  // 코드블록 줄바꿈 모드: 기본은 횡스크롤(줄바꿈 없음), 버튼으로 wrap 전환
-  let codeWrap = false;
+  // B49. The status bar controls wrapping for both preview and edit mode.
+  export let codeWrap: boolean;
+  export let hasCode = false;
+  $: hasCode = fileContent.includes("```");
 
   // --- 프리뷰 마크다운 하이라이팅 (에디트 모드와 동일한 모습) ---
   // 에디터가 쓰는 innHighlight를 마크다운 파서로 정적 적용한다 —
@@ -944,35 +959,11 @@
   handleDiscard={handleUnsavedDiscard}
 />
 
-<!-- B49. Share the existing tab row. Only an actual save error gets a separate line. -->
+<!-- B49. The only document action in the tab strip is the properties panel. -->
 <TopBar>
-  {#if $current}
-    {#if fileContent.includes("```")}
-      <button class="editor-icon" aria-label="코드 줄 바꿈" aria-pressed={codeWrap}
-        title={codeWrap ? "코드 줄 바꿈 해제" : "코드 줄 바꿈"} on:click={() => codeWrap = !codeWrap}>
-        <WrapText size={16}/>
-      </button>
-    {/if}
-    {#if editable}
-      <input type="file" hidden bind:this={imageInput} accept="image/jpeg,image/png,image/gif,image/webp"
-        on:change={() => {
-          const image = imageInput.files?.[0];
-          if (image && view) attach(image, view);
-          imageInput.value = "";
-        }}/>
-      <button class="editor-icon" aria-label="이미지" title="이미지 첨부" disabled={$busy || !!conflictMessage}
-        on:click={() => imageInput.click()}><ImagePlus size={15}/></button>
-      {#if site.profile !== WorkspaceProfile.Markdown}
-        <button class="editor-icon" aria-label="글 속성" title="글 속성" aria-pressed={$properties}
-          on:click={() => $properties = !$properties}><Settings2 size={15}/></button>
-      {/if}
-      <button class="editor-icon" aria-label="저장" title="저장" disabled={$busy || !!conflictMessage}
-        on:click={() => saveContent(true, currentFilePath)}><Save size={15}/></button>
-    {:else}
-      <button class="editor-icon" aria-label="편집" title="편집" on:click={() => { targetLine = -1; editable = true; }}>
-        <Pencil size={15}/>
-      </button>
-    {/if}
+  {#if $current && site.profile !== WorkspaceProfile.Markdown}
+    <button class="editor-icon" aria-label="글 속성" title="글 속성" aria-pressed={$properties}
+      on:click={toggleProperties}><Settings2 size={15}/></button>
   {/if}
 </TopBar>
 
@@ -1008,6 +999,12 @@
       role="button"
       class="preview-body"
       on:dblclick={handlePreviewDblClick}
+      on:keydown={(event) => {
+        if (event.key === "Enter" && !event.isComposing) {
+          event.preventDefault();
+          editFromStart();
+        }
+      }}
     >
       {#each toPreviewBlocks(fileContent) as block}
         {#if block.kind === "code"}

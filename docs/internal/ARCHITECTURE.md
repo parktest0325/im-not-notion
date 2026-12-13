@@ -223,7 +223,7 @@ WorkspaceHost
 
 ### 5.3 파일 편집과 저장
 
-`workspace_read`는 UTF-8 원문, SHA-256 지문, 숨김 여부와 현재 글의 주소를 반환한다. [탭 줄](../../src/topbar/TopBar.svelte)에 현재 글을 여는 버튼과 편집 아이콘을 표시하고 저장 상태는 하단에 표시한다. CodeMirror 입력과 속성 양식은 같은 버퍼를 갱신한다. 5초 자동 저장과 수동 저장은 `workspace_save`를 사용한다. 등록한 Hugo 사이트의 수동 저장에서만 `after_hugo_save`로 이미지 동기화와 훅을 시도한다. [저장 충돌과 복구](WORKSPACES.md)에 실패 경로가 있다.
+`workspace_read`는 UTF-8 원문, SHA-256 지문, 숨김 여부와 현재 글의 주소를 반환한다. [탭 줄](../../src/topbar/TopBar.svelte)에 사이트 보기와 글 속성을 표시하고 저장 상태와 코드 줄 바꿈은 하단에 표시한다. CodeMirror 입력과 속성 양식은 같은 버퍼를 갱신한다. 5초 자동 저장과 수동 저장은 `workspace_save`를 사용한다. 등록한 Hugo 사이트의 수동 저장에서만 `after_hugo_save`로 이미지 동기화와 훅을 시도한다. [저장 충돌과 복구](WORKSPACES.md)에 실패 경로가 있다.
 
 ### 5.4 숨김과 공개 범위
 

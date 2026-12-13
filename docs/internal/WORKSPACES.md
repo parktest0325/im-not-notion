@@ -41,9 +41,13 @@
 
 [주소 테스트](../../src-tauri/tests/workspace.rs)와 [실제 엔진 검사](../../src-tauri/tests/render_sites.rs)에서 한글, 공백, 특수 문자, 이동, 보호 글과 프로젝트 주소를 확인한다.
 
-## CMS-16 · B49 탭 도구와 하단 상태
+## CMS-16 · B49 글 속성과 저장 상태
 
-[MainContent](../../src/content/MainContent.svelte)는 기존 탭 줄의 슬롯에 편집 상태에 맞는 작업 아이콘을 넣는다. 글 속성, `attach`, `saveContent`는 기존 작업 세션을 사용한다. [StatusBar](../../src/component/StatusBar.svelte)가 변경 여부와 저장 시각을 표시한다. 글을 다시 읽으면 시각을 초기화한다. 충돌과 자동 저장 오류는 본문 위에서 안내한다.
+[MainContent](../../src/content/MainContent.svelte)는 Hugo와 innk에서 글을 연 경우에만 탭의 글 작업 영역에 **글 속성**을 표시한다. `toggleProperties`는 읽기 중이면 `editFromStart`로 편집을 시작하고 [속성 패널](../../src/workspace/Properties.svelte)을 연다. 편집 중에는 패널만 전환한다. `applyProperties`가 바뀐 범위를 CodeMirror에 반영한다. `exitEditMode`에서 패널을 닫는다.
+
+`handlePaste`는 클립보드의 이미지 파일을 `attach`에 넘긴다. 변경 내용은 5초 간격으로 `saveContent(false, currentFilePath)`에 전달한다. `Ctrl+S`로 저장을 확인하면 `saveContent(true, currentFilePath)`를 호출한다. [StatusBar](../../src/component/StatusBar.svelte)는 저장 여부와 시각을 표시한다. 충돌과 자동 저장 오류는 본문 위에서 안내한다. [App](../../src/App.svelte)이 본문의 코드 블록 유무를 상태바에 전달하며 `codeWrap`은 읽기와 편집에 함께 적용한다.
+
+[Windows 앱 검사](../../tests/windows_editor.py)의 `check_editor`는 읽기·편집 상태에서 글 속성을 열고 닫고, 붙여넣은 PNG의 표시와 저장된 원문을 확인한다. 일반 Markdown은 글 작업 버튼이 없으므로 본문 키보드 편집과 상태바의 줄 바꿈도 검사한다.
 
 ## CMS-17 · B50 편집기 테마와 화면
 
@@ -65,7 +69,7 @@
 
 ## 글과 이미지 저장
 
-- [편집기](../../src/content/MainContent.svelte)가 편집 버튼으로 열릴 때 [`bodyStart`](../../src/workspace/frontmatter.ts)가 YAML·TOML의 구분선이나 유효한 JSON 객체 뒤의 본문 시작을 찾는다. 두 번 클릭하면 해당 줄로 이동한다. 첨부 후 `imageChange`는 머리말에서 시작하는 선택을 교체하지 않고 본문 시작에 링크를 넣는다. 본문에서 시작한 선택은 해당 범위를 교체한다.
+- [편집기](../../src/content/MainContent.svelte)에서 본문에 포커스를 두고 Enter를 누르거나 읽기 중 글 속성을 열면 [`bodyStart`](../../src/workspace/frontmatter.ts)가 YAML·TOML의 구분선이나 유효한 JSON 객체 뒤의 본문 시작을 찾는다. 두 번 클릭하면 해당 줄로 이동한다. 첨부 후 `imageChange`는 머리말에서 시작하는 선택을 교체하지 않고 본문 시작에 링크를 넣는다. 본문에서 시작한 선택은 해당 범위를 교체한다.
 - 먼저 본문을 읽고 지문을 만든다. 편집 중에는 원문의 CRLF 여부를 기억하고 저장 직전에 복원한다. YAML 속성 패널은 주석과 다른 필드를 유지한다. 별칭이나 복합 구조를 안전하게 치환할 수 없으면 원문 편집을 안내한다. Hugo의 TOML·JSON 머리말은 원문으로 다룬다.
 - innk는 제목, 날짜 형식, 공개 속성, 시리즈 순서, 보호 설정과 기존 UUID를 확인한다. 새 일반 글은 작성할 때 ID를 생성한다. ID가 없는 기존 글은 첫 저장에서만 추가한다. 서버가 먼저 ID를 추가했다면 다시 읽게 한다. 프로젝트에는 자동 발급하지 않는다.
 - 저장 요청은 원문 버전과 편집본을 전달한다. 임시 파일을 완성하고 기존 원문과 다시 비교한다. 로컬에서는 파일 교체를 사용한다. 기존 위치 덮어쓰기를 지원하지 않는 SFTP v3에서는 기존 파일을 임시 보관하고 새 파일을 놓는다. 교체가 실패하면 원본을 복구한다. 이 과정은 여러 번의 원격 요청을 포함하며 서버 간 분산 잠금을 제공하지 않는다.

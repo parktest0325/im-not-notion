@@ -31,6 +31,8 @@
   hiddenPath.set(hugo?.hidden_path ?? "");
 
   let leaving = false;
+  let hasCode = false;
+  let codeWrap = false;
   const workspace = opened ? provideSession(opened) : null;
   const tree = workspace?.tree;
   const current = workspace?.current;
@@ -133,7 +135,7 @@
     <Sidebar leaveWorkspace={change} {menu} site={opened?.site} />
     <div class="flex-grow flex flex-col bg-maincontent min-w-0">
       {#if opened}
-        <MainContent />
+        <MainContent {codeWrap} bind:hasCode />
       {:else}
         <div class="idle">
           {#if menu.busy}
@@ -153,7 +155,7 @@
       {/if}
     </div>
   </div>
-  <StatusBar hasDocument={!!$current} dirty={!!$dirty} cursor={$cursor ?? null} />
+  <StatusBar hasDocument={!!$current} dirty={!!$dirty} cursor={$cursor ?? null} {hasCode} bind:codeWrap />
 </div>
 
 <Toast />
