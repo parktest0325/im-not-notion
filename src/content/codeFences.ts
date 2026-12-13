@@ -1,5 +1,5 @@
 // CMS-19 · B52. Preview and editing use zero-based source lines, including metadata.
-import { StateField, type EditorState, type Transaction } from "@codemirror/state";
+import { StateField, Transaction, type EditorState } from "@codemirror/state";
 import { Decoration, EditorView, keymap, WidgetType, type DecorationSet } from "@codemirror/view";
 import { bodyStart } from "../workspace/frontmatter";
 
@@ -145,19 +145,49 @@ export const anchorSourceRow = EditorView.scrollHandler.of((view, range, { y, yM
   return true;
 });
 
-// Keep the destination under the pointer as its opening marker appears. Keyboard
-// navigation gets the same treatment when the destination is already on screen.
+// B52. An expanded block pushes earlier rows up by its opening marker and later
+// rows down by its closing marker. Undo that displacement before anchoring the
+// next selection. Keeping the outside row fixed instead drifts one row per trip.
+function foldedOffset(view: EditorView, pos: number, previous?: CodeFence) {
+  const offset = rowOffset(view, pos);
+  if (!previous?.closed) return offset;
+  const open = view.lineBlockAt(view.state.doc.line(previous.start + 1).from);
+  const close = view.lineBlockAt(view.state.doc.line(previous.end + 1).from);
+  // If the user scrolled away, keep the currently visible text stationary.
+  const top = view.scrollDOM.scrollTop - view.documentPadding.top;
+  if (close.bottom <= top || open.top >= top + view.scrollDOM.clientHeight) return offset;
+  if (pos < open.from) {
+    // Empty blocks already have a clickable placeholder in place of the opener.
+    return offset + (previous.end === previous.start + 1 ? 0 : open.height);
+  }
+  return offset - close.height;
+}
+
 export function dispatchWithFences(transactions: readonly Transaction[], view: EditorView) {
   const tr = transactions[0];
-  if (transactions.length === 1 && tr.selection?.main.empty && !tr.docChanged &&
-      tr.isUserEvent("select") && tr.startState.field(fenceLayout).active !== tr.state.field(fenceLayout).active) {
-    const head = tr.selection.main.head;
-    const yMargin = rowOffset(view, head);
-    if (yMargin >= 0 && yMargin < view.scrollDOM.clientHeight && view.lineBlockAt(head).height > 0) {
-      const effects = EditorView.scrollIntoView(head, { y: "start", yMargin });
-      view.update([tr, tr.state.update({ effects })]);
-      return;
-    }
+  // Include Shift+arrow and pointer selections. Search and document edits
+  // supply their own scroll targets and must keep them.
+  const origin = tr?.annotation(Transaction.userEvent);
+  if (transactions.length !== 1 || !tr.selection || tr.docChanged ||
+      (origin !== "select" && origin !== "select.pointer")) {
+    return view.update(transactions);
   }
-  view.update(transactions);
+  const { blocks, active } = tr.startState.field(fenceLayout);
+  if (active === tr.state.field(fenceLayout).active) return view.update(transactions);
+
+  // A horizontal arrow can land directly on a zero-height delimiter. Anchor
+  // the adjacent code row that is visible in both layouts.
+  const line = view.state.doc.lineAt(tr.selection.main.head).number - 1;
+  const pos = view.state.doc.line(previewLine(blocks, line) + 1).from;
+  // Use measured coordinates so back-to-back arrow keys include the preceding
+  // scroll adjustment even when both events arrive before the next frame.
+  if (!view.coordsAtPos(pos)) return view.update(transactions);
+  const yMargin = foldedOffset(view, pos, active);
+  // Leave room for the full cursor. At the viewport edge, CodeMirror must be
+  // able to scroll just enough to show a newly reached line.
+  if (yMargin < 0 || yMargin + view.defaultLineHeight > view.scrollDOM.clientHeight) {
+    return view.update(transactions);
+  }
+  const effects = EditorView.scrollIntoView(pos, { y: "start", yMargin });
+  view.update([tr, tr.state.update({ effects })]);
 }

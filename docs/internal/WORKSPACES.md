@@ -71,9 +71,9 @@
 
 [MainContent](../../src/content/MainContent.svelte)의 `toPreviewBlocks`와 [codeFences](../../src/content/codeFences.ts)의 `fenceLayout`이 같은 구분자 판정을 사용한다. 머리말 다음부터 여는 줄과 닫는 줄을 0부터 센다. `createEditorView`는 더블클릭한 원본 줄을 첫 선택 위치로 넘긴다. [markdownExtensions](../../src/content/markdownEditor.ts)가 높이 0인 구분자 대체 표시와 경계 키 처리를 등록한다. 커서 이동은 접힌 표시 목록을 재사용하고 `selection.main.head`가 속한 블록의 두 표시만 제외한다. 문서를 수정할 때만 경계를 다시 계산한다.
 
-`dispatchWithFences`가 이동할 줄의 화면 위치를 구하면 `anchorSourceRow`가 표시 변경 뒤 스크롤을 보정한다. `previewLine`은 편집 종료와 사이드바 검색에서 숨겨진 구분자를 가까운 코드 줄로 연결한다. `inCodeFence`는 예시 속 이미지 문법이 이미지 위젯으로 바뀌는 것을 막는다. 커서 이동으로 원본이나 자동 저장 상태가 바뀌지 않는다.
+`dispatchWithFences`는 블록을 넘을 때 `coordsAtPos`로 이전 이동을 반영한다. `foldedOffset`은 블록 위로 나가면 여는 줄의 높이를 더하고 아래로 나가면 닫는 줄의 높이를 빼서 구분자가 숨겨진 위치를 계산한다. `anchorSourceRow`가 변경된 배치에서 이 위치에 맞춘다. 이전 블록이 화면 밖에 있으면 현재 보이는 줄을 유지한다. `previewLine`은 편집 종료와 사이드바 검색에서 숨겨진 구분자를 가까운 코드 줄로 연결한다. `inCodeFence`는 예시 속 이미지 문법이 이미지 위젯으로 바뀌는 것을 막는다. 커서 이동으로 원본이나 자동 저장 상태가 바뀌지 않는다.
 
-[단위 테스트](../../tests/frontmatter.test.mjs)에서 경계 규칙과 다중 선택을 검증한다. [Windows 앱 검사](../../tests/windows_editor.py)의 `check_code_fences`에서 240개 블록을 오가며 줄 좌표, 문서 높이, 검색, 삭제 키와 저장한 파일 전체를 확인한다.
+[단위 테스트](../../tests/frontmatter.test.mjs)에서 경계 규칙과 다중 선택을 검증한다. [Windows 앱 검사](../../tests/windows_editor.py)의 `check_code_fences`에서 240개 블록이 있는 문서의 높이, 검색, 삭제 키와 저장한 파일 전체를 확인한다. 클릭, 방향키, 범위 선택과 같은 프레임의 연속 입력으로 블록 경계를 왕복한 뒤 코드 줄의 좌표와 스크롤 값이 처음과 일치하는지도 검사한다.
 
 ## 설정과 세션
 

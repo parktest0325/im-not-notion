@@ -302,6 +302,8 @@ def check_find_and_images(ui, folder):
 
     for width in [1280, 500]:
         page.set_viewport_size({"width": width, "height": 800})
+        # Wait for the sidebar's media query before measuring wrapped source lines.
+        expect(ui.tree).to_be_visible(visible=width > 660)
         before = check_layout(preview.locator(".preview-img"))
         preview.locator(".preview-img").first.dblclick()
         after = check_layout(code.locator(".cm-inline-img"))
@@ -430,25 +432,101 @@ def check_code_fences(ui, folder):
         expect(position).to_have_text(f"줄 {number}, 열 1")
         assert abs(top(active) - y) < 1, (number, y, top(active))
 
+    def code_row(text):
+        return code.locator(".cm-line").filter(has_text=re.compile("^" + re.escape(text) + "$"))
+
     def click(text, expected):
-        row = code.locator(".cm-line").filter(has_text=re.compile("^" + re.escape(text) + "$"))
-        y = top(row)
-        row.click()
+        code_row(text).click()
         expect(active).to_have_text(text)
         expect(markers).to_have_text(expected)
-        assert abs(top(active) - y) < 1, (text, y, top(active))
 
     enter(906, "section-180")
     expect(markers).to_have_count(0)
     scroller = page.locator(".cm-scroller")
     assert scroller.evaluate("e => e.scrollHeight") == height
-    click("const n = 180;", ["```js", "```"])
+    first, second = "const n = 180;", "const n = 181;"
+    first_y, second_y = top(code_row(first)), top(code_row(second))
+    scroll = scroller.evaluate("e => e.scrollTop")
+
+    def at_origin():
+        # B52. Holding the clicked paragraph still used to scroll the code by
+        # one row per round trip. Check both the source row and the scroll offset.
+        expect(markers).to_have_count(0)
+        y = top(code_row(first))
+        current = scroller.evaluate("e => e.scrollTop")
+        assert abs(y - first_y) < 1 and abs(current - scroll) < 1, (y, first_y, current, scroll)
+
+    for outside in ("section-180", "section-181"):
+        for _ in range(3):
+            click(first, ["```js", "```"])
+            assert abs(top(active) - first_y) < 1
+            click(outside, [])
+            at_origin()
+
+    # Enter and leave the same boundary with vertical arrows, then with two
+    # horizontal keys in one frame, directly onto a hidden delimiter and back.
+    for enter_key, leave_key in (("ArrowUp", "ArrowDown"), ("ArrowDown", "ArrowUp")):
+        click("section-181", [])
+        for _ in range(3):
+            code.press(enter_key)
+            expect(markers).to_have_count(2)
+            code.press(leave_key)
+            code.press(leave_key)
+            expect(active).to_have_text("section-181")
+            at_origin()
+    code.press("Home")
+    code.press("Shift+ArrowDown")
+    expect(markers).to_have_count(2)
+    assert abs(top(code_row(second)) - second_y) < 1
+    code.press("ArrowUp")
+    expect(active).to_have_text("section-181")
+    at_origin()
+
+    for end, into, out, marker in (("Home", "ArrowLeft", "ArrowRight", "```"),
+                                   ("End", "ArrowRight", "ArrowLeft", "~~~js")):
+        code.press(end)
+        rows = code.evaluate("""(node, keys) => {
+            return keys.map(key => {
+                node.dispatchEvent(new KeyboardEvent("keydown", {
+                    key, code: key, bubbles: true, cancelable: true
+                }));
+                return node.querySelector(".cm-activeLine").textContent;
+            });
+        }""", [into, out])
+        assert rows == [marker, "section-181"], rows
+        expect(active).to_have_text("section-181")
+        at_origin()
+
+    click(first, ["```js", "```"])
     expect(code.locator("img")).to_have_count(0)
     expect(code).to_contain_text("![예시](figure.assets/box.png){width=72}")
     assert scroller.evaluate("e => e.scrollHeight") == height + 2 * active.bounding_box()["height"]
-    click("const n = 181;", ["~~~js", "~~~"])
+    click(second, ["~~~js", "~~~"])
+    assert abs(top(active) - second_y) < 1
     click("section-182", [])
+    at_origin()
+
+    # At the bottom edge, the next code row is only two pixels visible. Let
+    # CodeMirror reveal the cursor once, then keep that position on later trips.
     code.press("Home")
+    code_row("const n = 182;").evaluate("""row => {
+        const pane = row.closest(".cm-scroller");
+        pane.scrollTop += row.getBoundingClientRect().top - pane.getBoundingClientRect().bottom + 2;
+    }""")
+    edge_y = None
+    for _ in range(3):
+        code.press("ArrowDown")
+        expect(active).to_have_text("const n = 182;")
+        current_y = top(active)
+        assert scroller.evaluate("""pane => pane.querySelector(".cm-cursor").getBoundingClientRect().bottom
+            <= pane.getBoundingClientRect().bottom""")
+        if edge_y is not None:
+            assert abs(current_y - edge_y) < 1, (current_y, edge_y)
+        edge_y = current_y
+        code.press("ArrowUp")
+        code.press("ArrowUp")
+        expect(active).to_have_text("section-182")
+
     code.press("Backspace")
     expect(active).to_have_text("~~~")
     code.press("ArrowRight")
