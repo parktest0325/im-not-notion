@@ -4,12 +4,22 @@
     import { childPath, parentPath, filterTree, pathsWithParents, type SearchMatch } from "../workspace/contentTree";
     import { describe } from "../workspace/api";
     import PathDialog from "../workspace/PathDialog.svelte";
-    import { Search, RefreshCw, FilePlus, FolderPlus, FolderInput, ChevronsUpDown, ChevronsDownUp } from "lucide-svelte";
+    import MarkdownIcon from "../resource/MarkdownIcon.svelte";
+    import { Search, RefreshCw, FilePlus, FolderPlus, FolderInput, ChevronsUpDown, ChevronsDownUp, ChevronRight, ChevronDown, Tags, X } from "lucide-svelte";
     import { addToast, treeContextMenu, closeTabsUnder, renamingPath, selectedCursor, relativeFilePath, gotoLine } from "../stores";
     import ConfirmModal from "./ConfirmModal.svelte";
     import TreeNode from "./TreeNode.svelte";
-    import { onMount, afterUpdate, onDestroy } from "svelte";
+    import { createEventDispatcher, onMount, afterUpdate, onDestroy, tick } from "svelte";
     import { dropTargetPath, registerMoveHandler, HOVER_EXPAND_MS } from "./treeDrag";
+
+    // B50. Switching views keeps the current query and shared tag filter alive.
+    export let searchView: boolean;
+    export let visible: boolean;
+    const dispatch = createEventDispatcher<{ open: void }>();
+    let searchBox: HTMLInputElement;
+    let browserPanel: HTMLDivElement;
+    let previousSearchView = false;
+    $: if (searchView && visible) tick().then(() => searchBox?.focus());
 
     const { tree, site, current, busy } = session();
     const { directoryStructure, refreshList, canChange, loading, changes } = tree;
@@ -214,9 +224,24 @@
         searchResults = [];
         isSearching = false;
         hasSearched = false;
-        if ($relativeFilePath) {
-            tree.reveal($relativeFilePath);
-            if (!site.hugo_tools) refreshList(false);
+        searchView = false;
+    }
+
+    // Both the Explorer icon and closing search must reveal the selected nested file.
+    $: if (previousSearchView !== searchView) {
+        previousSearchView = searchView;
+        if (!searchView) revealSelection();
+    }
+
+    async function revealSelection() {
+        const path = $relativeFilePath;
+        if (!path) return;
+        activeSection = site.hugo_tools ? path.split("/")[1] : "";
+        tree.reveal(path);
+        if (!site.hugo_tools) await refreshList(false);
+        await tick();
+        if (visible && !searchView && path === $relativeFilePath) {
+            browserPanel?.querySelector(".tree-row.selected")?.scrollIntoView({block: "nearest"});
         }
     }
 
@@ -292,11 +317,11 @@
 
     // 한 줄에 다 안 들어가는 칩 개수 측정 → [+n] 배지 표시용
     afterUpdate(() => {
-        if (!chipsEl) {
+        if (!chipsEl || !visible) {
             if (hiddenTagCount !== 0) hiddenTagCount = 0;
             return;
         }
-        const limit = chipsEl.clientWidth; // padding-right가 배지 공간 확보
+        const limit = chipsEl.clientWidth;
         let fit = 0;
         for (const el of Array.from(chipsEl.querySelectorAll<HTMLElement>(".tag-chip"))) {
             if (el.offsetLeft + el.offsetWidth <= limit) fit++;
@@ -322,6 +347,8 @@
         if (e.key === "Enter") {
             doSearch();
         } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
             clearSearch();
         }
     }
@@ -329,9 +356,10 @@
     function openSearchResult(filePath: string, lineNum: number) {
         if ($busy) return;
         activeResultKey = `${filePath}:${lineNum}`;
-        selectedCursor.set(filePath);
+        selectedCursor.set(site.hugo_tools ? filePath.replace(/\/_index\.md$/, "") : filePath);
         relativeFilePath.set(filePath);
         gotoLine.set(lineNum);
+        dispatch("open");
     }
 
     /** Extract display name from file path: "/blog/my-post/_index.md" → "my-post" */
@@ -349,53 +377,28 @@
 
 <svelte:window on:click|capture={onWindowClick} on:contextmenu={onWindowContextMenu} />
 
-<div class="flex flex-col h-full" style="font-family: var(--font-mono); font-size: 13px;">
-    <!-- 검색 영역 -->
-    <div class="flex space-x-2 h-8 mb-2" style="flex-wrap: nowrap;">
-        <input
-            type="text"
-            aria-label="본문 검색" placeholder="본문 검색"
-            class="flex-grow p-2 border rounded text-sm"
-            bind:value={searchTerm}
-            on:keydown={onSearchKeydown}
-            style="min-width: 0; width: auto; flex-grow: 1;"
-        />
-        <button on:click={doSearch} title="검색" aria-label="검색">
-            <div class="w-5 h-5">
-                <Search size="100%" />
-            </div>
-        </button>
-        <button on:click={() => refreshList()} title="목록 새로고침" aria-label="목록 새로고침">
-            <div class="w-5 h-5">
-                <RefreshCw size="100%" />
-            </div>
-        </button>
-    </div>
-
-    <!-- 태그 필터: Enter로 추가, 칩 클릭으로 제거, [+n] 클릭 시 전체 목록 말풍선 -->
-    <div class="flex space-x-2 h-8 mb-2" style="flex-wrap: nowrap;">
-        <input
-            type="text"
-            aria-label="태그 필터" placeholder="태그 입력 후 Enter"
-            class="flex-grow p-2 border rounded text-sm"
-            bind:value={tagInput}
-            on:keydown={(e) => { if (!e.isComposing && e.key === "Enter") addTag(); }}
-            style="min-width: 0; width: auto; flex-grow: 1;"
-        />
-        <button
-            class="tag-mode-btn"
-            title={tagMatchAll ? "모든 태그 포함(AND) — 클릭 시 OR" : "하나라도 포함(OR) — 클릭 시 AND"}
-            on:click={() => { tagMatchAll = !tagMatchAll; if (searchTags.length > 0) onTagsChanged(); }}
-        >
-            {tagMatchAll ? "AND" : "OR"}
-        </button>
-        <button
-            class="tag-mode-btn tag-clear-btn"
-            title="태그 모두 지우기" aria-label="태그 모두 지우기"
-            disabled={searchTags.length === 0}
-            on:click={clearTags}
-        >×</button>
-    </div>
+<div class="browser-panel" bind:this={browserPanel} class:search-view={searchView}>
+    {#if searchView}
+        <div class="query-box">
+            <input type="text" aria-label="본문 검색" placeholder="본문 검색" bind:this={searchBox}
+                bind:value={searchTerm} on:keydown={onSearchKeydown}/>
+            <button class="editor-icon" on:click={doSearch} title="검색" aria-label="검색"><Search size={15}/></button>
+            <button class="editor-icon" on:click={clearSearch} title="검색 닫기" aria-label="검색 닫기"><X size={15}/></button>
+        </div>
+    {/if}
+    <div class="filters">
+        <div class="query-box">
+            <Tags size={14}/>
+            <input type="text" aria-label="태그 필터" placeholder="태그 필터" bind:value={tagInput}
+                on:keydown={(e) => { if (!e.isComposing && e.key === "Enter") addTag(); }}/>
+            <button class="editor-icon tag-mode"
+                title={tagMatchAll ? "모든 태그 포함(AND) · 클릭하면 OR" : "하나라도 포함(OR) · 클릭하면 AND"}
+                on:click={() => { tagMatchAll = !tagMatchAll; if (searchTags.length > 0) onTagsChanged(); }}>
+                {tagMatchAll ? "AND" : "OR"}
+            </button>
+            <button class="editor-icon" title="태그 모두 지우기" aria-label="태그 모두 지우기"
+                disabled={searchTags.length === 0} on:click={clearTags}><X size={14}/></button>
+        </div>
     {#if searchTags.length > 0}
         <div class="tag-chips-wrap">
             <div class="tag-chips" bind:this={chipsEl}>
@@ -417,26 +420,24 @@
         </div>
     {/if}
 
-    {#if hasSearched}
-        <!-- 검색 결과 헤더 (고정) -->
+    </div>
+
+    {#if searchView}
         {#if isSearching}
             <div class="search-status">검색 중…</div>
+        {:else if !hasSearched}
+            <div class="search-status">검색어를 입력하고 Enter를 누르세요.</div>
         {:else if searchResults.length === 0}
-            <div class="search-status">검색 결과가 없습니다.
-                <button class="search-clear" on:click={clearSearch} title="검색 닫기" aria-label="검색 닫기">&times;</button>
-            </div>
+            <div class="search-status">검색 결과가 없습니다.</div>
         {:else}
-            <div class="search-header">
-                <span>글 {searchResults.length}개 · 일치 {searchResults.reduce((n, g) => n + g.matches.length, 0)}건</span>
-                <button class="search-clear" on:click={clearSearch} title="검색 닫기" aria-label="검색 닫기">&times;</button>
-            </div>
+            <div class="search-header">글 {searchResults.length}개 · 일치 {searchResults.reduce((n, g) => n + g.matches.length, 0)}건</div>
         {/if}
         <!-- 검색 결과 리스트 (스크롤) -->
         <div class="search-results">
             {#each searchResults as group}
                 <div class="result-group">
                     <div class="result-file {group.is_hidden ? 'text-hidden' : ''}" title={group.file_path}>
-                        {displayName(group.file_path)}
+                        <MarkdownIcon /> {displayName(group.file_path)}
                         <span class="result-file-path">{group.file_path}</span>
                     </div>
                     {#each group.matches as m}
@@ -459,15 +460,17 @@
             {#each displayStructure as section}
                 <div class="section-header" role="group"
                     data-drop-dir={`/${section.name}`}
-                    class:active={activeSection === section.name}
                     class:drag-over-section={$dropTargetPath === `/${section.name}`}
                     on:contextmenu={(e) => onSectionContextMenu(e, section.name)}
                 >
                     <button class="section-toggle" aria-expanded={activeSection === section.name} on:click={() => toggleSection(section.name)}>
-                    <span class="section-arrow">{activeSection === section.name ? '\u25BC' : '\u25B6'}</span>
+                    {#if activeSection === section.name}<ChevronDown size={15}/>{:else}<ChevronRight size={15}/>{/if}
                     <span class="section-name" title={section.name || rootName}>{section.name || rootName}</span>
                     </button>
                     <span class="section-actions">
+                        <button class="section-action-btn" on:click={() => refreshList()} title="목록 새로고침" aria-label="목록 새로고침">
+                            <RefreshCw size={14}/>
+                        </button>
                         {#if !site.hugo_tools}
                             <button class="section-action-btn" title="이동·이름 변경" aria-label="이동·이름 변경"
                                 disabled={!$current} on:click|stopPropagation={() => dialog.promptPath("move", $relativeFilePath)}>
@@ -479,28 +482,28 @@
                             on:click|stopPropagation={() => createInSection(section.name, "File")}
                             title="새 글" aria-label="새 글"
                         >
-                            <div class="w-3 h-3"><FilePlus size="100%" /></div>
+                            <FilePlus size={15}/>
                         </button>
                         <button
                             class="section-action-btn"
                             on:click|stopPropagation={() => createInSection(section.name, "Directory")}
                             title="새 폴더" aria-label="새 폴더"
                         >
-                            <div class="w-3 h-3"><FolderPlus size="100%" /></div>
+                            <FolderPlus size={15}/>
                         </button>
                         <button
                             class="section-action-btn"
                             on:click|stopPropagation={(e) => setSectionExpanded(e, section.name, true)}
                             title="모두 펼치기" aria-label="모두 펼치기"
                         >
-                            <div class="w-3 h-3"><ChevronsUpDown size="100%" /></div>
+                            <ChevronsUpDown size={15}/>
                         </button>
                         <button
                             class="section-action-btn"
                             on:click|stopPropagation={(e) => setSectionExpanded(e, section.name, false)}
                             title="모두 접기" aria-label="모두 접기"
                         >
-                            <div class="w-3 h-3"><ChevronsDownUp size="100%" /></div>
+                            <ChevronsDownUp size={15}/>
                         </button>
                     </span>
                 </div>
@@ -518,7 +521,7 @@
                     >
                         <ul class="list-none p-0">
                             {#each section.children as node (node.name)}
-                                <TreeNode path={"/" + section.name} {node} />
+                                <TreeNode path={"/" + section.name} {node} on:open />
                             {:else}
                                 <li class="search-status">{tagFilterPaths ? "일치하는 글이 없습니다." : "빈 폴더"}</li>
                             {/each}
@@ -571,317 +574,141 @@
 {/if}
 
 <style>
-    .section-accordion {
-        flex: 1;
-        display: flex;
-        flex-direction: column;
-        min-height: 0;
-        overflow: hidden;
+    .browser-panel, .section-accordion {
+        display:flex;
+        flex-direction:column;
+        flex:1;
+        min-height:0;
     }
-
+    .section-accordion { overflow-y:auto; }
     .section-header {
-        display: flex;
-        align-items: center;
-        width: 100%;
-        padding: 0.375rem 0.25rem;
-        border: none;
-        border-top: 1px solid var(--border-color);
-        background: none;
-        cursor: pointer;
-        font-size: 0.8rem;
-        font-weight: 600;
-        opacity: 0.7;
-        text-transform: uppercase;
-        letter-spacing: 0.03em;
-        box-shadow: none;
-        flex-shrink: 0;
+        display:flex;
+        align-items:center;
+        gap:4px;
+        min-height:28px;
+        padding:0 5px 0 2px;
+        border-top:1px solid var(--border-color);
+        font-size:11px;
+        font-weight:600;
+        color:var(--reverse-primary-color);
     }
-
-    .section-header:first-child {
-        border-top: none;
-    }
-
-    .section-header:hover {
-        opacity: 1;
-    }
-
-    .section-header.active {
-        opacity: 1;
-        background-color: var(--button-hover-bg-color);
-    }
-
-    .section-arrow {
-        font-size: 0.6rem;
-        width: 1rem;
-        flex-shrink: 0;
-    }
-
     .section-toggle {
-        flex: 1; min-width: 0; display: flex; align-items: center;
-        text-align: left; padding: 2px; border: 0; background: transparent; box-shadow: none;
+        display:flex;
+        align-items:center;
+        gap:4px;
+        min-width:0;
+        flex:1;
+        padding:4px 0;
+        background:transparent;
+        border:0;
+        text-transform:uppercase;
+        letter-spacing:.02em;
     }
-    .section-name {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+    .section-toggle :global(svg) { flex:none; }
+    .section-name, .menu-header, .result-file-path, .result-text {
+        white-space:nowrap;
+        overflow:hidden;
+        text-overflow:ellipsis;
     }
-
-    .section-actions {
-        display: flex;
-        gap: 0.125rem;
-        opacity: .92;
-        transition: opacity 0.15s;
-    }
-
-    .section-header:hover .section-actions {
-        opacity: 1;
-    }
-
+    .section-actions { display:flex; flex:none; }
     .section-action-btn {
-        padding: 0.275rem;
-        border: none;
-        background: none;
-        cursor: pointer;
-        opacity: 0.85;
-        border-radius: 0.25rem;
-        box-shadow: none;
+        width:21px;
+        height:22px;
+        display:grid;
+        place-items:center;
+        padding:0;
+        background:none;
+        border:none;
+        color:var(--reverse-secondary-color);
     }
-
-    .section-action-btn:disabled { opacity: .35; cursor: default; }
-    .section-action-btn:hover:not(:disabled) {
-        opacity: 1;
-        background-color: var(--button-hover-bg-color);
+    .section-action-btn:hover:not(:disabled) { background:var(--button-hover-bg-color); }
+    .section-action-btn:disabled { opacity:.4; }
+    .section-content { flex:1; min-height:44px; overflow:auto; }
+    .menu-header { padding:4px 12px; color:var(--muted-fg); }
+    .filters {
+        order:1;
+        border-top:1px solid var(--border-color);
+        padding:8px 10px;
     }
-
-    .section-content {
-        flex: 1;
-        overflow-y: auto;
-        min-height: 0;
+    .search-view { padding-top:2px; }
+    .search-view .filters { order:0; border:0; padding-top:5px; }
+    .search-view > .query-box { margin:0 10px; }
+    .query-box {
+        display:flex;
+        flex:none;
+        align-items:center;
+        gap:2px;
+        padding:0 2px 0 7px;
+        background:var(--input-bg-color);
+        color:var(--muted-fg);
+        border:1px solid var(--input-border);
+        border-radius:2px;
     }
-
-    /* 컨텍스트 메뉴 헤더: 어떤 항목의 메뉴인지 표시 */
-    .menu-header {
-        padding: 0.35rem 0.75rem;
-        font-family: var(--font-mono);
-        font-weight: 700;
-        opacity: 0.75;
-        max-width: 240px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-
-    /* ── 태그 필터 ── */
-    .tag-mode-btn {
-        flex-shrink: 0;
-        height: 100%;
-        font-size: 10px;
-        font-weight: 700;
-        padding: 0 0.5rem;
-        border-radius: 0.3rem;
-        box-shadow: none;
-    }
-    .tag-mode-btn:disabled {
-        opacity: 0.3;
-        cursor: default;
-    }
-    /* 전체 제거: 파괴적 동작이므로 붉은 톤 (채도 낮게, 호버 시 진하게) */
-    .tag-clear-btn:not(:disabled) {
-        color: var(--error-color);
-        opacity: 0.65;
-    }
-    .tag-clear-btn:not(:disabled):hover {
-        opacity: 1;
-        border-color: var(--error-color);
-    }
-    .tag-chips-wrap {
-        position: relative;
-        margin-bottom: 0.5rem;
-    }
-    .tag-chips {
-        display: flex;
-        gap: 4px;
-        flex-wrap: nowrap;
-        overflow: hidden;
-        padding-right: 36px; /* [+n] 배지 자리 */
-        min-height: 20px;
-    }
-    /* 태그별 색: 문자열 해시로 만든 --tag-h(hue) 기반 — 같은 태그는 항상 같은 색 */
+    .query-box:focus-within { border-color:var(--accent-color); }
+    .query-box input { flex:1; min-width:0; border:0; padding:3px 4px; outline:none; background:transparent; font-size:13px; }
+    .query-box input::placeholder { color:var(--muted-fg); }
+    .query-box button { height:21px; width:21px; }
+    .query-box .tag-mode { font:600 11px var(--font-ui); width:28px; }
+    .tag-chips-wrap { position:relative; display:flex; margin-top:5px; gap:5px; }
+    .tag-chips { display:flex; overflow:hidden; gap:4px; flex:1; min-height:20px; }
+    .tag-chip, .tag-more { font-size:11px; border-radius:3px; padding:0 5px; white-space:nowrap; }
     .tag-chip {
-        font-size: 11px;
-        line-height: 1.5;
-        padding: 0 8px;
-        border-radius: 999px;
-        background-color: hsla(var(--tag-h), 65%, 50%, 0.16);
-        color: hsl(var(--tag-h), 60%, 32%);
-        border: 1px solid hsla(var(--tag-h), 60%, 45%, 0.35);
-        box-shadow: none;
-        white-space: nowrap;
-        flex-shrink: 0;
+        flex:none;
+        max-width:100%;
+        overflow:hidden;
+        text-overflow:ellipsis;
+        background-color:hsla(var(--tag-h),60%,50%,.14);
+        color:var(--reverse-primary-color);
+        border:1px solid hsla(var(--tag-h),55%,50%,.5);
     }
-    .tag-chip:hover {
-        border-color: hsl(var(--tag-h), 60%, 45%);
-        background-color: hsla(var(--tag-h), 65%, 50%, 0.24);
-    }
-    :global(.dark) .tag-chip {
-        color: hsl(var(--tag-h), 65%, 74%);
-        border-color: hsla(var(--tag-h), 60%, 60%, 0.35);
-    }
-    :global(.dark) .tag-chip:hover {
-        border-color: hsl(var(--tag-h), 60%, 60%);
-    }
-    .tag-more {
-        position: absolute;
-        right: 0;
-        top: 0;
-        font-size: 11px;
-        line-height: 1.5;
-        padding: 0 7px;
-        border-radius: 999px;
-        background-color: var(--tertiary-color);
-        border: 1px solid var(--border-color);
-        box-shadow: none;
-    }
-    /* [+n] 클릭 시 전체 태그 말풍선 */
+    .tag-chip:hover { border-color:var(--accent-color); }
     .tag-popover {
-        position: absolute;
-        top: calc(100% + 4px);
-        right: 0;
-        z-index: 40;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-        max-width: 100%;
-        padding: 0.5rem;
-        background-color: var(--popup-bg-color);
-        border: 1px solid var(--border-color);
-        border-radius: 0.5rem;
-        box-shadow: var(--shadow-popup);
+        display:flex;
+        flex-wrap:wrap;
+        gap:4px;
+        position:absolute;
+        bottom:calc(100% + 6px);
+        right:0;
+        width:100%;
+        max-height:45vh;
+        overflow:auto;
+        z-index:10;
+        padding:6px;
+        background:var(--popup-bg-color);
+        border:1px solid var(--border-color);
+        box-shadow:var(--shadow-popup);
     }
-
-    /* 섹션 루트로 드롭: 목록 영역 전체를 테두리로 표시 (배경은 생략 — 영역이 넓어 과함) */
-    .drag-over-root {
-        outline: 2px dashed var(--accent-color);
-        outline-offset: -2px;
-        border-radius: 4px;
+    .search-view .tag-popover { top:calc(100% + 6px); bottom:auto; }
+    .drag-over-root, .drag-over-section {
+        outline:1px dashed var(--accent-color);
+        outline-offset:-1px;
+        background:var(--accent-tint);
     }
-
-    /* 드롭 대상 섹션: 흐려지는 대신 뚜렷한 테두리 + 배경 강조로 표시 */
-    .drag-over-section {
-        outline: 2px dashed var(--accent-color);
-        outline-offset: -2px;
-        background-color: var(--button-hover-bg-color);
-        opacity: 1;
-    }
-
-    /* ── Search Results ── */
-
-    .search-results {
-        flex: 1;
-        overflow-y: auto;
-        min-height: 0;
-    }
-
-    .search-status {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 0.25rem;
-        font-size: 0.75rem;
-        opacity: 0.6;
-        flex-shrink: 0;
-    }
-
-    .search-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 0.35rem 0.25rem;
-        font-size: 0.75rem;
-        font-weight: 600;
-        border-bottom: 1px solid var(--border-color);
-        flex-shrink: 0;
-    }
-
-    .search-clear {
-        border: 1px solid var(--border-color);
-        background: none;
-        cursor: pointer;
-        font-size: 1rem;
-        color: inherit;
-        padding: 0 0.35rem;
-        border-radius: 0.25rem;
-        box-shadow: none;
-        line-height: 1.2;
-    }
-    .search-clear:hover {
-        background-color: rgba(128, 128, 128, 0.2);
-        border-color: var(--hover-border-color);
-    }
-
-    .result-group {
-        margin-bottom: 0.25rem;
-    }
-
+    .search-results { flex:1; overflow:auto; }
+    .search-header, .search-status { padding:6px 12px; font-size:12px; color:var(--muted-fg); }
     .result-file {
-        padding: 0.25rem;
-        font-size: 0.8rem;
-        font-weight: 600;
-        opacity: 0.85;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        display:flex;
+        align-items:center;
+        gap:6px;
+        padding:4px 12px;
+        font-weight:600;
+        color:var(--reverse-primary-color);
     }
-
-    .result-file.text-hidden {
-        color: var(--reverse-third-color);
-        font-style: italic;
-    }
-
-    .result-file-path {
-        font-weight: 400;
-        opacity: 0.5;
-        font-size: 0.7rem;
-        margin-left: 0.25rem;
-    }
-
+    .result-file.text-hidden { color:var(--reverse-third-color); font-style:italic; }
+    .result-file-path { font-size:11px; color:var(--muted-fg); font-weight:400; }
     .result-line {
-        display: flex;
-        align-items: baseline;
-        gap: 0.375rem;
-        width: 100%;
-        padding: 0.2rem 0.25rem 0.2rem 0.75rem;
-        border: none;
-        background: none;
-        color: inherit;
-        cursor: pointer;
-        text-align: left;
-        font-size: 0.78rem;
-        border-radius: 0.2rem;
-        box-shadow: none;
-        transition: background-color 0.1s;
+        display:flex;
+        align-items:center;
+        gap:8px;
+        width:100%;
+        padding:3px 10px 3px 16px;
+        text-align:left;
+        border:0;
+        border-radius:0;
+        background:transparent;
     }
-    .result-line:hover {
-        background-color: rgba(128, 128, 128, 0.15);
-    }
-    .result-line.active {
-        background-color: rgba(13, 124, 135, 0.3);
-    }
-    .result-line:hover .result-linenum,
-    .result-line.active .result-linenum {
-        opacity: 0.8;
-    }
-
-    .result-linenum {
-        flex-shrink: 0;
-        opacity: 0.45;
-        font-size: 0.7rem;
-        min-width: 2rem;
-    }
-
-    .result-text {
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
+    .result-line:hover { background:var(--list-hover); }
+    .result-line.active { background:var(--list-selected); color:var(--list-selected-text); }
+    .result-linenum { flex:none; color:var(--muted-fg); font:12px var(--font-mono); }
+    .result-line.active .result-linenum { color:inherit; }
 </style>

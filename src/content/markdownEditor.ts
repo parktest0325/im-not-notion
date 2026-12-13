@@ -1,5 +1,5 @@
 // CMS-04. The workspace editor and Hugo's existing preview use the same Markdown extensions.
-import { EditorView, keymap, drawSelection, Decoration, ViewPlugin } from "@codemirror/view";
+import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, Decoration, ViewPlugin } from "@codemirror/view";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 import { EditorSelection, RangeSetBuilder } from "@codemirror/state";
 import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from "@codemirror/commands";
@@ -7,6 +7,7 @@ import { indentUnit, syntaxHighlighting, HighlightStyle, syntaxTree, LanguageDes
 import type { Language } from "@codemirror/language";
 import { search, searchKeymap } from "@codemirror/search";
 import { markdown } from "@codemirror/lang-markdown";
+import { yamlFrontmatter } from "@codemirror/lang-yaml";
 import { languages } from "@codemirror/language-data";
 import { tags } from "@lezer/highlight";
 import { StyleModule } from "style-mod";
@@ -18,8 +19,7 @@ const innTheme = EditorView.theme({
     color: "var(--reverse-primary-color)",
     height: "100%",
     fontSize: "inherit",
-    border: "1px solid var(--border-color)",
-    borderRadius: "8px",
+    border: "none",
   },
   "&.cm-focused": {
     outline: "none",
@@ -30,27 +30,42 @@ const innTheme = EditorView.theme({
     overflow: "auto",
   },
   ".cm-content": {
-    padding: "1rem",
+    padding: "6px 0 28px",
     whiteSpace: "pre-wrap",
     wordBreak: "break-all",
     // drawSelection이 .cm-cursor를 그리므로 네이티브 캐럿은 숨김
     caretColor: "transparent",
   },
   ".cm-line": {
-    padding: "0",
+    padding: "0 14px 0 0",
   },
+  // B50. Keep the same left edge for preview and editor, including wrapped lines.
   ".cm-gutters": {
-    display: "none",
+    border: "none",
+    background: "var(--content-bg-color)",
+    color: "var(--line-number)",
+    userSelect: "none",
+  },
+  ".cm-lineNumbers .cm-gutterElement": {
+    minWidth: "var(--editor-indent)",
+    padding: "0 17px 0 4px",
+  },
+  ".cm-activeLineGutter": {
+    background: "var(--line-focus)",
+    color: "var(--reverse-primary-color)",
+  },
+  ".cm-line.cm-activeLine": {
+    background: "var(--line-focus)",
   },
   ".cm-cursor": {
-    borderLeftColor: "var(--accent-color)",
-    borderLeftWidth: "3px",
+    borderLeftColor: "var(--reverse-primary-color)",
+    borderLeftWidth: "2px",
   },
   ".cm-selectionBackground": {
-    backgroundColor: "rgba(45, 212, 191, 0.22) !important",
+    backgroundColor: "var(--selection-inactive) !important",
   },
   "&.cm-focused .cm-selectionBackground": {
-    backgroundColor: "rgba(45, 212, 191, 0.3) !important",
+    backgroundColor: "var(--selection) !important",
   },
   // 선택 레이어를 콘텐츠 위로 — 기본(-2)에서는 코드블록 줄의 불투명
   // 배경에 가려 선택 영역이 보이지 않는다 (색이 반투명이라 텍스트 위에 얹혀도 자연스러움)
@@ -125,23 +140,8 @@ const innTheme = EditorView.theme({
   ".cm-img-code-text": {
     color: "var(--reverse-third-color)",
   },
-  // ``` 코드블록 줄 배경 (배경과 구분되도록 테두리 포함)
   ".cm-codeblock-line": {
     backgroundColor: "var(--code-block-bg)",
-    borderLeft: "1px solid var(--code-block-border)",
-    borderRight: "1px solid var(--code-block-border)",
-    paddingLeft: "0.75rem",
-    paddingRight: "0.75rem",
-  },
-  ".cm-codeblock-first": {
-    borderTop: "1px solid var(--code-block-border)",
-    borderTopLeftRadius: "8px",
-    borderTopRightRadius: "8px",
-  },
-  ".cm-codeblock-last": {
-    borderBottom: "1px solid var(--code-block-border)",
-    borderBottomLeftRadius: "8px",
-    borderBottomRightRadius: "8px",
   },
   // 호버 시 나타나는 코드 편집 버튼
   ".cm-img-code-btn": {
@@ -215,23 +215,24 @@ export const innHighlight = HighlightStyle.define([
   { tag: tags.strong, fontWeight: "700" },
   { tag: tags.emphasis, fontStyle: "italic" },
   { tag: tags.strikethrough, textDecoration: "line-through" },
-  { tag: [tags.link, tags.url], color: "var(--accent-color)" },
+  { tag: [tags.link, tags.url], color: "var(--accent-strong)" },
   { tag: tags.quote, color: "var(--code-comment)" },
   { tag: tags.keyword, color: "var(--code-keyword)" },
   { tag: [tags.string, tags.special(tags.string)], color: "var(--code-string)" },
-  { tag: [tags.comment, tags.meta], color: "var(--code-comment)", fontStyle: "italic" },
+  { tag: tags.comment, color: "var(--code-comment)", fontStyle: "italic" },
+  { tag: tags.meta, color: "var(--muted-fg)" },
   { tag: [tags.number, tags.bool, tags.atom], color: "var(--code-number)" },
   { tag: [tags.function(tags.variableName), tags.function(tags.propertyName), tags.className], color: "var(--code-fn)" },
   { tag: [tags.typeName, tags.standard(tags.tagName), tags.tagName], color: "var(--code-type)" },
   { tag: tags.propertyName, color: "var(--code-prop)" },
   { tag: tags.operator, color: "var(--code-operator)" },
-  { tag: tags.punctuation, color: "var(--code-comment)" },
+  { tag: tags.punctuation, color: "var(--muted-fg)" },
   // ```tree 박스 문자 전용 (macroName 태그를 커넥터 색으로 전용)
   { tag: tags.macroName, color: "var(--accent-color)" },
 ]);
 
 // ```tree 전용 미니 하이라이터: 박스 문자(├ └ │ ─ …)와 ASCII 커넥터(+ - |)는
-// 액센트 teal, `xhci/` 처럼 /로 끝나는 디렉토리 이름은 타입 색으로 표시
+// 강조색, `xhci/` 처럼 /로 끝나는 디렉토리 이름은 타입 색으로 표시
 const treeLanguage = StreamLanguage.define({
   token(stream) {
     if (stream.match(/^[│├└┌┬┴┼─┐┤┘┃┣┗┏━+|-]+/)) return "macroName";
@@ -301,10 +302,7 @@ function buildCodeBlockDecorations(view: EditorView): DecorationSet {
         const endLine = view.state.doc.lineAt(node.to).number;
         for (let l = startLine; l <= endLine; l++) {
           const line = view.state.doc.line(l);
-          const cls = "cm-codeblock-line"
-            + (l === startLine ? " cm-codeblock-first" : "")
-            + (l === endLine ? " cm-codeblock-last" : "");
-          builder.add(line.from, line.from, Decoration.line({ class: cls }));
+          builder.add(line.from, line.from, Decoration.line({ class: "cm-codeblock-line" }));
         }
         return false;
       },
@@ -334,13 +332,16 @@ const codeBlockPlugin = ViewPlugin.fromClass(
 export function markdownExtensions() {
   return [
     innTheme,
+    lineNumbers(),
+    highlightActiveLineGutter(),
+    highlightActiveLine(),
     history(),
-    markdown({
+    yamlFrontmatter({ content: markdown({
       codeLanguages: (info) => {
         const resolved = resolveFenceLanguage(info);
         return resolved?.lang ?? resolved?.desc ?? null;
       },
-    }),
+    }) }),
     syntaxHighlighting(innHighlight),
     codeBlockPlugin,
     search(),

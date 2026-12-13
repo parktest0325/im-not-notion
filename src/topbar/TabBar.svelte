@@ -1,6 +1,7 @@
 <script lang="ts">
   import { afterUpdate, onMount, onDestroy } from "svelte";
-  import { ChevronDown } from "lucide-svelte";
+  import { ChevronDown, X } from "lucide-svelte";
+  import MarkdownIcon from "../resource/MarkdownIcon.svelte";
   import { openTabs, relativeFilePath, selectedCursor, pushClosedTab, popClosedTab } from "../stores";
   import { registerAction, unregisterAction } from "../shortcut";
   import { session } from "../workspace/session";
@@ -19,13 +20,11 @@
     }
   }
 
-  /** "/blog/my-post/_index.md" → "my-post", "/blog/foo.md" → "foo" */
+  // B50. Keep extensions visible and distinguish folder index files by their parent.
   function displayName(path: string): string {
     const parts = path.split("/").filter(Boolean);
-    if (parts[parts.length - 1] === "_index.md") {
-      return parts[parts.length - 2] ?? path;
-    }
-    return (parts[parts.length - 1] ?? path).replace(/\.md$/, "");
+    const name = parts.at(-1) ?? path;
+    return name === "_index.md" || name === "index.md" ? parts.slice(-2).join("/") : name;
   }
 
   function activate(path: string) {
@@ -74,17 +73,25 @@
     }
   }
 
-  // 오버플로 감지 + 활성 탭이 바뀌면 보이는 위치로 스크롤
   let prevActive = "";
-  afterUpdate(() => {
+  let lastWidth = 0;
+  function alignTabs() {
     if (!tabsEl) return;
-    const ov = tabsEl.scrollWidth > tabsEl.clientWidth + 1;
+    const width = tabsEl.clientWidth;
+    const ov = tabsEl.scrollWidth > width + 1;
     if (ov !== overflowing) overflowing = ov;
-    if ($relativeFilePath !== prevActive) {
+    if ($relativeFilePath !== prevActive || width !== lastWidth) {
       prevActive = $relativeFilePath;
+      lastWidth = width;
       tabsEl.querySelector<HTMLElement>(".tab.active")
         ?.scrollIntoView({ inline: "nearest", block: "nearest" });
     }
+  }
+  afterUpdate(alignTabs);
+  onMount(() => {
+    const observer = new ResizeObserver(alignTabs);
+    if (tabsEl) observer.observe(tabsEl);
+    return () => observer.disconnect();
   });
 
   // Mod+Shift+T: 최근 닫은 탭 복원 (LIFO)
@@ -107,7 +114,7 @@
 <svelte:window on:click={onWindowClick} />
 
 <div class="tabbar-wrap">
-  <div class="tabbar" bind:this={tabsEl} on:wheel|nonpassive={onWheel}>
+  <div class="tabbar" role="tablist" aria-label="열린 글" bind:this={tabsEl} on:wheel|nonpassive={onWheel}>
     {#each $openTabs as tab (tab)}
       <div
         class="tab"
@@ -121,15 +128,20 @@
         on:auxclick={(e) => onAuxClick(e, tab)}
         on:mousedown={(e) => { if (e.button === 1) e.preventDefault(); }}
       >
+        <MarkdownIcon />
         <span class="tab-name">{displayName(tab)}</span>
-        <button class="tab-close" title="Close" on:click|stopPropagation={() => closeTab(tab)}>×</button>
+        <button class="tab-close" class:modified={$dirty && tab === $relativeFilePath}
+          title={$dirty && tab === $relativeFilePath ? "저장하지 않은 변경 사항" : "탭 닫기"}
+          aria-label={displayName(tab) + " 탭 닫기"} on:click|stopPropagation={() => closeTab(tab)}>
+          <X size={15}/>
+        </button>
       </div>
     {/each}
   </div>
 
   {#if overflowing || showList}
     <div class="tab-overflow">
-      <button class="overflow-btn" title="All tabs" on:click={() => (showList = !showList)}>
+      <button class="overflow-btn" title="열린 글 목록" aria-label="열린 글 목록" on:click={() => (showList = !showList)}>
         <ChevronDown size={14} />
       </button>
       {#if showList}
@@ -148,11 +160,11 @@
             >
               <button class="tab-list-name btn-plain hover-surface" title={tab}
                 on:click={() => { activate(tab); showList = false; }}>{displayName(tab)}</button>
-              <button class="tab-list-close btn-plain" title="Close" on:click={() => closeTab(tab)}>×</button>
+              <button class="tab-list-close btn-plain" title="탭 닫기" on:click={() => closeTab(tab)}>×</button>
             </div>
           {/each}
           {#if $openTabs.length === 0}
-            <div class="tab-list-empty">No open tabs</div>
+            <div class="tab-list-empty">열린 글이 없습니다.</div>
           {/if}
         </div>
       {/if}
@@ -185,57 +197,56 @@
   }
 
   .tab {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 0 6px 0 10px;
-    max-width: 160px;
-    min-width: 96px; /* 이름이 짧아도 탭이 너무 작아지지 않게 */
-    flex-shrink: 0;
-    font-size: 13px;
-    color: var(--reverse-secondary-color);
-    border-right: 1px solid var(--border-color);
-    border-top: 2px solid transparent;
-    cursor: pointer;
-    white-space: nowrap;
+    display:flex;
+    align-items:center;
+    gap:7px;
+    padding:0 7px 0 11px;
+    max-width:210px;
+    min-width:108px;
+    flex:none;
+    font-size:13px;
+    background-color:var(--tab-bg);
+    color:var(--muted-fg);
+    border-right:1px solid var(--border-color);
+    border-bottom:1px solid var(--border-color);
+    cursor:pointer;
+    white-space:nowrap;
   }
-  .tab:hover {
-    background-color: var(--button-hover-bg-color);
-  }
+  .tab:hover { background-color:var(--button-hover-bg-color); }
   .tab.active {
-    background-color: var(--content-bg-color);
-    color: var(--reverse-primary-color);
-    border-top-color: var(--accent-color);
+    background-color:var(--content-bg-color);
+    color:var(--reverse-primary-color);
+    border-bottom-color:transparent;
+    box-shadow:inset 0 2px 0 var(--accent-color);
   }
-
   .tab-name {
-    flex: 1;
-    min-width: 0;
-    text-align: left;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-family: var(--font-mono);
+    flex:1;
+    min-width:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
   }
-
   .tab-close {
-    flex-shrink: 0;
-    border: none;
-    background: none;
-    box-shadow: none;
-    padding: 0 3px;
-    font-size: 13px;
-    line-height: 1;
-    border-radius: 3px;
-    color: inherit;
-    opacity: 0;
+    flex:none;
+    display:grid;
+    place-items:center;
+    width:20px;
+    height:20px;
+    border:none;
+    background:none;
+    padding:0;
+    border-radius:4px;
+    color:inherit;
+    opacity:0;
   }
-  .tab:hover .tab-close,
-  .tab.active .tab-close {
-    opacity: 0.6;
-  }
-  .tab-close:hover {
-    opacity: 1 !important;
-    background-color: var(--tertiary-color);
+  .tab:hover .tab-close, .tab.active .tab-close, .tab-close:focus-visible { opacity:1; }
+  .tab-close:hover { background-color:var(--button-hover-bg-color); }
+  .modified:not(:hover) :global(svg) { display:none; }
+  .modified:not(:hover)::before {
+    content:"";
+    width:8px;
+    height:8px;
+    border-radius:50%;
+    background:currentColor;
   }
 
   /* 오버플로 시 전체 탭 목록 */

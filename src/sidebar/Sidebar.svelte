@@ -1,86 +1,128 @@
 <script lang="ts">
-  export let isMenuOpen: boolean;
-  export let toggleMenu: () => void;
+  // B50. The activity bar and the two views share the same mounted session.
+  import { onMount } from "svelte";
+  import { Files, Search, Settings, Monitor, Moon, Sun } from "lucide-svelte";
   import type { ConnectionAction, ConnectionMenuState } from "../workspace/connections";
   import type { WorkspaceInfo } from "../types/generated";
   import ConnectionMenu from "../workspace/ConnectionMenu.svelte";
-  import { PanelLeftClose, Settings } from "lucide-svelte";
+  import FileControlSection from "./FileControlSection.svelte";
+  import { currentTheme, cycleTheme } from "../theme";
+
   export let menu: ConnectionMenuState;
   export let site: WorkspaceInfo | undefined;
   export let leaveWorkspace: (action: ConnectionAction) => void;
-  import FileControlSection from "./FileControlSection.svelte";
-  import LogoSVG from '../resource/LogoSVG.svelte';
-  import { currentTheme, cycleTheme } from "../theme";
+
+  const compact = window.matchMedia("(max-width: 660px)");
+  let narrow = compact.matches;
+  let expanded = true;
+  let overlay = false;
+  let searchView = false;
+  $: visible = narrow ? overlay : expanded;
+
+  onMount(() => {
+    function resize() {
+      narrow = compact.matches;
+      overlay = false;
+    }
+    compact.addEventListener("change", resize);
+    return () => compact.removeEventListener("change", resize);
+  });
+
+  function selectView(search: boolean) {
+    const next = !visible || search !== searchView;
+    if (narrow) overlay = next;
+    else expanded = next;
+    searchView = search;
+  }
+
+  $: themeLabel = { system: "시스템", light: "밝게", dark: "어둡게" }[$currentTheme];
 </script>
 
-<div
-  class={`flex flex-col h-full transition-[width] duration-300 overflow-hidden ${isMenuOpen ? "w-72" : "w-0"}`}
-  style="flex-shrink: 0; background-color: var(--sidebar-bg-color);"
->
-  <div class="flex items-center justify-between p-4" style="background-color: var(--sidebar-bg-color);">
-    {#if isMenuOpen}
-      <LogoSVG />
-      <button on:click={toggleMenu} aria-label="사이드바 접기" class="text-lg w-6 h-6">
-        <PanelLeftClose size="100%" />
-      </button>
-    {/if}
-  </div>
-  {#if isMenuOpen}
-    <ConnectionMenu {menu} change={leaveWorkspace}/>
-  {/if}
+<nav class="activity-bar" aria-label="작업 표시줄">
+  <button class="activity-item" aria-label="탐색기" title={visible && !searchView ? "탐색기 접기" : "탐색기"}
+    aria-pressed={visible && !searchView} aria-controls="side-panel" on:click={() => selectView(false)}>
+    <Files />
+  </button>
+  <button class="activity-item" aria-label="검색 보기" title={visible && searchView ? "검색 접기" : "검색"}
+    aria-pressed={visible && searchView} aria-controls="side-panel" disabled={!site} on:click={() => selectView(true)}>
+    <Search />
+  </button>
   {#if site}
-    <div class="px-4 pb-2">
-      {#await import("./Buttons.svelte") then controls}
-        <svelte:component this={controls.default} {site} />
-      {/await}
-    </div>
-    <div class="flex-1 min-h-0 px-3 py-1 min-w-72"><FileControlSection /></div>
-  {:else}
-    <div class="flex-grow"></div>
+    {#await import("./Buttons.svelte") then tools}
+      <svelte:component this={tools.default} {site} />
+    {/await}
   {/if}
-  <!-- 연결 상태는 하단 StatusBar로 이동 -->
-  <div class="p-4 flex items-center justify-end">
-    <button class="mr-auto flex gap-2 items-center" disabled={menu.busy} on:click={() => leaveWorkspace("manage")}>
-      <Settings size={15} /> 연결 관리
+  <div class="activity-bottom">
+    <button class="activity-item" aria-label={"테마 변경 · " + themeLabel} title={"테마 변경 · " + themeLabel} on:click={cycleTheme}>
+      {#if $currentTheme === "system"}<Monitor />{:else if $currentTheme === "light"}<Sun />{:else}<Moon />{/if}
     </button>
-    <button
-      on:click={cycleTheme}
-      class="theme-btn"
-      title={$currentTheme === "system" ? "Theme: System" : $currentTheme === "light" ? "Theme: Light" : "Theme: Dark"}
-    >
-      {#if $currentTheme === "system"}
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
-        </svg>
-      {:else if $currentTheme === "light"}
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-        </svg>
-      {:else}
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
-        </svg>
-      {/if}
+    <button class="activity-item" aria-label="연결 관리" title="연결 관리" disabled={menu.busy} on:click={() => leaveWorkspace("manage")}>
+      <Settings />
     </button>
   </div>
-</div>
+</nav>
+
+{#if narrow && overlay}
+  <button class="scrim" aria-label="사이드바 닫기" on:click={() => overlay = false}></button>
+{/if}
+<aside id="side-panel" class="side-panel" class:narrow hidden={!visible} aria-label={searchView ? "검색" : "탐색기"}>
+  <div class="panel-head">
+    <span>{searchView ? "검색" : "탐색기"}</span>
+    <ConnectionMenu {menu} change={leaveWorkspace} />
+  </div>
+  {#if site}
+    <FileControlSection bind:searchView {visible} on:open={() => overlay = false} />
+  {/if}
+</aside>
 
 <style>
-  .theme-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 26px;
-    height: 26px;
-    border-radius: 0.25rem;
-    border: 1px solid var(--border-color);
-    background: none;
-    cursor: pointer;
-    padding: 0;
-    box-shadow: none;
+  .activity-bar {
+    display:flex;
+    flex-direction:column;
+    flex:0 0 48px;
+    min-height:0;
+    overflow-y:auto;
+    scrollbar-width:none;
+    background:var(--activity-bg);
   }
-  .theme-btn:hover {
-    background-color: var(--button-hover-bg-color);
-    border-color: var(--hover-border-color);
+  .activity-bottom { margin-top:auto; }
+  .side-panel {
+    display:flex;
+    flex-direction:column;
+    width:clamp(214px,24vw,310px);
+    min-height:0;
+    flex:none;
+    background:var(--sidebar-bg-color);
+    border-right:1px solid var(--border-color);
+  }
+  .side-panel[hidden] { display:none; }
+  .panel-head {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    flex:0 0 var(--tab-height);
+    padding:0 8px 0 18px;
+    gap:12px;
+    font-size:12px;
+    color:var(--reverse-secondary-color);
+  }
+  .panel-head > span { flex:none; }
+  .scrim {
+    position:absolute;
+    z-index:29;
+    inset:0 0 23px 48px;
+    padding:0;
+    border:0;
+    border-radius:0;
+    background:#0002;
+  }
+  .side-panel.narrow {
+      position:absolute;
+      z-index:30;
+      left:48px;
+      top:0;
+      bottom:23px;
+      width:min(268px,calc(100vw - 48px));
+      box-shadow:3px 0 10px #0002;
   }
 </style>

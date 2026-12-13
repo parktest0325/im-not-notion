@@ -1,4 +1,4 @@
-"""B45–B49. Windows-only release check with isolated content, settings and two loopback SFTP homes.
+"""B45–B50. Windows-only release check with isolated content, settings and two loopback SFTP homes.
 
 Run 'npm run tauri build -- --no-bundle' first. Requires Python playwright and paramiko.
 Uses the application's own WebView2 runtime. No separate browser installation or real login.
@@ -185,7 +185,9 @@ class Editor:
         self.connected(name)
 
     def find(self, text):
+        self.button("검색 보기").click()
         search = self.field("본문 검색")
+        expect(search).to_be_focused()
         search.fill(text)
         search.press("Enter")
         self.page.locator(".result-line").first.click()
@@ -203,10 +205,56 @@ class Editor:
         mouse.up()
 
 
+def check_theme(ui):
+    # B50. The rail stays reachable when collapsed. Both views keep the same session.
+    files, search = ui.button("탐색기"), ui.button("검색 보기")
+    expect(files).to_have_attribute("aria-pressed", "true")
+    files.click()
+    expect(ui.tree).not_to_be_visible()
+    expect(ui.button("연결 관리")).to_be_visible()
+    search.click()
+    box = ui.field("본문 검색")
+    expect(box).to_be_focused()
+    box.fill("본문 확인")
+    box.press("Enter")
+    expect(ui.page.locator(".result-line")).to_have_count(1)
+    files.click()
+    expect(ui.tree).to_be_visible()
+    search.click()
+    expect(box).to_have_value("본문 확인")
+    expect(ui.page.locator(".result-line")).to_have_count(1)
+    box.press("Escape")
+    expect(ui.tree).to_be_visible()
+    # A narrow overlay closes when a file opens. Returning to the wide layout restores the panel.
+    viewport = ui.page.evaluate("() => ({width: window.innerWidth, height: window.innerHeight})")
+    ui.page.set_viewport_size({"width": 620, "height": 480})
+    expect(ui.tree).not_to_be_visible()
+    files.click()
+    ui.item("entry.md").click()
+    expect(ui.tree).not_to_be_visible()
+    expect(ui.selected).to_have_attribute("title", "/entry.md")
+    ui.page.set_viewport_size(viewport)
+    expect(ui.tree).to_be_visible()
+    # Existing theme choices work immediately, without reloading or dropping the selected file.
+    ui.page.emulate_media(color_scheme="dark")
+    expect(ui.page.locator("body")).to_have_css("background-color", "rgb(30, 30, 30)")
+    ui.page.emulate_media(color_scheme="light")
+    expect(ui.page.locator("body")).to_have_css("background-color", "rgb(255, 255, 255)")
+    ui.button("테마 변경 · 시스템").click()
+    ui.page.emulate_media(color_scheme="dark")
+    expect(ui.page.locator("body")).to_have_css("background-color", "rgb(255, 255, 255)")
+    ui.button("테마 변경 · 밝게").click()
+    ui.page.emulate_media(color_scheme="light")
+    expect(ui.page.locator("body")).to_have_css("background-color", "rgb(30, 30, 30)")
+    expect(ui.selected).to_have_attribute("title", "/entry.md")
+    expect(ui.page.locator(".preview-body [data-number]").first).to_have_attribute("data-number", "1")
+
+
 def check_editor(ui, folder, port):
     # B46. A collapsed folder survives OR filtering and vanishes under AND.
     ui.connected("innk")
     ui.check_site("http://127.0.0.1:8082/")
+    check_theme(ui)
     ui.find("본문 확인")
     ui.check_site("http://127.0.0.1:8082/blog/entry/")
     expect(ui.selected).to_have_attribute("title", "/entry.md")
@@ -249,16 +297,31 @@ def check_editor(ui, folder, port):
     expect(ui.page.locator("aside[aria-label='글 속성']")).to_have_count(0)
     ui.check_site("http://127.0.0.1:8082/blog/notes/entry/")
     code = ui.page.locator(".cm-content")
+    expect(ui.page.locator(".cm-lineNumbers")).to_be_visible()
+    expect(ui.page.locator(".cm-activeLine")).to_have_count(1)
     code.press("Control+End")
+    expect(ui.page.locator(".statusbar .position")).to_contain_text("열 1")
     ui.page.keyboard.insert_text("이동 후 저장")
+    expect(ui.page.locator(".tab-close.modified")).to_have_count(1)
     status = ui.page.locator(".statusbar")
     expect(status).to_contain_text("변경 사항 있음")
+    # B50. Do not recreate the editor or lose unsaved text and the caret on a theme switch.
+    caret = status.locator(".position").inner_text()
+    ui.button("테마 변경 · 어둡게").click()
+    expect(ui.page.locator("body")).to_have_css("background-color", "rgb(255, 255, 255)")
+    expect(code).to_contain_text("이동 후 저장")
+    expect(status.locator(".position")).to_have_text(caret)
+    expect(ui.page.locator(".tab-close.modified")).to_have_count(1)
+    ui.button("테마 변경 · 시스템").click()
+    ui.button("테마 변경 · 밝게").click()
+    expect(ui.page.locator("body")).to_have_css("background-color", "rgb(30, 30, 30)")
     with ui.page.expect_file_chooser() as chooser:
         ui.button("이미지").click()
     chooser.value.set_files(content / "notes/entry.assets/sample.png")
     expect(code).to_contain_text("entry.assets/")
     ui.button("저장").click()
     expect(status.get_by_text("저장됨", exact=True)).to_be_visible()
+    expect(ui.page.locator(".tab-close.modified")).to_have_count(0)
     saved = (content / "notes/entry.md").read_text(encoding="utf8")
     assert "이동 후 저장" in saved and "entry.assets/" in saved
     assert not (content / "entry.md").exists()
@@ -268,6 +331,18 @@ def check_editor(ui, folder, port):
     expect(ui.selected).to_have_attribute("title", "/entry.md")
     assert (content / "entry.assets/sample.png").is_file()
     ui.check_site("http://127.0.0.1:8082/blog/entry/")
+    # B50. Switching to Explorer directly must reveal a result in a collapsed folder.
+    if ui.item("notes/example.md").is_visible():
+        ui.item("notes").click()
+    expect(ui.item("notes/example.md")).not_to_be_visible()
+    ui.button("검색 보기").click()
+    ui.field("본문 검색").fill("예제")
+    ui.field("본문 검색").press("Enter")
+    ui.page.locator(".result-line").first.click()
+    expect(ui.selected).to_have_attribute("title", "/notes/example.md")
+    ui.button("탐색기").click()
+    expect(ui.item("notes/example.md")).to_be_visible()
+    expect(ui.item("notes/example.md")).to_have_attribute("aria-current", "page")
     ui.button("새 폴더").click()
     ui.field("폴더 경로").fill("새폴더")
     ui.button("만들기").click()
@@ -319,18 +394,39 @@ def check_editor(ui, folder, port):
     ui.check_site("https://remote.example/blog/remote/")
 
 
+@contextmanager
+def test_workspace():
+    tmp = tempfile.TemporaryDirectory(dir=ROOT / "src-tauri/target", prefix="editor-ui-")
+    folder = Path(tmp.name).resolve()
+    assert folder.parent == BINARY.parents[1].resolve()
+    try:
+        yield folder
+    finally:
+        # WebView2 may still finish writing its isolated profile after the app has exited.
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                tmp.cleanup()
+                break
+            except OSError as error:
+                if error.winerror not in (5, 32, 145) or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
+
+
 def main():
     if os.name != "nt" or not BINARY.is_file():
         raise SystemExit("Build the Windows release first (npm run tauri build -- --no-bundle).")
-    with tempfile.TemporaryDirectory(dir=ROOT / "src-tauri/target", prefix="editor-ui-") as tmp:
-        folder = Path(tmp).resolve()
-        assert folder.parent == BINARY.parents[1].resolve()
+    with test_workspace() as folder:
         seed(folder)
         with fixture(folder / "remote") as port, fixture(folder / "legacy") as legacy, sync_playwright() as pw:
             with editor(pw, folder) as ui:
                 check_editor(ui, folder, port)
             with editor(pw, folder) as ui:
                 ui.connected("개발 서버")
+                expect(ui.button("테마 변경 · 어둡게")).to_be_visible()
+                ui.button("테마 변경 · 어둡게").click()
+                expect(ui.button("테마 변경 · 시스템")).to_be_visible()
                 ui.find("Remote innk")
                 expect(ui.button("원격 파일 탐색기")).to_be_enabled()
                 ui.register("기존 서버", legacy)
@@ -352,7 +448,7 @@ def main():
             with editor(pw, folder) as ui:
                 ui.connected("기술 노트")
                 ui.find("일반 문서")
-        print("B45–B49 Windows OK - connections, search, moves, current URLs, tab actions and saved files")
+    print("B45–B50 Windows OK - connections, search, moves, current URLs, tabs, saves and theme")
 
 
 if __name__ == "__main__":

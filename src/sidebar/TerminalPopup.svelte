@@ -3,6 +3,7 @@
   import { invoke, Channel } from "@tauri-apps/api/core";
   import { onDestroy, tick } from "svelte";
   import { addToast } from "../stores";
+  import { darkTheme } from "../theme";
   import { Terminal } from "@xterm/xterm";
   import { FitAddon } from "@xterm/addon-fit";
   import { TerminalInputController } from "./terminal/TerminalInputController";
@@ -17,6 +18,22 @@
   let inputController: TerminalInputController | null = null;
   let started = false;
   let fontSize = 14;
+
+  // B50. Refresh the xterm palette even if the OS changes while the terminal is open.
+  function terminalColors() {
+    const cs = getComputedStyle(document.documentElement);
+    return {
+      background: cs.getPropertyValue("--terminal-bg").trim(),
+      foreground: cs.getPropertyValue("--terminal-fg").trim(),
+      cursor: cs.getPropertyValue("--terminal-cursor").trim(),
+      selectionBackground: cs.getPropertyValue("--selection").trim(),
+    };
+  }
+
+  const stopTheme = darkTheme.subscribe(() => {
+    if (terminal) terminal.options.theme = terminalColors();
+  });
+  onDestroy(stopTheme);
 
   function changeFontSize(delta: number) {
     fontSize = Math.max(8, Math.min(32, fontSize + delta));
@@ -45,16 +62,11 @@
     await tick();
     if (!termContainer) return;
 
-    const cs = getComputedStyle(document.documentElement);
     terminal = new Terminal({
       cursorBlink: true,
       fontSize: 14,
       fontFamily: "'D2Coding', 'Menlo', 'Monaco', 'Courier New', monospace",
-      theme: {
-        background: cs.getPropertyValue("--terminal-bg").trim() || "#1e1e1e",
-        foreground: cs.getPropertyValue("--terminal-fg").trim() || "#d4d4d4",
-        cursor: cs.getPropertyValue("--terminal-cursor").trim() || "#d4d4d4",
-      },
+      theme: terminalColors(),
     });
 
     fitAddon = new FitAddon();
@@ -147,12 +159,18 @@
 
 <div class="terminal-popup">
   <Popup {show} closePopup={handleCloseBtn} showCloseBtn={true}>
-    <h3 class="text-lg font-bold">Terminal</h3>
+    <h3>터미널</h3>
     <div bind:this={termContainer} class="terminal-container"></div>
   </Popup>
 </div>
 
 <style>
+  h3 {
+    padding: 6px 8px;
+    font-size: 13px;
+    font-weight: 600;
+    border-bottom: 1px solid var(--border-color);
+  }
   .terminal-container {
     width: 100%;
     height: 60vh;

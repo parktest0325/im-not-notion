@@ -23,6 +23,7 @@ export function provideSession({ site, plugin_local_path }: OpenedWorkspace) {
     dirty,
     busy,
     properties: writable(false),
+    cursor: writable<{ line: number; column: number } | null>(null),
   };
   setContext(key, session);
   return session;

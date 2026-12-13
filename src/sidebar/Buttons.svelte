@@ -16,16 +16,16 @@
 </script>
 
 <div class="tools" role="group" aria-label="서버 도구">
-  <button disabled={!site.remote} on:click={() => bTerminal = true} title={"터미널" + sshHint} aria-label="터미널">
+  <button class="activity-item" disabled={!site.remote} on:click={() => bTerminal = true} title={"터미널" + sshHint} aria-label="터미널">
     <SquareTerminal size={17}/>
   </button>
-  <button disabled={!site.remote} on:click={() => bExplorer = true} title={"원격 파일 탐색기" + sshHint} aria-label="원격 파일 탐색기">
+  <button class="activity-item" disabled={!site.remote} on:click={() => bExplorer = true} title={"원격 파일 탐색기" + sshHint} aria-label="원격 파일 탐색기">
     <FolderOpen size={17}/>
   </button>
-  <button disabled={!site.hugo_tools} on:click={() => bPlugin = true} title={"플러그인" + hugoHint} aria-label="플러그인">
+  <button class="activity-item" disabled={!site.hugo_tools} on:click={() => bPlugin = true} title={"플러그인" + hugoHint} aria-label="플러그인">
     <Puzzle size={17}/>
   </button>
-  <button disabled={!site.hugo_tools} on:click={() => bReboot = true} title={"Hugo 재시작" + hugoHint} aria-label="Hugo 재시작">
+  <button class="activity-item" disabled={!site.hugo_tools} on:click={() => bReboot = true} title={"Hugo 재시작" + hugoHint} aria-label="Hugo 재시작">
     <Power size={17}/>
   </button>
 </div>
@@ -40,7 +40,10 @@
 {/if}
 
 <style>
-  .tools { display:flex; gap:4px; justify-content:space-between; min-width:245px; }
-  button { display:flex; justify-content:center; flex:1; padding:6px; }
-  button:disabled { opacity:.42; cursor:help; }
+  .tools { display:flex; flex-direction:column; }
+  .tools::before {
+    content:"";
+    margin:5px 11px;
+    border-top:1px solid #ffffff24;
+  }
 </style>

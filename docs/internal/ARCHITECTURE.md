@@ -121,8 +121,7 @@ src/
 │
 └── resource/
     ├── LogoSVG.svelte          # Logo SVG component
-    ├── InvaderOpen.svelte      # Space invader open icon
-    └── InvaderClose.svelte     # Space invader close icon
+    └── MarkdownIcon.svelte     # Shared Markdown marker for files, tabs and paths
 ```
 
 ### Backend (`src-tauri/`)

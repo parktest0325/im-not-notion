@@ -1,76 +1,64 @@
 <script lang="ts">
+  // B49, B50. Connection, save state and caret position belong to the active session.
+  import { Check, Circle, ChevronsLeftRight, FileCode2, Unplug } from "lucide-svelte";
   import { isConnected, activeServerName, lastSavedAt } from "../stores";
 
-  // B49. Keep save feedback outside the document's scrolling area.
   export let hasDocument: boolean;
   export let dirty: boolean;
+  export let cursor: { line: number; column: number } | null;
 
   function fmtTime(d: Date): string {
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 </script>
 
-<div class="statusbar">
-  <span class="item">
-    <span
-      class="dot"
-      class:pulse={$isConnected}
-      style="background-color: {$isConnected
-        ? 'var(--status-connected-color)'
-        : 'var(--status-disconnected-color)'}"
-    ></span>
-    {$isConnected ? "연결됨" : "연결 안 됨"}{$activeServerName ? ` · ${$activeServerName}` : ""}
+<footer class="statusbar">
+  <span class="connection" class:online={$isConnected} title={$activeServerName}>
+    {#if $isConnected}<ChevronsLeftRight size={15}/>{:else}<Unplug size={14}/>{/if}
+    <span>{$activeServerName || ($isConnected ? "연결됨" : "연결 안 됨")}</span>
   </span>
   {#if hasDocument}
     <span class="item saved" role="status">
       {#if dirty}
-        변경 사항 있음
+        <Circle size={10} fill="currentColor"/>변경 사항 있음
       {:else}
-        <span>저장됨</span>
-        {#if $lastSavedAt}<span>{fmtTime($lastSavedAt)}</span>{/if}
+        <Check size={14}/><span>저장됨</span>
+        {#if $lastSavedAt}<span class="stamp">{fmtTime($lastSavedAt)}</span>{/if}
       {/if}
     </span>
+    {#if cursor}<span class="item position">줄 {cursor.line}, 열 {cursor.column}</span>{/if}
+    <span class="item encoding">UTF-8</span>
+    <span class="item language"><FileCode2 size={14}/>Markdown</span>
   {/if}
-</div>
+</footer>
 
 <style>
   .statusbar {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
-    height: 24px;
-    padding: 0 0.75rem;
-    font-size: 11px;
-    background-color: var(--topbar-bg-color);
-    border-top: 1px solid var(--border-color);
-    color: var(--reverse-secondary-color);
-    flex-shrink: 0;
-    user-select: none;
+    display:flex;
+    align-items:center;
+    height:23px;
+    flex:none;
+    font-size:12px;
+    background:var(--status-bg);
+    padding-right:6px;
+    color:#fff;
+    user-select:none;
+    overflow:hidden;
   }
-  .item {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
+  .connection, .item {
+    display:inline-flex;
+    gap:5px;
+    align-items:center;
+    height:100%;
+    padding:0 9px;
+    white-space:nowrap;
+    flex:none;
   }
-  .saved {
-    margin-left: auto;
-    gap: 4px;
-  }
-  .dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 9999px;
-    display: inline-block;
-    margin-right: 6px;
-    flex-shrink: 0;
-  }
-  .dot.pulse {
-    animation: status-pulse 2s ease-in-out infinite;
-  }
-  @keyframes status-pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.45; }
-  }
+  .connection { flex:0 1 auto; min-width:0; margin-right:auto; background:var(--status-off); }
+  .connection.online { background:var(--status-on); }
+  .connection span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .connection :global(svg) { flex:none; }
+  .position { font-variant-numeric:tabular-nums; }
+  @media (max-width:640px) { .stamp, .encoding { display:none; } }
+  @media (max-width:470px) { .language { display:none; } }
 </style>

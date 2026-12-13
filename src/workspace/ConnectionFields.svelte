@@ -69,7 +69,7 @@
   fieldset > label,.row { display:grid; grid-template-columns:104px minmax(0,1fr); align-items:center; gap:10px; }
   label { font-size:13px; font-weight:500; }
   .input-row,button { display:flex; gap:6px; align-items:center; min-width:0; }
-  button { flex-shrink:0; padding:9px 12px; font-size:13px; }
-  input,select { min-width:0; width:100%; padding:8px 10px; font-weight:400; font-size:13px; color:var(--reverse-primary-color); border:1px solid var(--border-color); background:var(--input-bg-color); border-radius:6px; }
+  button { flex-shrink:0; padding:5px 10px; font-size:13px; }
+  input,select { min-width:0; width:100%; padding:5px 8px; font-weight:400; font-size:13px; color:var(--reverse-primary-color); border:1px solid var(--input-border); background:var(--input-bg-color); border-radius:2px; }
   p { font-size:12px; color:var(--text-color); line-height:1.55; }
 </style>

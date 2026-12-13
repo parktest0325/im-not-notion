@@ -1,5 +1,7 @@
 # im-not-notion
 
+INN은 VS Code 스타일의 Markdown 편집기입니다. 왼쪽 아이콘으로 탐색기와 본문 검색을 전환하고, 왼쪽 아래 테마 버튼으로 시스템 설정·밝은 화면·어두운 화면을 선택합니다. 선택은 다음 실행에도 유지됩니다.
+
 앱을 열면 마지막으로 사용한 서버에 로그인하거나 로컬 폴더를 다시 엽니다. 편집기 왼쪽 위의 **연결 메뉴 → 연결 추가**에서 SSH 서버와 폴더를 등록하세요. Hugo, innk, 일반 Markdown에서 같은 검색·태그 필터와 파일 트리를 사용합니다. 글과 폴더는 끌어 옮기고 우클릭으로 관리할 수 있습니다.
 
 탭 오른쪽의 **사이트 보기**를 누르면 선택한 글을 브라우저에서 엽니다. 연필을 누르거나 글을 더블 클릭하면 같은 자리에 이미지·글 속성·저장 아이콘이 나타납니다. 저장 여부는 아래 상태바에서 확인하세요.
@@ -8,7 +10,7 @@
 
 Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](https://git.dongkim.dev/blog/innk/-/blob/master/tools/local_preview/template/README.md)의 `start.cmd`를 실행하세요. 처음에는 innk가 열립니다. 테스트용 `INN.local.exe`도 연결 추가와 관리를 지원합니다. 목록과 최근 연결은 실행 파일 옆 `INN.local.client.json`에 저장합니다. 추가한 SSH 서버에 저장하면 실제 원격 파일이 변경됩니다.
 
-![서버에 연결한 innk의 글과 속성 편집 화면](./docs/static/guide-innk.png)
+![INN에서 여러 글을 탭으로 열어 편집하는 화면](./docs/static/guide-workbench.png)
 
 ## DOCS
 ### Guide — 사용자 가이드

@@ -12,328 +12,237 @@
   font-style: normal;
 }
 
+/* B50 · INN editor palette. Shared by the workbench, dialogs and CodeMirror. */
 :root {
-  /* ========== Background (surface hierarchy, 블로그 테마와 동일 계열) ========== */
-  --primary-color: #f8fafc;
-  --secondary-color: #f1f5f9;
-  --tertiary-color: #e2e8f0;
+  color-scheme: light;
+  --primary-color: #fff;
+  --secondary-color: #f3f3f3;
+  --tertiary-color: #e8e8e8;
+  --reverse-primary-color: #242424;
+  --reverse-secondary-color: #434343;
+  --reverse-third-color: #975503;
+  --reverse-third-color-selected: #7c4300;
+  --muted-fg: #626262;
+  --border-color: #dedede;
+  --hover-border-color: #888;
+  --input-bg-color: #fff;
+  --input-border: #cecece;
+  --accent-color: #007acc;
+  --accent-strong: #005a9e;
+  --accent-tint: #d6ebff;
+  --button-hover-bg-color: #e4e6e8;
+  --list-hover: #e8e8e8;
+  --list-selected: #cce5ff;
+  --list-selected-text: #152e45;
+  --activity-bg: #2c2c2c;
+  --activity-icon: #b3b3b3;
+  --tab-bg: #ececec;
+  --tab-strip: #f3f3f3;
+  --line-number: #6e7680;
+  --line-focus: #f3f5f7;
+  --selection: #add6ffac;
+  --selection-inactive: #c9d5e466;
+  --file-icon: #126fbd;
+  --folder-icon: #ae730e;
+  --success-color: #18794e;
+  --warning-color: #975503;
+  --error-color: #bd2424;
+  --info-color: #0067b8;
+  --toggle-off-bg: #b0b0b0;
+  --btn-cancel-bg: #5f6367;
+  --btn-cancel-hover-bg: #4a4d51;
+  --search-match-bg: #ffdc77a1;
+  --search-match-current-bg: #ffd36a;
+  --overlay-bg-color: #0004;
+  --scrollbar-thumb: #64646445;
+  --scrollbar-thumb-hover: #64646480;
+  --code-block-bg: #f6f8fa;
+  --code-keyword: #0000ff;
+  --code-string: #a31515;
+  --code-comment: #008000;
+  --code-number: #098658;
+  --code-fn: #795e26;
+  --code-type: #267f99;
+  --code-prop: #0451a5;
+  --code-operator: #333;
+  --terminal-bg: #ffffff;
+  --terminal-fg: #202020;
+  --terminal-cursor: #171717;
+}
 
-  /* ========== Foreground (text hierarchy, 이전 밝기 유지) ========== */
-  --reverse-primary-color: #1c1e21;
-  --reverse-secondary-color: #4a4f57;
-  /* 숨김 파일: 주황 계열 (Hide 버튼과 동일 계열, 이탤릭과 함께 사용) */
-  --reverse-third-color: #b45309;
-  --reverse-third-color-selected: #92400e;
+:root.dark {
+  color-scheme: dark;
+  --primary-color: #1e1e1e;
+  --secondary-color: #252526;
+  --tertiary-color: #333336;
+  --reverse-primary-color: #d4d4d4;
+  --reverse-secondary-color: #ccc;
+  --reverse-third-color: #e5b669;
+  --reverse-third-color-selected: #ffd68b;
+  --muted-fg: #aaa;
+  --border-color: #39393d;
+  --hover-border-color: #737373;
+  --input-bg-color: #3c3c3c;
+  --input-border: #48484c;
+  --accent-color: #3794ff;
+  --accent-strong: #75beff;
+  --accent-tint: #173d5d;
+  --button-hover-bg-color: #3d3d40;
+  --list-hover: #2a2d2e;
+  --list-selected: #094771;
+  --list-selected-text: #fff;
+  --activity-bg: #333;
+  --activity-icon: #b6b6b6;
+  --tab-bg: #2d2d2d;
+  --tab-strip: #252526;
+  --line-number: #929292;
+  --line-focus: #282828;
+  --selection: #31689c85;
+  --selection-inactive: #5f7d9d55;
+  --file-icon: #62aef4;
+  --folder-icon: #dcb67a;
+  --success-color: #73c991;
+  --warning-color: #cca700;
+  --error-color: #f48771;
+  --info-color: #75beff;
+  --toggle-off-bg: #636363;
+  --btn-cancel-bg: #45494e;
+  --btn-cancel-hover-bg: #54585e;
+  --search-match-bg: #ea8c144d;
+  --search-match-current-bg: #854f18;
+  --overlay-bg-color: #0006;
+  --scrollbar-thumb: #79797966;
+  --scrollbar-thumb-hover: #797979b3;
+  --code-block-bg: #232324;
+  --code-keyword: #569cd6;
+  --code-string: #ce9178;
+  --code-comment: #6a9955;
+  --code-number: #b5cea8;
+  --code-fn: #dcdcaa;
+  --code-type: #4ec9b0;
+  --code-prop: #9cdcfe;
+  --code-operator: #d4d4d4;
+  --terminal-bg: #1e1e1e;
+  --terminal-fg: #d4d4d4;
+  --terminal-cursor: #eee;
+}
 
-  /* ========== Semantic colors ========== */
-  --success-color: #0d9668;
-  --warning-color: #d97706;
-  --error-color: #dc2626;
-  --info-color: #2563eb;
-  /* 단일 액센트: teal (블로그 --accent와 동일 계열) */
-  --highlight-color: #0d9488;
-  --accent-color: #0d9488;
-  --accent-tint: #ccfbf1;   /* 선택/활성 배경용 옅은 teal */
-  --accent-strong: #0f766e; /* 선택 텍스트용 진한 teal */
-
-  /* ========== Status (액센트와 동일한 teal — 초록 남발 줄이기) ========== */
-  --status-connected-color: var(--accent-color);
-  --status-disconnected-color: #dc2626;
-
-  /* ========== Toggle switch ========== */
-  --toggle-off-bg: #c4c9d2;
-  --toggle-on-bg: var(--accent-color);
-
-  /* ========== Active/Enabled border ========== */
+:root {
+  --font-ui: 'Segoe UI', 'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+  --font-mono: 'D2Coding', Consolas, 'Courier New', monospace;
+  --editor-size: 15px;
+  --editor-line: 22px;
+  --editor-indent: 56px;
+  --tab-height: 35px;
+  --status-bg: #0073c1;
+  --status-on: #16825d;
+  --status-off: #aa3535;
+  --highlight-color: var(--accent-color);
+  --toggle-on-bg: #007acc;
   --active-border-color: var(--accent-color);
-
-  /* ========== Badges (무채색 + teal — 색 수 줄이기) ========== */
   --badge-local-bg: var(--tertiary-color);
   --badge-local-text: var(--reverse-secondary-color);
   --badge-server-bg: var(--accent-tint);
   --badge-server-text: var(--accent-strong);
-
-  /* ========== Confirm/Danger buttons ========== */
-  --btn-danger-bg: #dc2626;
-  --btn-danger-hover-bg: #b91c1c;
-  --btn-danger-text: #ffffff;
-  --btn-confirm-bg: #2563eb;
-  --btn-confirm-hover-bg: #1d4ed8;
-  --btn-confirm-text: #ffffff;
-  --btn-cancel-bg: #6b7280;
-  --btn-cancel-hover-bg: #4b5563;
-  --btn-cancel-text: #ffffff;
-
-  /* ========== Inline confirm (TreeNode delete) ========== */
-  --confirm-box-bg: #374151;
-  --confirm-box-text: #f9fafb;
+  --btn-danger-bg: #b42326;
+  --btn-danger-hover-bg: #991b1e;
+  --btn-danger-text: white;
+  --btn-confirm-bg: #006bb3;
+  --btn-confirm-hover-bg: #005a98;
+  --btn-confirm-text: white;
+  --btn-cancel-text: white;
+  --confirm-box-bg: var(--secondary-color);
+  --confirm-box-text: var(--reverse-primary-color);
   --confirm-box-border: var(--error-color);
-
-  /* ========== Search bar ========== */
-  --search-bar-bg: #f3f4f6;
-  --search-bar-border: #d1d5db;
-  --search-match-bg: rgba(253, 230, 138, 0.6);
-  --search-match-current-bg: #f97316;
-  --search-match-current-text: #ffffff;
-  --search-btn-active-bg: var(--accent-tint);
-
-  /* ========== Toast ========== */
-  --toast-text: #ffffff;
-
-  /* ========== Recording state (SettingsPopup) ========== */
+  --search-bar-bg: var(--secondary-color);
+  --search-bar-border: var(--border-color);
   --recording-border: var(--accent-color);
   --recording-bg: var(--accent-tint);
-
-  /* ========== TopBar visibility toggle (솔리드 — 상태가 한눈에 보이도록) ========== */
-  --btn-visible-bg: #d97706;
-  --btn-visible-text: #ffffff;
-  --btn-visible-border: transparent;
-  --btn-visible-hover-bg: #b45309;
-  --btn-hidden-bg: #0d9488;
-  --btn-hidden-text: #ffffff;
-  --btn-hidden-border: transparent;
-  --btn-hidden-hover-bg: #0f766e;
-
-  /* ========== Create folder button ========== */
-  --btn-create-bg: var(--tertiary-color);
-  --btn-create-border: var(--accent-color);
-  --btn-create-hover-bg: var(--accent-tint);
-  --btn-create-hover-border: var(--accent-strong);
-
-  /* ========== Sync warning icon ========== */
-  --sync-warn-color: #d97706;
-
-  /* ========== Terminal (라이트 테마에서도 다크 유지 — 블로그와 동일 슬레이트 네이비) ========== */
-  --terminal-bg: #0f172a;
-  --terminal-fg: #e2e8f0;
-  --terminal-cursor: #2dd4bf;
-
-  /* ========== Shortcut remove hover ========== */
+  --btn-visible-bg: transparent;
+  --btn-visible-text: var(--reverse-third-color);
+  --btn-visible-border: var(--border-color);
+  --btn-visible-hover-bg: var(--button-hover-bg-color);
+  --btn-hidden-bg: transparent;
+  --btn-hidden-text: var(--accent-strong);
+  --btn-hidden-border: var(--border-color);
+  --btn-hidden-hover-bg: var(--button-hover-bg-color);
+  --sync-warn-color: var(--warning-color);
   --shortcut-remove-hover: var(--error-color);
-
-  /* ========== Input background ========== */
-  --input-bg-color: #ffffff;
-}
-
-:root.dark {
-    /* ========== Background (surface hierarchy, 블로그 다크와 동일) ========== */
-    --primary-color: #14151a;
-    --secondary-color: #1b1c24;
-    --tertiary-color: #23252e;
-
-    /* ========== Foreground (text hierarchy, 이전 밝기 유지) ========== */
-    --reverse-primary-color: #f0f1f3;
-    --reverse-secondary-color: #c0c4cc;
-    /* 숨김 파일: 주황 계열 (Hide 버튼과 동일 계열, 이탤릭과 함께 사용) */
-    --reverse-third-color: #d9a05b;
-    --reverse-third-color-selected: #e8b878;
-
-    /* ========== Semantic colors ========== */
-    --success-color: #2f9e6b;
-    --warning-color: #f59e0b;
-    --error-color: #f87171;
-    --info-color: #60a5fa;
-    /* 단일 액센트: teal (블로그 --accent-text와 동일) */
-    --highlight-color: #2dd4bf;
-    --accent-color: #2dd4bf;
-    --accent-tint: #134e4a;   /* 선택/활성 배경용 어두운 teal */
-    --accent-strong: #2dd4bf; /* 선택 텍스트용 밝은 teal */
-
-    /* ========== Status (teal) ========== */
-    --status-connected-color: var(--accent-color);
-    --status-disconnected-color: #f87171;
-
-    /* ========== Toggle ========== */
-    --toggle-off-bg: #4b5563;
-    --toggle-on-bg: #0d9488;
-
-    /* ========== Active border ========== */
-    --active-border-color: var(--accent-color);
-
-    /* ========== Badges (무채색 + teal) ========== */
-    --badge-local-bg: var(--tertiary-color);
-    --badge-local-text: var(--reverse-secondary-color);
-    --badge-server-bg: var(--accent-tint);
-    --badge-server-text: var(--accent-strong);
-
-    /* ========== Confirm/Danger ========== */
-    --btn-danger-bg: #b91c1c;
-    --btn-danger-hover-bg: #7f1d1d;
-    --btn-danger-text: #ffffff;
-    --btn-confirm-bg: #1d4ed8;
-    --btn-confirm-hover-bg: #1e3a8a;
-    --btn-confirm-text: #ffffff;
-    --btn-cancel-bg: #4b5563;
-    --btn-cancel-hover-bg: #374151;
-    --btn-cancel-text: #ffffff;
-
-    /* ========== Inline confirm ========== */
-    --confirm-box-bg: #1f2937;
-    --confirm-box-text: #f9fafb;
-    --confirm-box-border: #ef4444;
-
-    /* ========== Search bar ========== */
-    --search-bar-bg: #374151;
-    --search-bar-border: #4b5563;
-    --search-match-bg: rgba(133, 77, 14, 0.5);
-    --search-match-current-bg: #f97316;
-    --search-match-current-text: #ffffff;
-    --search-btn-active-bg: var(--accent-tint);
-
-    /* ========== Toast ========== */
-    --toast-text: #ffffff;
-
-    /* ========== Recording ========== */
-    --recording-border: var(--accent-color);
-    --recording-bg: var(--accent-tint);
-
-    /* ========== TopBar visibility (솔리드 — 상태가 한눈에 보이도록) ========== */
-    --btn-visible-bg: #b45309;
-    --btn-visible-text: #fffbeb;
-    --btn-visible-border: transparent;
-    --btn-visible-hover-bg: #92400e;
-    --btn-hidden-bg: #0d9488;
-    --btn-hidden-text: #f0fdfa;
-    --btn-hidden-border: transparent;
-    --btn-hidden-hover-bg: #0f766e;
-
-    /* ========== Create folder ========== */
-    --btn-create-bg: var(--tertiary-color);
-    --btn-create-border: var(--accent-color);
-    --btn-create-hover-bg: var(--accent-tint);
-    --btn-create-hover-border: var(--accent-strong);
-
-    /* ========== Sync warning ========== */
-    --sync-warn-color: #fbbf24;
-
-    /* ========== Terminal ========== */
-    --terminal-bg: #14151a;
-    --terminal-fg: #d4d4d4;
-    --terminal-cursor: #2dd4bf;
-
-    /* ========== Shortcut remove hover ========== */
-    --shortcut-remove-hover: #f87171;
-
-    /* ========== Input background ========== */
-    --input-bg-color: var(--secondary-color);
-
-    /* ========== Hover border (은은하게) ========== */
-    --hover-border-color: #3f4351;
-
-    /* ========== Scrollbar ========== */
-    --scrollbar-thumb: rgba(255, 255, 255, 0.16);
-    --scrollbar-thumb-hover: rgba(255, 255, 255, 0.3);
-
-    /* ========== Code block & syntax (one-dark 계열, 블로그 code-bg와 동일) ========== */
-    --code-block-bg: #0d0e12;
-    --code-block-border: #2b2e3a;
-    --code-keyword: #c678dd;
-    --code-string: #98c379;
-    --code-comment: #7f848e;
-    --code-number: #d19a66;
-    --code-fn: #61afef;
-    --code-type: #e5c07b;
-    --code-prop: #e06c75;
-    --code-operator: #abb2bf;
-}
-
-:root {
-/* config */
-  /* UI는 산세리프, 콘텐츠(에디터/터미널/파일트리)는 D2Coding —
-     VSCode/Obsidian처럼 크롬은 작고 조용하게, 글이 주인공이 되도록 */
-  --font-ui: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont,
-             'Segoe UI', 'Noto Sans KR', 'Malgun Gothic', Helvetica, Arial, sans-serif;
-  --font-mono: 'D2Coding', Consolas, 'Courier New', monospace;
-
-  font-family: var(--font-ui);
-  font-size: 16px; /* rem 기준 — UI 텍스트 크기는 body에서 지정 */
-  line-height: 1.5;
-  font-weight: 400;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-
-  --textarea-border-width: 2px;
-  --overlay-bg-color: rgba(0, 0, 0, 0.45);
-
-/* svg */
-  --svg-open-color: var(--warning-color);
-  --svg-close-color: var(--reverse-primary-color);
   --svg-main-color: var(--reverse-primary-color);
-
-/* text */
   --text-color: var(--reverse-secondary-color);
   --button-text-color: var(--reverse-secondary-color);
   --popup-text-color: var(--reverse-secondary-color);
   --button-selected-text-color: var(--accent-strong);
-
-/* background */
   --button-bg-color: var(--primary-color);
-  --button-hover-bg-color: var(--secondary-color);
   --button-active-bg-color: var(--accent-tint);
   --button-selected-bg-color: var(--accent-tint);
-
   --background-color: var(--primary-color);
   --content-bg-color: var(--primary-color);
   --sidebar-bg-color: var(--secondary-color);
-  --topbar-bg-color: var(--tertiary-color);
-  --popup-bg-color : var(--primary-color);
-
-/* etc */
-  --border-color: var(--tertiary-color);
-  --hover-border-color: #94a3b8;
-
-/* scrollbar */
-  --scrollbar-thumb: rgba(15, 23, 42, 0.2);
-  --scrollbar-thumb-hover: rgba(15, 23, 42, 0.35);
-
-/* code block & syntax (one-light 계열) */
-  --code-block-bg: #e9eef6;
-  --code-block-border: #cfd8e4;
-  --code-keyword: #a626a4;
-  --code-string: #50a14f;
-  --code-comment: #a0a1a7;
-  --code-number: #986801;
-  --code-fn: #4078f2;
-  --code-type: #c18401;
-  --code-prop: #e45649;
-  --code-operator: #383a42;
-
-/* shadows */
-  --shadow-popup: 0 10px 20px rgba(0, 0, 0, 0.25);
-  --shadow-toast: 0 4px 12px rgba(0, 0, 0, 0.3);
+  --popup-bg-color: var(--primary-color);
+  --shadow-popup: 0 4px 16px #0004;
+  --shadow-toast: 0 2px 8px #0003;
+  font: 400 16px/1.5 var(--font-ui);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 body {
   color: var(--text-color);
-  background-color: var(--background-color);
-  font-size: 13px; /* UI 크롬 기본 크기 (VSCode와 동일) */
+  background: var(--background-color);
+  font-size: 13px;
+  overflow: hidden;
+}
+::selection { background: var(--selection); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); }
+::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); }
+
+/* B50. The activity bar stays visible when the current side panel is collapsed. */
+.activity-item {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex:none;
+  width:100%;
+  height:46px;
+  color:var(--activity-icon);
+  background:none;
+  border:none;
+  border-radius:0;
+  padding:0;
+}
+.activity-item:hover:not(:disabled), .activity-item[aria-pressed=true] {
+  color:white;
+  background:none;
+}
+.activity-item[aria-pressed=true] { box-shadow: inset 2px 0 white; }
+.activity-item:focus-visible { outline:1px solid white; outline-offset:-3px; }
+.activity-item:disabled { opacity:.45; cursor:help; }
+.activity-item svg { width:23px; height:23px; stroke-width:1.55; }
+@media (max-height:440px) {
+  .activity-item { height:34px; }
+  .activity-item svg { width:19px; height:19px; }
 }
 
-/* ── 스크롤바: 얇고 둥글게, 테마 연동 ── */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+.editor-icon {
+  display:inline-flex;
+  flex:none;
+  align-items:center;
+  justify-content:center;
+  height:25px;
+  width:25px;
+  padding:0;
+  border:none;
+  border-radius:4px;
+  background:transparent;
+  color:var(--reverse-secondary-color);
 }
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background-color: var(--scrollbar-thumb);
-  border-radius: 6px;
-  border: 3px solid transparent;
-  background-clip: padding-box;
-}
-::-webkit-scrollbar-thumb:hover {
-  background-color: var(--scrollbar-thumb-hover);
-  border-width: 2px;
-}
-::-webkit-scrollbar-corner {
-  background: transparent;
-}
+.editor-icon:hover:not(:disabled) { background:var(--button-hover-bg-color); color:var(--reverse-primary-color); }
+.editor-icon[aria-pressed=true] { color:var(--accent-strong); background:var(--accent-tint); }
+.editor-icon:disabled { opacity:.45; cursor:default; }
 
 body.tree-dragging {
   user-select: none;
@@ -377,6 +286,8 @@ body.tree-dragging * {
   border: 1px solid var(--border-color);
   box-shadow: var(--shadow-popup);
 }
+.modal-surface.rounded-lg { border-radius:4px; }
+[role=dialog].fixed.inset-0 { background-color:var(--overlay-bg-color); }
 .modal-divider { border-color: var(--border-color) !important; }
 .surface-1 { background-color: var(--primary-color); }
 .surface-2 { background-color: var(--secondary-color); }
@@ -395,36 +306,27 @@ body.tree-dragging * {
 .fill-info { background-color: var(--info-color); }
 .fill-success { background-color: var(--success-color); }
 
-/* 조용한 크롬: 그림자 없이 보더+배경 단차로. 그림자는 떠 있는 요소(팝업/토스트/고스트)만 */
-input,
-button {
-  border-radius: 0.4em;
-  border: 1px solid;
-  border-color: var(--border-color);
-  padding: 0.6em 1.2em;
-  color: var(--button-text-color);
-  background-color: var(--button-bg-color);
-  transition: border-color 0.15s, background-color 0.15s;
-  outline: none;
+/* B50. Default controls for forms, properties and dialogs. */
+button, input, select, textarea {
+  border: 1px solid var(--input-border);
+  border-radius: 3px;
+  color: var(--reverse-primary-color);
+  background: var(--input-bg-color);
+  accent-color: var(--accent-color);
 }
-
 button {
   cursor: pointer;
+  padding: 4px 10px;
+  color: var(--button-text-color);
+  background-color: var(--button-bg-color);
+  border-color: var(--border-color);
 }
-
-button:hover {
+button:disabled { cursor: default; }
+button:where(:hover:not(:disabled)) {
   border-color: var(--hover-border-color);
   background-color: var(--button-hover-bg-color);
 }
-
-input:focus-visible,
-button:focus-visible {
-  outline: 2px solid var(--accent-color);
-  outline-offset: 1px;
-}
-
-textarea {
-  background-color: var(--content-bg-color);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
+input:focus-visible, button:focus-visible, select:focus-visible, textarea:focus-visible, [role=tab]:focus-visible {
+  outline: 1px solid var(--accent-color);
+  outline-offset: -1px;
 }

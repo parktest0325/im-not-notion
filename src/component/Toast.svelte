@@ -40,7 +40,7 @@
       on:mouseleave={() => startTimer(toast.id)}
     >
       <span class="toast-message">{toast.message}</span>
-      <button class="toast-close" on:click={() => dismiss(toast.id)}>&times;</button>
+      <button class="toast-close" aria-label="알림 닫기" on:click={() => dismiss(toast.id)}>&times;</button>
     </div>
   {/each}
 </div>
@@ -48,8 +48,8 @@
 <style>
   .toast-container {
     position: fixed;
-    bottom: 1rem;
-    right: 1rem;
+    bottom: 34px;
+    right: 12px;
     z-index: 9999;
     display: flex;
     flex-direction: column;
@@ -62,8 +62,12 @@
     align-items: flex-start;
     gap: 0.5rem;
     padding: 0.75rem 1rem;
-    border-radius: 0.5rem;
-    font-size: 0.85rem;
+    border-radius: 3px;
+    font-size: 13px;
+    background: var(--popup-bg-color);
+    color: var(--reverse-primary-color);
+    border: 1px solid var(--border-color);
+    border-left: 3px solid var(--info-color);
     text-align: left;
     box-shadow: var(--shadow-toast);
     width: 100%;
@@ -93,18 +97,6 @@
     background: none;
   }
 
-  .toast-error {
-    background: var(--error-color);
-    color: var(--toast-text);
-  }
-
-  .toast-success {
-    background: var(--success-color);
-    color: var(--toast-text);
-  }
-
-  .toast-info {
-    background: var(--info-color);
-    color: var(--toast-text);
-  }
+  .toast-error { border-left-color:var(--error-color); }
+  .toast-success { border-left-color:var(--success-color); }
 </style>

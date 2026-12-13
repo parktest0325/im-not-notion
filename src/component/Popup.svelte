@@ -13,7 +13,7 @@
     {:else}
       <div class="popup-content">
         {#if showCloseBtn}
-          <button class="popup-close" title="Close" on:click={closePopup}>
+          <button class="popup-close" title="닫기" aria-label="닫기" on:click={closePopup}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
             </svg>
@@ -35,14 +35,17 @@
     position: relative;
     background-color: var(--popup-bg-color);
     color: var(--popup-text-color);
-    padding: 1.5rem;
-    border-radius: 0.5rem;
+    padding: 20px;
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    max-height: calc(100vh - 32px);
+    overflow: auto;
     box-shadow: var(--shadow-popup);
     width: 100%;
     max-width: 32rem;
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 12px;
   }
 
   .popup-close {
@@ -58,11 +61,12 @@
     border: none;
     background: none;
     cursor: pointer;
-    opacity: 0.3;
+    padding: 0;
+    opacity: 0.8;
     z-index: 1;
   }
   .popup-close:hover {
-    opacity: 0.8;
-    background-color: var(--button-active-bg-color);
+    opacity: 1;
+    background-color: var(--button-hover-bg-color);
   }
 </style>

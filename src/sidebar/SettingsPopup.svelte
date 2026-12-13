@@ -442,19 +442,20 @@
 
   .server-card {
     border: 1px solid var(--border-color);
-    border-radius: 0.5rem;
+    border-radius: 3px;
     padding: 0.75rem;
     transition: border-color 0.15s;
   }
 
   .server-card.server-active {
-    border-color: var(--status-connected-color);
+    border-color: var(--accent-color);
+    box-shadow: inset 2px 0 var(--accent-color);
   }
 
   .confirm-box {
     margin-top: 0.5rem;
     padding: 0.75rem;
-    border-radius: 0.375rem;
+    border-radius: 3px;
     border: 1px solid var(--confirm-box-border);
     background-color: var(--confirm-box-bg);
     color: var(--confirm-box-text);
@@ -531,7 +532,7 @@
     width: 100%;
     padding: 0.5rem;
     border: 1px dashed var(--border-color);
-    border-radius: 0.5rem;
+    border-radius: 3px;
     background: none;
     cursor: pointer;
     opacity: 0.6;
@@ -576,23 +577,20 @@
   }
 
   .tab-button {
-    flex: 1;
-    padding: 0.5rem 1rem;
-    border-radius: 0.5rem;
-    border: none;
-    cursor: pointer;
-    transition: background-color 0.25s;
+    flex:1;
+    padding:6px;
+    border-radius:0;
+    border:0;
+    border-bottom:2px solid var(--border-color);
+    background:transparent;
   }
-
+  .tab-button:hover { background:var(--button-hover-bg-color); }
   .tab-button.active {
-    background-color: var(--button-active-bg-color);
+    border-bottom-color:var(--accent-color);
+    color:var(--reverse-primary-color);
+    font-weight:600;
   }
-
-  .save-button {
-    width: 100%;
-    padding: 0.75rem 1rem;
-    margin-top: 0.5rem;
-  }
+  .save-button { width:100%; padding:6px 12px; margin-top:6px; }
 
   /* ── Shortcuts ── */
 
@@ -601,7 +599,7 @@
     justify-content: space-between;
     align-items: center;
     padding: 0.5rem;
-    border-radius: 0.375rem;
+    border-radius: 3px;
     background-color: var(--sidebar-bg-color);
     gap: 0.5rem;
   }

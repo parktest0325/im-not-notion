@@ -45,6 +45,16 @@
 
 [MainContent](../../src/content/MainContent.svelte)는 기존 탭 줄의 슬롯에 편집 상태에 맞는 작업 아이콘을 넣는다. 글 속성, `attach`, `saveContent`는 기존 작업 세션을 사용한다. [StatusBar](../../src/component/StatusBar.svelte)가 변경 여부와 저장 시각을 표시한다. 글을 다시 읽으면 시각을 초기화한다. 충돌과 자동 저장 오류는 본문 위에서 안내한다.
 
+## CMS-17 · B50 편집기 테마와 화면
+
+[theme.ts](../../src/theme.ts)는 기존 키 `inn-theme`을 읽어 `currentTheme`을 초기화한다. 알 수 없는 값은 `system`으로 처리한다. 왼쪽 아래 버튼이 `cycleTheme`을 호출하면 선택을 저장하고 Tauri 창의 `setTheme`에 밝기 또는 시스템 기본값인 `null`을 전달한다. [창 권한](../../src-tauri/capabilities/default.json)은 `core:window:allow-set-theme`이다. 창에 적용할 수 없으면 경고를 기록하고 내부 화면에는 선택한 테마를 유지한다.
+
+`darkTheme`은 이 선택과 운영체제 설정을 조합한다. [공통 스타일](../../src/styles.css)의 색상 변수와 [터미널](../../src/sidebar/TerminalPopup.svelte)의 `terminalColors`가 같은 설정을 사용한다. [Sidebar](../../src/sidebar/Sidebar.svelte)는 탐색기와 검색을 전환할 때 파일·검색 상태를 유지한다. [FileControlSection](../../src/sidebar/FileControlSection.svelte)의 `revealSelection`은 탐색기로 돌아오면 선택한 글의 상위 폴더를 펼친다. 좁은 창에서 패널을 닫아도 기존 넓은 창의 표시 상태는 유지한다.
+
+[TabBar](../../src/topbar/TabBar.svelte)는 활성 탭이 보이도록 스크롤하고 수정 여부를 점으로 표시한다. [MainContent](../../src/content/MainContent.svelte)는 원문 줄 번호를 미리보기에 전달하고 편집 중에는 `updateCursor`로 줄과 열을 [상태바](../../src/component/StatusBar.svelte)에 보낸다. [markdownExtensions](../../src/content/markdownEditor.ts)가 줄 번호, 현재 줄과 YAML·Markdown 구문을 강조한다.
+
+[Windows 앱 검사](../../tests/windows_editor.py)의 `check_theme`과 `check_editor`로 테마 자동 전환과 직접 선택, 다시 실행한 뒤의 설정, 좁은 창의 탐색기, 검색 결과, 편집 중인 본문과 저장 상태를 확인한다. [사용 가이드](../guide/WORKSPACES.md#편집기-테마와-화면)에서 두 테마의 실제 화면을 볼 수 있다.
+
 ## 설정과 세션
 
 1. [ClientConfig](../../src-tauri/src/types/config/client_config.rs)는 연결 목록·최근 성공 ID·환경 설정을 저장한다. 일반 앱의 경로는 `~/.inn_config.json`이다. `workspace_sites`에는 이름, ID와 최근 사용 여부만 전달한다. 연결 정보 전체는 설정 창에서 `load_config`로 조회한다.

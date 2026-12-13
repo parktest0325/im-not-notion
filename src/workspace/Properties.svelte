@@ -76,14 +76,42 @@
 </aside>
 
 <style>
-  aside { padding:20px 17px; width:100%; overflow:auto; height:100%; border-left:1px solid var(--border-color); background:var(--input-bg-color); }
-  h2 { font-weight:700; font-size:15px; margin-bottom:15px; color:var(--reverse-primary-color); }
-  label { display:block; font-weight:550; font-size:12px; margin:12px 0 0; }
+  /* B50. The inspector shares the sidebar palette and compact field metrics. */
+  aside {
+    width:100%;
+    height:100%;
+    overflow:auto;
+    border-left:1px solid var(--border-color);
+    background:var(--sidebar-bg-color);
+    padding:0 14px 12px;
+  }
+  h2 {
+    font-weight:600;
+    font-size:12px;
+    height:33px;
+    display:flex;
+    align-items:center;
+    color:var(--reverse-primary-color);
+    margin:0 -14px 9px;
+    padding:0 14px;
+    border-bottom:1px solid var(--border-color);
+  }
+  label { display:block; font-size:12px; margin:9px 0 0; }
   label:first-child { margin-top:0; }
   label.check { display:flex; gap:7px; align-items:center; font-size:13px; }
-  input:not([type=checkbox]),select { width:100%; margin-top:5px; padding:7px 9px; color:var(--reverse-primary-color); font:400 13px/1.5 var(--font-ui); background:var(--primary-color); border:1px solid var(--border-color); border-radius:6px; }
-  input[type=checkbox] { accent-color:var(--accent-color); }
-  p,details { margin-top:7px; font-size:12px; line-height:1.6; overflow-wrap:anywhere; }
-  details { margin:18px 0; } summary { cursor:pointer; }
+  input:not([type=checkbox]),select {
+    width:100%;
+    margin-top:3px;
+    padding:3px 6px;
+    color:var(--reverse-primary-color);
+    font:400 13px/19px var(--font-ui);
+    background:var(--input-bg-color);
+    border:1px solid var(--input-border);
+    border-radius:2px;
+  }
+  select { height:27px; }
+  p,details { margin-top:6px; color:var(--muted-fg); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
+  details { margin:14px 0; border-top:1px solid var(--border-color); padding-top:7px; }
+  summary { cursor:pointer; }
   [role=alert] { position:sticky; bottom:0; padding:9px; background:var(--primary-color); color:var(--error-color); }
 </style>

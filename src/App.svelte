@@ -7,7 +7,6 @@
   import { describe } from "./workspace/api";
   import type { OpenedWorkspace } from "./types/generated";
   import type { ConnectionAction, ConnectionMenuState } from "./workspace/connections";
-  import { PanelLeftOpen } from "lucide-svelte";
   import { ask } from "@tauri-apps/plugin-dialog";
   import MainContent from "./content/MainContent.svelte";
   import Sidebar from "./sidebar/Sidebar.svelte";
@@ -31,12 +30,12 @@
   contentPaths.set(hugo?.content_paths ?? []);
   hiddenPath.set(hugo?.hidden_path ?? "");
 
-  let isMenuOpen = true;
   let leaving = false;
   const workspace = opened ? provideSession(opened) : null;
   const tree = workspace?.tree;
   const current = workspace?.current;
   const dirty = workspace?.dirty;
+  const cursor = workspace?.cursor;
   onMount(() => {
     isConnected.set(!!opened);
     const name = opened ? menu.selected?.name || opened.root : "";
@@ -62,10 +61,6 @@
       addToast(describe(e));
       return false;
     } finally { leaving = false; }
-  }
-
-  function toggleMenu(): void {
-    isMenuOpen = !isMenuOpen;
   }
 
   buildShortcutMap(opened?.shortcuts ?? {}, []);
@@ -135,14 +130,11 @@
 
 <div class="flex flex-col h-screen" inert={managing}>
   <div class="flex flex-1 min-h-0">
-    <Sidebar {isMenuOpen} {toggleMenu} leaveWorkspace={change} {menu} site={opened?.site} />
+    <Sidebar leaveWorkspace={change} {menu} site={opened?.site} />
     <div class="flex-grow flex flex-col bg-maincontent min-w-0">
       {#if opened}
-        <MainContent {isMenuOpen} {toggleMenu} />
+        <MainContent />
       {:else}
-        {#if !isMenuOpen}
-          <button class="self-start p-3" on:click={toggleMenu} aria-label="사이드바 열기"><PanelLeftOpen size={16}/></button>
-        {/if}
         <div class="idle">
           {#if menu.busy}
             <p role="status">{menu.selected ? menu.selected.name + " 연결 중…" : "연결 확인 중…"}</p>
@@ -161,7 +153,7 @@
       {/if}
     </div>
   </div>
-  <StatusBar hasDocument={!!$current} dirty={!!$dirty} />
+  <StatusBar hasDocument={!!$current} dirty={!!$dirty} cursor={$cursor ?? null} />
 </div>
 
 <Toast />
@@ -183,5 +175,5 @@
 <style>
   .idle { margin:auto; max-width:480px; padding:24px; text-align:center; line-height:1.75; font-size:14px; color:var(--reverse-secondary-color); overflow-wrap:anywhere; }
   .idle strong { color:var(--reverse-primary-color); }
-  .idle button { margin:14px 4px 0; padding:8px 14px; border-radius:7px; }
+  .idle button { margin:14px 4px 0; padding:5px 12px; border-radius:3px; }
 </style>

@@ -67,11 +67,11 @@
 <style>
   footer { display:flex; align-items:center; }
   button:disabled { opacity:.45; cursor:default; }
-  dialog { margin:auto; width:min(430px,90vw); color:var(--reverse-primary-color); background:var(--input-bg-color); border-radius:12px; padding:24px; border:1px solid var(--border-color); }
-  dialog::backdrop { background:#09152270; }
-  h2 { font-size:18px; font-weight:650; }
+  dialog { margin:auto; width:min(430px,90vw); color:var(--reverse-primary-color); background:var(--popup-bg-color); border-radius:4px; box-shadow:var(--shadow-popup); padding:20px; border:1px solid var(--border-color); }
+  dialog::backdrop { background:var(--overlay-bg-color); }
+  h2 { font-size:14px; font-weight:600; }
   label { display:block; margin:15px 0 7px; font-weight:550; }
-  input { display:block; margin-top:6px; width:100%; padding:9px; font-weight:400; background:var(--primary-color); }
+  input { display:block; margin-top:6px; width:100%; padding:5px 7px; font-weight:400; background:var(--input-bg-color); }
   p { font-size:12px; color:var(--text-color); overflow-wrap:anywhere; }
   p[role=alert] { margin:12px 0; color:var(--error-color); }
   footer { margin-top:20px; justify-content:flex-end; gap:8px; }

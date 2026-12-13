@@ -1,7 +1,7 @@
 <script lang="ts">
   // B45. One menu for all saved connections, including the two initial package entries.
   import { tick } from "svelte";
-  import { Check, ChevronsUpDown, Plus, Settings, Library } from "lucide-svelte";
+  import { Check, ChevronDown, Plus, Settings, PanelsTopLeft } from "lucide-svelte";
   import type { ConnectionAction, ConnectionMenuState } from "./connections";
 
   export let menu: ConnectionMenuState;
@@ -52,9 +52,9 @@
 <div class="connections" bind:this={host}>
   <button class="trigger" bind:this={trigger} disabled={menu.busy} on:click={toggle}
     aria-expanded={expanded} aria-label={"연결 메뉴 · " + (menu.selected?.name ?? "연결 선택")}>
-    <Library size={16}/>
+    <PanelsTopLeft size={14}/>
     <span>{menu.busy ? "연결 중…" : menu.selected?.name || "연결 선택"}</span>
-    <ChevronsUpDown size={15}/>
+    <ChevronDown size={13}/>
   </button>
   {#if expanded}
     <div class="panel" bind:this={panel} role="group" aria-label="연결 목록">
@@ -77,12 +77,14 @@
 </div>
 
 <style>
-  .connections { position:relative; margin:0 12px 12px; min-width:240px; z-index:15; }
-  button { display:flex; align-items:center; gap:10px; width:100%; padding:9px 11px; border-radius:7px; font-size:13px; color:var(--reverse-primary-color); text-align:left; }
-  .trigger { font-weight:600; background:var(--input-bg-color); border:1px solid var(--border-color); }
-  .panel { position:absolute; width:100%; top:calc(100% + 6px); max-height:calc(100vh - 140px); overflow:auto; padding:5px; border:1px solid var(--border-color); border-radius:10px; background:var(--popup-bg-color); box-shadow:var(--shadow-popup); }
-  .panel button { background:transparent; border:0; }
-  .items { max-height:min(35vh,300px); overflow:auto; border-bottom:1px solid var(--border-color); padding-bottom:5px; margin-bottom:5px; }
-  button.active,button:hover,button:focus-visible { background:var(--accent-tint); color:var(--accent-strong); }
+  .connections { position:relative; min-width:0; z-index:15; }
+  button { display:flex; align-items:center; gap:7px; width:100%; padding:4px 8px; border:0; border-radius:2px; font-size:13px; color:var(--reverse-secondary-color); text-align:left; background:transparent; }
+  button :global(svg) { flex:none; }
+  .trigger { font-size:12px; height:25px; padding:0 5px; }
+  .panel { position:absolute; right:0; width:clamp(198px,calc(24vw - 16px),294px); top:calc(100% + 4px); max-height:calc(100vh - 70px); overflow:auto; padding:4px; border:1px solid var(--border-color); border-radius:4px; background:var(--popup-bg-color); box-shadow:var(--shadow-popup); }
+  .items { max-height:min(40vh,310px); overflow:auto; border-bottom:1px solid var(--border-color); padding-bottom:4px; margin-bottom:4px; }
+  button.active { background:var(--list-selected); color:var(--list-selected-text); }
+  button:hover, button:focus-visible { background:var(--button-hover-bg-color); }
+  .panel button:hover, .panel button:focus-visible { background:var(--btn-confirm-bg); color:white; }
   span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 </style>

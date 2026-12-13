@@ -2,7 +2,7 @@
   import { isConnected, relativeFilePath, selectedCursor, isEditingContent, addToast, gotoLine, lastSavedAt, url } from "../stores";
   import { invoke } from "@tauri-apps/api/core";
   import { ask } from "@tauri-apps/plugin-dialog";
-  import { ImagePlus, Settings2, Pencil, Save } from "lucide-svelte";
+  import { ImagePlus, Settings2, Pencil, Save, WrapText } from "lucide-svelte";
   import { WorkspaceProfile } from "../types/generated";
   import { session } from "../workspace/session";
   import { bodyStart, imageChange } from "../workspace/frontmatter";
@@ -19,16 +19,14 @@
   // CodeMirror
   import { EditorView, keymap, Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
   import type { DecorationSet, ViewUpdate } from "@codemirror/view";
-  import { EditorState, Compartment, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
+  import { EditorState, countColumn, Compartment, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
   import { searchPanelOpen } from "@codemirror/search";
   import { markdown } from "@codemirror/lang-markdown";
+  import { yamlFrontmatter } from "@codemirror/lang-yaml";
   import { syntaxTree } from "@codemirror/language";
   import { highlightCode } from "@lezer/highlight";
 
-  export let isMenuOpen: boolean;
-  export let toggleMenu: () => void;
-
-  const { api, site, current, busy, dirty, properties } = session();
+  const { api, site, current, busy, dirty, properties, cursor: cursorPosition } = session();
   let conflictMessage = "";
   let autoSaveError = "";
   let imageInput: HTMLInputElement;
@@ -63,6 +61,13 @@
   let view: EditorView | null = null;
   const editableCompartment = new Compartment();
 
+  // B50. Use the real document offset for the status bar, including tabs and Unicode.
+  function updateCursor(state: EditorState) {
+    const head = state.selection.main.head;
+    const line = state.doc.lineAt(head);
+    cursorPosition.set({ line: line.number, column: countColumn(line.text, state.tabSize, head - line.from) + 1 });
+  }
+
   function createEditorView() {
     if (view) {
       view.destroy();
@@ -91,6 +96,7 @@
         ...markdownExtensions(),
         // 문서 변경 감지
         EditorView.updateListener.of(update => {
+          if (update.docChanged || update.selectionSet) updateCursor(update.state);
           if (update.docChanged) {
             fileContent = update.state.doc.toString();
             isContentChanged = true;
@@ -104,6 +110,7 @@
       ],
     });
 
+    updateCursor(state);
     view = new EditorView({
       state,
       parent: editorContainer,
@@ -167,6 +174,7 @@
   }
 
   function exitEditMode() {
+    cursorPosition.set(null);
     isEditingContent.set(false);
     if (view) {
       fileContent = view.state.doc.toString();
@@ -431,16 +439,19 @@
   // 에디터가 쓰는 innHighlight를 마크다운 파서로 정적 적용한다 —
   // 제목/굵게/기울임 등이 에디트 모드와 똑같은 색으로 보인다.
 
+  // B50. Only the start of the document can contain a YAML header.
   const previewMdParser = markdown().language.parser;
+  const previewDocumentParser = yamlFrontmatter({ content: markdown() }).language.parser;
   const mdHlCache = new Map<string, { text: string; cls: string | null }[][]>();
 
-  function markdownTokens(text: string): { text: string; cls: string | null }[][] {
-    const cached = mdHlCache.get(text);
+  function markdownTokens(text: string, first: boolean): { text: string; cls: string | null }[][] {
+    const key = (first ? "doc:" : "block:") + text;
+    const cached = mdHlCache.get(key);
     if (cached) return cached;
     if (mdHlCache.size > 300) mdHlCache.clear(); // 파일 전환 누적 방지
     const lines: { text: string; cls: string | null }[][] = [[]];
     try {
-      const tree = previewMdParser.parse(text);
+      const tree = (first ? previewDocumentParser : previewMdParser).parse(text);
       highlightCode(
         text,
         tree,
@@ -451,7 +462,7 @@
     } catch {
       return text.split("\n").map((t) => [{ text: t, cls: null }]);
     }
-    mdHlCache.set(text, lines);
+    mdHlCache.set(key, lines);
     return lines;
   }
 
@@ -934,8 +945,14 @@
 />
 
 <!-- B49. Share the existing tab row. Only an actual save error gets a separate line. -->
-<TopBar {isMenuOpen} {toggleMenu}>
+<TopBar>
   {#if $current}
+    {#if fileContent.includes("```")}
+      <button class="editor-icon" aria-label="코드 줄 바꿈" aria-pressed={codeWrap}
+        title={codeWrap ? "코드 줄 바꿈 해제" : "코드 줄 바꿈"} on:click={() => codeWrap = !codeWrap}>
+        <WrapText size={16}/>
+      </button>
+    {/if}
     {#if editable}
       <input type="file" hidden bind:this={imageInput} accept="image/jpeg,image/png,image/gif,image/webp"
         on:change={() => {
@@ -943,16 +960,16 @@
           if (image && view) attach(image, view);
           imageInput.value = "";
         }}/>
-      <button class="doc-tool" aria-label="이미지" title="이미지 첨부" disabled={$busy || !!conflictMessage}
+      <button class="editor-icon" aria-label="이미지" title="이미지 첨부" disabled={$busy || !!conflictMessage}
         on:click={() => imageInput.click()}><ImagePlus size={15}/></button>
       {#if site.profile !== WorkspaceProfile.Markdown}
-        <button class="doc-tool" aria-label="글 속성" title="글 속성" aria-pressed={$properties}
+        <button class="editor-icon" aria-label="글 속성" title="글 속성" aria-pressed={$properties}
           on:click={() => $properties = !$properties}><Settings2 size={15}/></button>
       {/if}
-      <button class="doc-tool" aria-label="저장" title="저장" disabled={$busy || !!conflictMessage}
+      <button class="editor-icon" aria-label="저장" title="저장" disabled={$busy || !!conflictMessage}
         on:click={() => saveContent(true, currentFilePath)}><Save size={15}/></button>
     {:else}
-      <button class="doc-tool" aria-label="편집" title="편집" on:click={() => { targetLine = -1; editable = true; }}>
+      <button class="editor-icon" aria-label="편집" title="편집" on:click={() => { targetLine = -1; editable = true; }}>
         <Pencil size={15}/>
       </button>
     {/if}
@@ -969,40 +986,27 @@
 {/if}
 <div class="document-body">
 <div class="relative flex-1 min-w-0 min-h-0">
-{#if currentFilePath && fileContent.includes("```")}
-  <button
-    class="code-wrap-btn"
-    class:active={codeWrap}
-    title={codeWrap ? "코드블록: 줄바꿈 (클릭 시 횡스크롤)" : "코드블록: 횡스크롤 (클릭 시 줄바꿈)"}
-    on:click={() => (codeWrap = !codeWrap)}
-  >
-    {codeWrap ? "Wrap: on" : "Wrap: off"}
-  </button>
-{/if}
 <div bind:this={contentDiv}
   class="{editable ? 'overflow-hidden' : 'overflow-y-auto'} h-full w-full content-root"
-  class:code-wrap={codeWrap}
-  style="font-family: var(--font-mono); font-size: 16px; line-height: 24px;">
+  class:code-wrap={codeWrap}>
   {#if editable}
     <div bind:this={editorContainer} class="h-full w-full"></div>
   {:else if !currentFilePath}
-    <!-- 빈 상태: 파일 미선택 -->
     <div class="empty-state">
       <div class="empty-logo"><LogoSVG /></div>
-      <p class="empty-title">왼쪽에서 글을 선택하거나 새 글을 만드세요.</p>
-      <div class="empty-hints">
-        <span><kbd>더블 클릭</kbd> 편집</span>
-        <span><kbd>Ctrl+S</kbd> 저장</span>
-        <span><kbd>F2</kbd> 이름 변경</span>
-        <span><kbd>Esc</kbd> 편집 종료</span>
-      </div>
+      <p>왼쪽 탐색기에서 글을 선택하거나 새 글을 만드세요.</p>
+      <dl class="empty-hints">
+        <dt>편집 시작</dt><dd><kbd>더블 클릭</kbd></dd>
+        <dt>저장</dt><dd><kbd>Ctrl</kbd><kbd>S</kbd></dd>
+        <dt>이름 변경</dt><dd><kbd>F2</kbd></dd>
+        <dt>편집 종료</dt><dd><kbd>Esc</kbd></dd>
+      </dl>
     </div>
   {:else}
     <div
       tabindex="0"
       role="button"
-      class="break-all w-full min-h-full whitespace-pre-wrap p-4"
-      style="border: 1px solid transparent; border-radius: 8px;"
+      class="preview-body"
       on:dblclick={handlePreviewDblClick}
     >
       {#each toPreviewBlocks(fileContent) as block}
@@ -1016,21 +1020,21 @@
             {#each inner as pl, idx}
               {@const toks = tokenLines[idx] ?? [{ text: pl.text, cls: null }]}
               {#if highlightLine === pl.i + 1}
-                <div data-line={pl.i} class="highlight-line" bind:this={highlightEl}>{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}</div>
+                <div data-line={pl.i} data-number={pl.i + 1} class="highlight-line" bind:this={highlightEl}>{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}</div>
               {:else}
-                <div data-line={pl.i}>{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}</div>
+                <div data-line={pl.i} data-number={pl.i + 1}>{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}</div>
               {/if}
             {/each}
           </div>
         {:else}
-          {@const mdLines = markdownTokens(block.lines.map((l) => l.text).join("\n"))}
+          {@const mdLines = markdownTokens(block.lines.map((l) => l.text).join("\n"), block.lines[0].i === 0)}
           {#each block.lines as pl, idx}
             {@const hasImg = pl.segments.some((s) => s.type === "img")}
             {@const toks = mdLines[idx] ?? []}
             {#if highlightLine === pl.i + 1}
-              <div data-line={pl.i} class="highlight-line" bind:this={highlightEl}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<img class="preview-img" use:loadPreview={{ link: seg.src, path: currentFilePath }} data-raw-src={seg.src} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} />{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
+              <div data-line={pl.i} data-number={pl.i + 1} class="highlight-line" bind:this={highlightEl}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<img class="preview-img" use:loadPreview={{ link: seg.src, path: currentFilePath }} data-raw-src={seg.src} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} />{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
             {:else}
-              <div data-line={pl.i}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<img class="preview-img" use:loadPreview={{ link: seg.src, path: currentFilePath }} data-raw-src={seg.src} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} />{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
+              <div data-line={pl.i} data-number={pl.i + 1}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<img class="preview-img" use:loadPreview={{ link: seg.src, path: currentFilePath }} data-raw-src={seg.src} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} />{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
             {/if}
           {/each}
         {/if}
@@ -1048,71 +1052,48 @@
 </div>
 
 <style>
-  .doc-tool {
+  .save-warning {
     display:flex;
     align-items:center;
-    justify-content:center;
-    width:26px;
-    height:26px;
-    padding:0;
-    border:0;
-    border-radius:4px;
-    background:transparent;
-    box-shadow:none;
-    color:var(--reverse-secondary-color);
+    gap:7px;
+    padding:7px 12px;
+    border-bottom:1px solid var(--border-color);
+    font-size:12px;
+    color:var(--error-color);
+    justify-content:space-between;
+    overflow-wrap:anywhere;
   }
-  .doc-tool:hover:not(:disabled) { background:var(--button-hover-bg-color); color:var(--reverse-primary-color); }
-  .doc-tool[aria-pressed=true] { color:var(--accent-strong); background:var(--accent-tint); }
-  .doc-tool:disabled { opacity:.5; }
-  .save-warning { display:flex; align-items:center; gap:7px; padding:7px 12px; border-bottom:1px solid var(--border-color); font-size:12px; }
-  .save-warning { color:var(--error-color); justify-content:space-between; overflow-wrap:anywhere; }
   .document-body { display:flex; min-height:0; flex:1; position:relative; }
-  .inspector { width:245px; max-width:100%; min-height:0; }
-  @media(max-width:880px) { .inspector { position:absolute; top:0; bottom:0; right:0; z-index:10; box-shadow:-10px 0 24px #182f3c0d; } }
-  .code-wrap-btn {
-    position: absolute;
-    top: 0.5rem;
-    right: 1.25rem;
-    z-index: 10;
-    padding: 2px 10px;
-    font-size: 11px;
-    font-family: var(--font-ui);
-    background-color: var(--popup-bg-color);
-    color: var(--reverse-secondary-color);
-    border: 1px solid var(--border-color);
-    border-radius: 6px;
-    box-shadow: none;
-    opacity: 0.75;
+  .content-root { font: var(--editor-size)/var(--editor-line) var(--font-mono); }
+  .inspector { width:clamp(230px,23vw,320px); max-width:100%; min-height:0; }
+  @media(max-width:940px) {
+    .inspector { position:absolute; inset:0 0 0 auto; z-index:10; box-shadow:-4px 0 16px #0002; }
   }
-  .code-wrap-btn:hover {
-    opacity: 1;
+  .preview-body {
+    width:100%;
+    min-height:100%;
+    white-space:pre-wrap;
+    overflow-wrap:anywhere;
+    padding:6px 0 28px;
   }
-  .code-wrap-btn.active {
-    background-color: var(--accent-tint);
-    color: var(--accent-strong);
-    border-color: var(--accent-color);
+  .preview-body [data-number] {
+    position:relative;
+    padding:0 14px 0 var(--editor-indent);
+    min-height:var(--editor-line);
   }
-
-  /* 프리뷰 코드블록: 하나의 블록으로 감싸고 기본은 횡스크롤 */
-  .preview-code-block {
-    background-color: var(--code-block-bg);
-    border: 1px solid var(--code-block-border);
-    border-radius: 8px;
-    padding: 0.5rem 0.75rem;
-    margin: 0.25rem 0;
-    overflow-x: auto;
+  .preview-body [data-number]::before {
+    content:attr(data-number);
+    position:absolute;
+    left:0;
+    width:calc(var(--editor-indent) - 17px);
+    text-align:right;
+    color:var(--line-number);
+    user-select:none;
+    pointer-events:none;
   }
-  .preview-code-block > div {
-    white-space: pre;
-    width: max-content;
-    min-width: 100%;
-  }
-  .preview-code-block.wrap > div {
-    white-space: pre-wrap;
-    width: auto;
-  }
-
-  /* 에디터 코드블록: 기본 횡스크롤(줄바꿈 없음), .code-wrap이면 줄바꿈 */
+  .preview-code-block { white-space:normal; background:var(--code-block-bg); overflow-x:auto; }
+  .preview-code-block > div { white-space:pre; width:max-content; min-width:100%; }
+  .preview-code-block.wrap > div { white-space:pre-wrap; width:auto; }
   .content-root :global(.cm-codeblock-line) {
     white-space: pre;
   }
@@ -1121,41 +1102,29 @@
   }
 
   .empty-state {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1rem;
-    font-family: var(--font-ui);
-    font-size: 13px;
-    color: var(--reverse-secondary-color);
-    user-select: none;
+    min-height:100%;
+    padding:24px 12px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:20px;
+    text-align:center;
+    font:13px/1.5 var(--font-ui);
+    color:var(--muted-fg);
+    user-select:none;
   }
-  .empty-logo {
-    opacity: 0.25;
-    margin-bottom: 0.5rem;
-  }
-  .empty-title {
-    opacity: 0.7;
-  }
-  .empty-hints {
-    display: flex;
-    gap: 1.25rem;
-    flex-wrap: wrap;
-    justify-content: center;
-    opacity: 0.55;
-    font-size: 12px;
-  }
+  .empty-logo { opacity:.16; }
+  .empty-hints { display:grid; grid-template-columns:auto auto; align-items:center; gap:9px 24px; }
+  .empty-hints dt { text-align:right; }
+  .empty-hints dd { display:flex; gap:4px; }
   .empty-hints kbd {
-    font-family: var(--font-ui);
-    font-size: 11px;
-    padding: 1px 5px;
-    border: 1px solid var(--border-color);
-    border-bottom-width: 2px;
-    border-radius: 4px;
-    background-color: var(--secondary-color);
-    margin-right: 4px;
+    font:12px/18px var(--font-ui);
+    padding:0 6px;
+    border:1px solid var(--border-color);
+    border-bottom-width:2px;
+    border-radius:3px;
+    background-color:var(--secondary-color);
   }
 
   .preview-img {
@@ -1170,10 +1139,6 @@
     opacity: 0.55;
   }
 
-  .highlight-line {
-    background-color: var(--search-match-bg, rgba(255, 213, 79, 0.25));
-    border-radius: 2px;
-    margin: 0 -0.25rem;
-    padding: 0 0.25rem;
-  }
+  .highlight-line { background:var(--search-match-bg); }
+  .preview-body .highlight-line::before { color:var(--reverse-primary-color); }
 </style>

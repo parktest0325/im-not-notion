@@ -1,17 +1,19 @@
 <script lang="ts">
     // B47. The same nodes handle keyboard, context menus and pointer drags on every connection.
-    import { onDestroy } from "svelte";
+    import { createEventDispatcher, onDestroy } from "svelte";
     import { relativeFilePath, selectedCursor, draggingInfo, isEditingFileName, renamingPath, addToast, treeContextMenu } from "../stores";
     import { dropTargetPath, onNodePointerDown, HOVER_EXPAND_MS } from "./treeDrag";
     import { session } from "../workspace/session";
     import { childPath } from "../workspace/contentTree";
     import { describe } from "../workspace/api";
     import { NodeType, type FileSystemNode } from "../types/setting";
-    import FolderClose from '../resource/InvaderClose.svelte';
-    import FolderOpen from '../resource/InvaderOpen.svelte';
+    import { ChevronDown, ChevronRight, Folder, FolderOpen, EyeOff } from "lucide-svelte";
+    import MarkdownIcon from "../resource/MarkdownIcon.svelte";
 
     export let path: string;
+    export let depth = 0;
     export let node: FileSystemNode;
+    const dispatch = createEventDispatcher<{ open: void }>();
     const { site, tree, busy } = session();
     const { expanded } = tree;
     let isEditing = false;
@@ -26,6 +28,7 @@
         if (!directory) relativeFilePath.set(filePath);
         else if (site.hugo_tools) relativeFilePath.set(filePath + "/_index.md");
         else tree.expand(filePath, !opened);
+        if (!directory || site.hugo_tools) dispatch("open");
     }
 
     function onContextMenu(event: MouseEvent) {
@@ -89,81 +92,78 @@
     class:dragging={$draggingInfo?.path === filePath}
     on:pointerdown={(e) => { if (!$busy) onNodePointerDown(e, filePath); }}
     on:contextmenu={onContextMenu}>
-    <div class="flex items-center" class:menu-target={$treeContextMenu?.path === filePath}>
+    <div class="tree-row" style:--level={depth} class:menu-target={$treeContextMenu?.path === filePath}
+        class:selected={$selectedCursor === filePath} class:text-hidden={node.is_hidden}>
         {#if directory}
             <button on:click={() => tree.expand(filePath, !opened)} aria-label={node.name + (opened ? " 접기" : " 펼치기")}
-                aria-expanded={opened} class="cursor-pointer w-6 h-6 rounded shrink-0">
-                {#if opened}<FolderOpen />{:else}<FolderClose />{/if}
+                aria-expanded={opened} class="disclosure">
+                {#if opened}<ChevronDown size={15}/>{:else}<ChevronRight size={15}/>{/if}
             </button>
+        {:else}
+            <span class="spacer"></span>
         {/if}
         {#if isEditing}
-            <input use:selectName class="pl-2 pr-2 min-w-0" type="text" aria-label="이름 변경" bind:value={editableName}
+            <input use:selectName type="text" aria-label="이름 변경" bind:value={editableName}
                 on:keydown={handleEdit} on:blur={finishEditing} />
         {:else}
-            <button class="pl-2 pr-2 font-bold cursor-pointer flex-grow text-left overflow-hidden overflow-ellipsis whitespace-nowrap
-                {$selectedCursor === filePath ? 'bg-selected-file' : ''} {node.is_hidden ? 'text-hidden' : ''}"
-                title={filePath} aria-current={$relativeFilePath === filePath ? "page" : undefined}
+            <button class="node-name" title={filePath} aria-current={$relativeFilePath === filePath ? "page" : undefined}
                 disabled={$busy} on:click={onFileClick}>
-                {node.name}
+                {#if directory}
+                    <span class="folder">{#if opened}<FolderOpen size={16}/>{:else}<Folder size={16}/>{/if}</span>
+                {:else}
+                    <MarkdownIcon />
+                {/if}
+                <span class="filename">{node.name}</span>
+                {#if node.is_hidden}<EyeOff size={13}/>{/if}
             </button>
         {/if}
     </div>
     {#if directory && opened}
-        <ul class="pl-4">
+        <ul>
             {#each node.children as child (child.name)}
-                <svelte:self path={filePath} node={child} />
+                <svelte:self path={filePath} node={child} depth={depth + 1} on:open />
             {/each}
         </ul>
     {/if}
 </li>
 
 <style>
-    /* 트리 항목은 플랫하게 — 전역 버튼 스타일(둥근 테두리/그림자)이
-       새어 들어와 어중간한 둥근 네모로 보이는 것 방지 */
-    li :global(button) {
-        border: none;
-        background: none;
-        box-shadow: none;
-        border-radius: 3px;
-        padding-top: 4px;
-        padding-bottom: 4px;
-        min-height: 28px;
+    /* B50. Indent the contents, so the selection and drop target span the whole row. */
+    .tree-row {
+        display:flex;
+        align-items:center;
+        height:23px;
+        padding:0 5px 0 min(100% - 90px,8px + var(--level) * 13px);
+        font-size:13px;
+        line-height:23px;
+        color:var(--reverse-secondary-color);
     }
-    li :global(button:hover) {
-        border: none;
-        background-color: var(--button-hover-bg-color);
+    .tree-row:hover, .menu-target { background:var(--list-hover); }
+    .tree-row.selected { background:var(--list-selected); color:var(--list-selected-text); }
+    button, .spacer {
+        display:flex;
+        align-items:center;
+        flex:none;
+        height:100%;
+        border:none;
+        padding:0;
+        background:none;
+        border-radius:0;
+        color:inherit;
+        font-style:inherit;
     }
-
-    /* 우클릭 메뉴의 대상 항목 표시 */
-    .menu-target {
-        outline: 1px solid var(--accent-color);
-        outline-offset: -1px;
-        border-radius: 3px;
-        background-color: var(--button-hover-bg-color);
+    .disclosure, .spacer { width:17px; }
+    .node-name { flex:1; min-width:0; gap:6px; text-align:left; }
+    .node-name :global(svg) { flex:none; }
+    .folder { color:var(--folder-icon); }
+    .filename { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    input { min-width:0; flex:1; padding:0 4px; height:22px; }
+    .menu-target, .drag-over-target > .tree-row {
+        outline:1px solid var(--accent-color);
+        outline-offset:-1px;
     }
-
-    .bg-selected-file {
-        background-color: var(--button-selected-bg-color);
-        color: var(--button-selected-text-color);
-    }
-    .bg-selected-file:hover {
-        background-color: var(--button-selected-bg-color);
-    }
-    /* 드롭 대상: 흐려지는 대신 뚜렷한 테두리 + 배경 강조로 표시 */
-    .drag-over-target {
-        outline: 2px dashed var(--accent-color);
-        outline-offset: -2px;
-        border-radius: 0.25rem;
-        background-color: var(--button-hover-bg-color);
-    }
-    .dragging {
-        opacity: 0.5;
-    }
-    .text-hidden {
-        color: var(--reverse-third-color);
-        font-style: italic;
-    }
-    .bg-selected-file.text-hidden {
-        color: var(--reverse-third-color-selected);
-    }
+    .drag-over-target > .tree-row { background:var(--accent-tint); }
+    .dragging { opacity:.5; }
+    .tree-row.text-hidden { color:var(--reverse-third-color); font-style:italic; }
+    .tree-row.selected.text-hidden { color:var(--reverse-third-color-selected); }
 </style>
