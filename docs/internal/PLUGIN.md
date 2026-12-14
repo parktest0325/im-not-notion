@@ -307,7 +307,7 @@ src/sidebar/
 | blog-backup | manual + cron(weekly) | Hugo 사이트 백업 또는 innk 설정·콘텐츠·테마·SQLite 백업 |
 | git-autopush | manual + cron | 자동 commit + push |
 | git-autosquash | manual + cron | 기간 단위 커밋 squash |
-| deploy-theme | manual | 테마 submodule 추가/업데이트 |
+| deploy-theme | manual | [B72](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b72.md) Hugo·innk 테마 검증과 교체 |
 | remark42-setup | manual + cron | 댓글 서버 설치/백업 |
 | goatcounter-setup | manual + cron | 방문자 분석기 설치/백업 |
 | verify-image-link | manual | Hugo·innk 이미지 참조 정합성 검증 |
@@ -316,7 +316,7 @@ src/sidebar/
 
 ---
 
-[플러그인 저장소](https://git.dongkim.dev/blog/im-not-notion-plugins/-/blob/main/README.md)의 `blog-backup`과 `verify-image-link`가 innk를 지원한다. 나머지는 기존 Hugo 전용이다.
+[플러그인 저장소](https://git.dongkim.dev/blog/im-not-notion-plugins/-/blob/main/README.md)의 `blog-backup`, `verify-image-link`, `deploy-theme`가 innk를 지원한다. 나머지는 기존 Hugo 전용이다.
 
 ## 파일 훅
 

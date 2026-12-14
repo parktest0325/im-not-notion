@@ -19,6 +19,9 @@ pub(crate) struct PluginContext {
     pub base_path: String,
     pub content_dir: String,
     pub config_path: Option<String>,
+    // B72. Only an explicit executable path is needed to validate a theme on SSH.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine_executable: Option<String>,
     pub content_paths: Vec<String>,
     pub image_path: String,
     pub hidden_path: String,
@@ -94,6 +97,7 @@ impl PluginSite {
                 site_id,
                 base_path,
                 config_path: Some(setting.to_owned()),
+                engine_executable: None,
                 content_dir: info.content_dir.clone(),
                 image_path,
                 content_paths: Vec::new(),
@@ -111,6 +115,11 @@ impl PluginSite {
 
     pub fn from_settings(config: CmsConfig) -> Result<Self> {
         let engine = config.engine;
+        let command = config.hugo_config.hugo_cmd_path.trim();
+        let engine_executable = (engine == SiteEngine::Hugo
+            && command.starts_with('/')
+            && !command.contains(['\n', '\r']))
+        .then(|| command.to_owned());
         let (base, setting, sections, images, hidden) = match engine {
             SiteEngine::Hugo => {
                 let hugo = config.hugo_config;
@@ -152,6 +161,7 @@ impl PluginSite {
                 site_id,
                 base_path,
                 config_path: None,
+                engine_executable,
                 content_dir: "content".into(),
                 content_paths: sections,
                 image_path: images,
@@ -325,6 +335,23 @@ mod tests {
             .into_iter()
             .collect()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn b72_only_the_active_hugo_executable_is_passed_to_plugins() -> Result<()> {
+        for engine in ["hugo", "innk"] {
+            let settings = serde_json::from_value(json!({
+                "engine":engine, "innk_config":{"base_path":"/srv/innk"},
+                "hugo_config":{"base_path":"/srv/site","url":"https://example.org/",
+                    "hugo_cmd_path":"/opt/hugo/hugo"}
+            }))?;
+            let args = serde_json::to_value(PluginSite::from_settings(settings)?.context)?;
+            assert_eq!(
+                args["engine_executable"].as_str(),
+                (engine == "hugo").then_some("/opt/hugo/hugo")
+            );
+        }
         Ok(())
     }
 

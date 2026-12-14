@@ -21,8 +21,8 @@
 | 사이트 | 제공되는 작업 |
 | --- | --- |
 | SSH로 연결한 Hugo | 기존 Hugo 작업 9종 |
-| SSH로 연결한 innk | `blog-backup`과 `verify-image-link` |
-| 로컬 Hugo·innk | `blog-backup`과 `verify-image-link`의 즉시 실행 |
+| SSH로 연결한 innk | `blog-backup`, `verify-image-link`, `deploy-theme` |
+| 로컬 Hugo·innk | `blog-backup`, `verify-image-link`, `deploy-theme`의 즉시 실행 |
 | 일반 Markdown 폴더 | 플러그인 미지원 |
 
 ### B57 · 로컬에서 즉시 실행하기
@@ -75,7 +75,7 @@ PC에서 Python 3을 실행할 수 있어야 합니다. 두 엔진을 모두 시
 | blog-backup | Hugo는 Python 3, innk는 Python 3.11 이상 또는 tomli와 sqlite3 |
 | verify-image-link | python3 |
 | fix-image-link | python3, requests (외부 URL 다운로드 시) |
-| deploy-theme | git |
+| deploy-theme | Python 3, 해당 엔진, Git 주소를 쓸 때만 Git |
 | remark42-setup | docker, curl |
 | goatcounter-setup | docker, curl |
 | wayback | python3, monolith (자동 다운로드) |
@@ -306,24 +306,15 @@ innk는 `글이름.assets/`, `index.md` 옆 파일과 `images/`를 검사합니�
 
 ---
 
-## 7. deploy-theme — Hugo 테마 배포
+## 7. deploy-theme — Hugo·innk 테마 배포
 
-`im-not-notion-theme`를 서버에 git submodule로 추가/업데이트.
+**Deploy Theme**에서 현재 사이트의 단일 TOML 테마를 검증하고 교체합니다. 3.0.0 이상으로 설치하거나 업데이트하세요.
 
-### 트리거
+- **테마 원본**을 비우면 설치본의 `themes/<이름>`을 씁니다. Windows 테스트 묶음은 두 엔진의 테마를 포함합니다. 별도로 저장소를 받아 설치했다면 절대 경로나 Git 주소를 넣으세요. SSH의 경로는 서버에서 읽습니다.
+- **예제 글 교체**, **설정 교체**, **재정의 폴더 비우기**는 Hugo에서만 보입니다. 모두 기본으로 꺼져 있습니다. 실행하면 각각 현재 글 폴더 전체, Hugo 설정, layouts·archetypes·assets·i18n·data를 교체하거나 비웁니다.
+- 일반 폴더는 백업 위치가 결과에 나옵니다. Git으로 관리 중인 테마는 변경을 먼저 보관하고 origin과 같은 주소를 사용하세요. 완료 후 이전 커밋 번호를 확인하세요.
 
-| 트리거 | 설명 |
-|---|---|
-| **Manual** — "Deploy Theme" | 테마 다운로드 + Hugo 사이트에 연결 |
-
-### Manual 옵션
-
-| 옵션 | 기본값 | 설명 |
-|---|---|---|
-| Theme git URL | (번들 테마 URL) | 비우면 기본 테마 |
-| Deploy demo content | false | `content/`를 exampleSite로 덮어씀 |
-| Overwrite hugo.toml | false | exampleSite 설정으로 덮어씀 |
-| Clean overrides | false | `layouts/`, `archetypes/` 등 오버라이드 폴더 삭제 |
+[엔진별 검사와 복구](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b72.md) · [Windows 검증](../../tests/windows_deploy_theme.py)
 
 ---
 
