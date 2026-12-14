@@ -9,6 +9,7 @@
   import { inlineImages, imageMarkdown, type InlineImage, type ImageFields } from "./inlineImages";
   import { imageView, imageAlignment } from "./inlineImageView";
   import ImageTools from "./ImageTools.svelte";
+  import Minimap from "./Minimap.svelte";
   import CharacterPalette from "./CharacterPalette.svelte";
   import { characterExtensions, insertCharacter } from "./characterCompletion";
   import type { CharacterItem } from "./characters";
@@ -39,6 +40,7 @@
   let showDialog: boolean = false;
   let contentDiv: HTMLDivElement;
   let editorContainer: HTMLDivElement;
+  let minimap: Minimap | undefined;
   let targetLine: number = 0;
   let targetYFraction: number = 0;
 
@@ -107,6 +109,10 @@
         // 문서 변경 감지
         EditorView.updateListener.of(update => {
           if (update.docChanged || update.selectionSet) updateCursor(update.state);
+          // B61. Normal scrolling only moves the viewport indicator.
+          if (update.docChanged || update.heightChanged ||
+              update.state.field(fenceLayout) !== update.startState.field(fenceLayout) ||
+              syntaxTree(update.state) !== syntaxTree(update.startState)) minimap?.invalidate();
           if (update.docChanged) {
             pending = pending.compose(update.changes);
             fileContent = update.state.doc.toString();
@@ -868,8 +874,8 @@
   {/if}
 {/if}
 <div class="document-body">
-<div class="relative flex-1 min-w-0 min-h-0">
-<div bind:this={contentDiv}
+<div class="document-pane relative flex flex-1 min-w-0 min-h-0" class:has-map={!!$current}>
+<div id="inn-document" bind:this={contentDiv}
   class="{editable ? 'overflow-hidden' : 'overflow-y-auto'} h-full w-full content-root"
   class:code-wrap={codeWrap}>
   {#if editable}
@@ -927,6 +933,11 @@
     </div>
   {/if}
 </div>
+{#if $current}
+  {#key currentFilePath}
+    <Minimap bind:this={minimap} {view} pane={view?.scrollDOM ?? contentDiv} highlightVersion={hlVersion}/>
+  {/key}
+{/if}
 </div>
 
 {#if editable && $properties && $current && $current.fields.length}
@@ -949,7 +960,13 @@
     overflow-wrap:anywhere;
   }
   .document-body { display:flex; min-height:0; flex:1; position:relative; }
-  .content-root { font: var(--editor-size)/var(--editor-line) var(--font-mono); }
+  /* B61. The inspector and sidebar reduce the available writing width independently. */
+  .document-pane { container:document / inline-size; }
+  .content-root { min-width:0; font: var(--editor-size)/var(--editor-line) var(--font-mono); }
+  @container document (min-width:480px) {
+    .has-map .content-root::-webkit-scrollbar:vertical,
+    .has-map .content-root :global(.cm-scroller::-webkit-scrollbar:vertical) { width:0; }
+  }
   .inspector { width:clamp(230px,23vw,320px); max-width:100%; min-height:0; }
   @media(max-width:940px) {
     .inspector { position:absolute; inset:0 0 0 auto; z-index:10; box-shadow:-4px 0 16px #0002; }

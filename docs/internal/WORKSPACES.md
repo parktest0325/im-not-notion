@@ -111,6 +111,13 @@
 - **B60** [단축키](../../src/shortcut.ts)와 [상태 표시줄](../../src/component/StatusBar.svelte)이 [팔레트](../../src/content/CharacterPalette.svelte)를 연다. [searchCharacters·rememberCharacter](../../src/content/characters.ts)는 내장 목록과 로컬 기록을 다룬다. [shortcodeAt](../../src/content/characterCompletion.ts)은 [코드 구분자](../../src/content/codeFences.ts)와 Markdown 문법 트리에서 본문인지 확인한다. 선언한 단축키는 `characters`이며 [저장 형식](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b60.md)은 실제 유니코드다.
 - [편집기 단위 시험](../../tests/frontmatter.test.mjs)은 `npm test`로 실행한다. Windows에서는 `npm run tauri build -- --no-bundle` 후 [`python tests/windows_inserts.py`](../../tests/windows_inserts.py)로 두 사이트의 편집·재시작을 확인한다.
 
+## CMS-27 · B61 본문 미니맵
+
+- [MainContent](../../src/content/MainContent.svelte)가 글을 열면 [Minimap](../../src/content/Minimap.svelte)이 `observe`로 읽기의 `contentDiv` 또는 편집기의 `view.scrollDOM`에 연결한다. 글이 바뀌면 이전 요소의 이벤트, 예약 작업과 축소 이미지를 해제한다.
+- [minimapLayout·thumbTop·scrollAt](../../src/content/minimap.ts)은 글 높이, 표시 높이와 스크롤 값을 축소판 좌표로 변환하고 반대로도 변환한다. 미니맵에서 이동할 때는 `scrollTop`만 바꾼다.
+- [paintMinimap](../../src/content/paintMinimap.ts)은 실제 줄의 사각형과 구문 색을 그리고, 화면 밖은 CodeMirror의 문서·높이 정보·구문 트리로 채운다. 입력과 이미지 로딩을 모아 반영하고 스크롤 중에는 표시 범위를 먼저 갱신한다. 추가 파일 요청이나 서버 설정은 없다.
+- [B61 사용법과 검증](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b61.md) · [좌표 테스트](../../tests/frontmatter.test.mjs) · [Windows 앱 테스트](../../tests/windows_minimap.py)
+
 ## 설정과 세션
 
 1. [ClientConfig](../../src-tauri/src/types/config/client_config.rs)는 연결 목록·최근 성공 ID·환경 설정을 저장한다. 일반 앱의 경로는 `~/.inn_config.json`이다. `workspace_sites`에는 이름, ID와 최근 사용 여부만 전달한다. 연결 정보 전체는 설정 창에서 `load_config`로 조회한다.

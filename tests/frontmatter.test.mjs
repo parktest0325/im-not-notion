@@ -328,3 +328,34 @@ test("B60 completion excludes front matter, code and URL-like text", () => {
     assert.equal(characterCompletions({ state, pos }).options[0].label, "🚀  :rocket:");
   }
 });
+
+const { minimapLayout, thumbTop, scrollAt } = await vite.ssrLoadModule("/src/content/minimap.ts");
+
+test("B61 map tracks both endpoints and drag grip through a short, long or enormous document", () => {
+  for (const height of [300, 760, 1400]) {
+    for (const total of [height + 1, height * 3, 10000, 500000]) {
+      const map = minimapLayout(100, height, 650, total, height);
+      assert.equal(map.max, total - height);
+      assert.ok(map.length <= height && map.thumb >= 22 && map.thumb < map.length);
+      assert.equal(thumbTop(map, 0), 0);
+      assert.equal(thumbTop(map, total), map.travel);
+      assert.equal(scrollAt(map, -100), 0);
+      assert.equal(scrollAt(map, height), total - height);
+      for (const fraction of [.001, .2, .5, .99]) {
+        const top = thumbTop(map, map.max * fraction);
+        assert.ok(Math.abs(scrollAt(map, top) - map.max * fraction) < .001);
+      }
+    }
+  }
+});
+
+test("B61 a small or hidden pane never creates a bogus scroll range", () => {
+  for (const [w, h, total, page] of [[96, 700, 700, 700], [0, 0, 0, 0], [96, 400, 120, 400]]) {
+    const map = minimapLayout(w, h, 760, total, page);
+    assert.equal(map.max, 0);
+    assert.equal(map.travel, 0);
+    assert.equal(scrollAt(map, 200), 0);
+    assert.equal(thumbTop(map, 1), 0);
+    assert.ok(map.length <= h);
+  }
+});

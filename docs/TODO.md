@@ -32,6 +32,7 @@
 - [x] **CMS-24 · B58** [글별 첨부와 이동](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b58.md)을 설정 파일과 SSH Hugo에 적용하고 [경로와 롤백](../src-tauri/tests/workspace.rs)을 검증했다.
 - [x] **CMS-25 · B59** [이미지 편집](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b59.md)에서 대체 문구·설명·정렬·크기·교체·제거를 지원하고 [사용 위치와 실행 취소](../tests/windows_inserts.py)를 검사했다.
 - [x] **CMS-26 · B60** [이모지와 특수문자](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b60.md)에 한글·영문 검색, 최근 사용, 즐겨찾기와 [코드 밖 자동완성](../src/content/characterCompletion.ts)을 연결했다.
+- [x] **CMS-27 · B61** [본문 미니맵](guide/WORKSPACES.md#본문-미니맵)에서 클릭·드래그·휠·키보드 이동, 접힌 코드, 이미지와 테마 전환을 [Windows 앱](../tests/windows_minimap.py)으로 검증했다.
 
 [사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 
