@@ -87,6 +87,8 @@ pub fn open_server(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
             workspace.set_site_url(&format!("http://127.0.0.1:{port}/"));
         }
         workspace.info.server_id = Some(server_id.into());
+        workspace.info.capabilities.server_restart =
+            super::server_service::launcher(&workspace).is_some();
         let opened = OpenedWorkspace {
             site: workspace.info.clone(),
             root: root.to_string_lossy().into_owned(),
@@ -374,7 +376,7 @@ mod tests {
         let caps = &info.site.capabilities;
         assert!(caps.terminal && caps.file_explorer);
         assert_eq!(caps.image_syntax, ImageSyntax::Attributes);
-        assert!(caps.plugins && !caps.cron && !caps.server_restart && !caps.sync_images);
+        assert!(caps.plugins && !caps.cron && caps.server_restart && !caps.sync_images);
         assert!(caps.section_index.is_none() && caps.hidden_dir.is_none());
         assert_eq!(workspace.read("blog/same.md")?.text, "innk");
         with_tree(&workspace, |tree| {

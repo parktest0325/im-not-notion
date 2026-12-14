@@ -112,6 +112,8 @@ pub struct CmsConfig {
     pub engine: SiteEngine,
     // B53. Require an explicit opt-in before executing the site-root helper.
     pub use_agent: bool,
+    // B70. Optional systemd user unit, never a shell command.
+    pub restart_service: String,
     pub hugo_config: HugoConfig,
     pub innk_config: InnkConfig,
 }

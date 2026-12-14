@@ -190,6 +190,8 @@ pub fn save_site(server_id: &str, site: ServerConfig) -> Result<AppConfig> {
     let sftp = get_sftp_session()?;
     let dir = site_directory(&sftp, &config)?;
     let mut cms = site.cms_config;
+    cms.restart_service = cms.restart_service.trim().to_owned();
+    super::server_service::validate_unit(&cms.restart_service)?;
     match cms.engine {
         SiteEngine::Hugo if cms.hugo_config.is_empty() => (),
         SiteEngine::Hugo => {

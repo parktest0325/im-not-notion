@@ -41,6 +41,7 @@
 - [x] **CMS-33 · B67** [작업 탭과 밝은 화면·어두운 화면](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b67.md) · [탭 전환·PTY 종료](../tests/windows_capabilities.py)
 - [x] **CMS-34 · B68** [연결을 유지하는 원격 사이트 설정](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b68.md) · [inspect_without_detaching](../tests/windows_multisite.py)
 - [x] **CMS-35 · B69** [숨기기 버튼과 글 목록의 공개 상태](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b69.md) · [실제 공개 응답](../tests/windows_visibility.py)
+- [x] **CMS-36 · B70** [선택한 블로그 서버만 재시작하기](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b70.md) · [INN 버튼](../tests/windows_restart.py)
 
 [사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 

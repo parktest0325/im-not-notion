@@ -72,9 +72,9 @@ class Tools:
             channel.close()
 
 
-def buttons(ui, remote=False, registered=False):
+def buttons(ui, remote=False, hugo=False):
     for name, enabled in (("터미널", remote), ("원격 파일 탐색기", remote),
-                          ("플러그인", True), ("Hugo 재시작", registered)):
+                          ("플러그인", True), (("Hugo" if hugo else "innk") + " 재시작", remote)):
         expect(ui.button(name)).to_be_enabled(enabled=enabled)
 
 
@@ -109,7 +109,7 @@ def switch_during_restart(ui):
     }""")
     ui.button("Hugo 재시작").click()
     ui.button("재시작").click()
-    expect(ui.page.get_by_text("Hugo를 시작하는 중입니다.", exact=True)).to_be_visible()
+    expect(ui.page.get_by_text("Hugo 시작을 확인하고 있습니다.", exact=True)).to_be_visible()
     ui.choose("innk")
     ui.connected("innk")
     buttons(ui)
@@ -128,7 +128,7 @@ def check(ui, folder, port, legacy_port, remote, legacy):
     properties(ui, "project")
     ui.choose("Hugo")
     ui.connected("Hugo")
-    buttons(ui)
+    buttons(ui, hugo=True)
     ui.item("entry.md").click()
     properties(ui, "hugo")
     expect(ui.tree.get_by_role("button", name="이동·이름 변경")).to_be_visible()
@@ -200,7 +200,7 @@ def check(ui, folder, port, legacy_port, remote, legacy):
     post = folder / "remote/site/content/made.md"
     assert "visibility: draft" in post.read_text(encoding="utf8")
     ui.register("기존 서버", legacy_port)
-    buttons(ui, remote=True, registered=True)
+    buttons(ui, remote=True, hugo=True)
     ui.button("플러그인").click()
     expect(ui.page.get_by_role("heading", name="플러그인")).to_be_visible()
     ui.button("플러그인 탭 닫기").click()

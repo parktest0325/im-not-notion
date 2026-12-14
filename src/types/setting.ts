@@ -38,6 +38,7 @@ function createDefaultCmsConfig(): CmsConfig {
     return {
         engine: SiteEngine.Hugo,
         use_agent: false,
+        restart_service: "",
         hugo_config: createDefaultHugoConfig(),
         innk_config: { base_path: "", config_path: "" },
     };

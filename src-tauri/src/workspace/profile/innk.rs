@@ -55,6 +55,7 @@ impl BlogEngine for InnkEngine {
             image_syntax: super::ImageSyntax::Attributes,
             plugins: true,
             metadata_visibility: true,
+            server_restart: true,
             ..WorkspaceCapabilities::default()
         }
     }

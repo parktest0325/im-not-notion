@@ -66,8 +66,8 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 
 | 명령 | 매개변수 | 결과와 처리 |
 | --- | --- | --- |
-| `restart_server` | `id` | 등록된 Hugo에서 중지와 시작을 같은 작업 안에서 실행한다. |
-| `check_server` | `id` | 화면이 3초 후 같은 연결에 요청해 Hugo 상태 문자열을 받는다. 연결을 닫으면 예약된 확인을 취소한다. |
+| `restart_server` | `id` | B70. [서버 제어](../../src-tauri/src/services/server_service.rs)가 해당 작업의 innk 또는 Hugo만 확인하고 재시작한다. |
+| `check_server` | `id` | 화면이 3초 후 같은 연결에 요청해 서버 상태 문자열을 받는다. 연결을 닫으면 예약된 확인을 취소한다. |
 
 ## Setup Commands (`setup_command.rs`)
 

@@ -49,6 +49,9 @@ impl ServerConfig {
         if self.cms_config.use_agent || cms.get("use_agent").is_some() {
             cms["use_agent"] = Value::Bool(self.cms_config.use_agent);
         }
+        if !self.cms_config.restart_service.is_empty() || cms.get("restart_service").is_some() {
+            cms["restart_service"] = Value::String(self.cms_config.restart_service.clone());
+        }
         let (name, fields) = match self.cms_config.engine {
             SiteEngine::Innk => (
                 "innk_config",

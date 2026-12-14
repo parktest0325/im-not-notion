@@ -46,6 +46,7 @@ export interface InnkConfig {
 export interface CmsConfig {
 	engine: SiteEngine;
 	use_agent: boolean;
+	restart_service: string;
 	hugo_config: HugoConfig;
 	innk_config: InnkConfig;
 }

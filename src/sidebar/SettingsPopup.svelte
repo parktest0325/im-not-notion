@@ -420,6 +420,12 @@
             />
           </div>
           {/if}
+          <!-- B70. Both engines use the same optional service setting. -->
+          <label class="flex flex-col gap-1">
+            사용자 서비스 이름
+            <input placeholder="예) blog.service" bind:value={config.cms_config.restart_service} />
+            <span class="text-xs">systemd 사용자 서비스로 실행할 때만 입력하세요. INN 미리보기는 비워 둡니다.</span>
+          </label>
           <!-- B53. Never run a site's executable without a per-site opt-in. -->
           <div class="space-y-1">
             <label class="flex items-center gap-2">

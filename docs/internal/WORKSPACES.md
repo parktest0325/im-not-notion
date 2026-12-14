@@ -92,7 +92,7 @@
 2. [Store](../../src-tauri/src/workspace/store.rs)는 경로와 파일 종류, 생성·교체 조건을 공통으로 확인한다. `Storage`의 [LocalStorage](../../src-tauri/src/workspace/store/local.rs)와 [SftpStorage](../../src-tauri/src/workspace/store/sftp.rs)가 실제 파일 작업을 수행한다. `Store::confirmed`와 `Store::update`는 B53의 선택적 에이전트가 있을 때 해시와 패치를 사용한다. 에이전트가 없어도 동일한 글 규칙이 적용된다.
 3. `Layout::capabilities`가 엔진 설정과 실제 접속 방식을 합친다. [세션](../../src/workspace/session.ts)은 `site.capabilities`와 작업 ID를 공유한다. [속성 양식](../../src/workspace/frontmatter.ts)은 `workspace_read`가 반환한 `fields`에서 표시 순서와 입력 방식을 정한다. Hugo의 `timestamp`와 innk의 `date`는 원문의 같은 `date` 키를 쓴다. innk 프로젝트는 카테고리·시리즈 필드를 받지 않는다. 일반 Markdown에는 양식이 없다.
 4. [workspaceApi](../../src/workspace/api.ts)는 목록·생성·이동·삭제를 같은 명령으로 요청한다. [with_tree](../../src-tauri/src/services/tree_service.rs)는 `section_index`를 기준으로 `Folders` 또는 `Sections`를 선택한다. 폴더 생성과 글 생성의 차이는 `directory`로 전달한다. 반환받은 실제 경로를 기준으로 트리와 탭을 갱신한다.
-5. [serverTools](../../src/workspace/serverTools.ts)는 작업 ID를 보관한다. [with_tool](../../src-tauri/src/commands/workspace_command.rs)이 현재 ID와 기능을 작업 잠금 안에서 확인한다. SSH의 터미널·원격 탐색기·플러그인·예약과 등록된 Hugo의 재시작은 각각 독립된 플래그다. 플러그인의 질문에는 질문 ID로 별도 응답한다. 터미널을 닫고 다시 열 때 시작·종료 순서를 유지하고 [이전 창의 이벤트](../../src/sidebar/TerminalPane.svelte)를 무시한다. [PTY 서비스](../../src-tauri/src/services/pty_service.rs)는 입력과 종료 대상의 작업 ID를 대조한다. 연결을 닫으면 해당 터미널과 SSH 세션을 정리하고 [재시작 상태 확인](../../src/sidebar/RebootPopup.svelte)의 타이머도 취소한다.
+5. [serverTools](../../src/workspace/serverTools.ts)는 작업 ID를 보관한다. [with_tool](../../src-tauri/src/commands/workspace_command.rs)이 현재 ID와 기능을 작업 잠금 안에서 확인한다. SSH의 터미널·원격 탐색기·플러그인·예약과 지원하는 innk·Hugo의 재시작은 각각 독립된 플래그다. 플러그인의 질문에는 질문 ID로 별도 응답한다. 터미널을 닫고 다시 열 때 시작·종료 순서를 유지하고 [이전 창의 이벤트](../../src/sidebar/TerminalPane.svelte)를 무시한다. [PTY 서비스](../../src-tauri/src/services/pty_service.rs)는 입력과 종료 대상의 작업 ID를 대조한다. 연결을 닫으면 해당 터미널과 SSH 세션을 정리하고 [재시작 상태 확인](../../src/sidebar/RebootPopup.svelte)의 타이머도 취소한다.
 
 설정 파일과 에이전트 프로토콜은 그대로 사용한다. 내부 IPC 인자와 반환 형식이 바뀌었으므로 WebView와 Rust 실행 파일은 함께 빌드한다. [트리 명령 테스트](../../src-tauri/src/services/tree_service.rs), [엔진 계약 테스트](../../src-tauri/tests/workspace.rs), [지연 응답과 터미널 테스트](../../tests/content-tree.test.mjs)가 이 경계를 검증한다.
 
@@ -209,3 +209,7 @@ python tests/windows_capabilities.py
 ## CMS-35 · B69 글 공개 범위
 
 [TopBar](../../src/topbar/TopBar.svelte)의 `toggleHidden`이 `metadata_visibility`와 `hidden_dir` 중 해당 작업에 맞는 동작을 선택한다. [saveVisibility](../../src/content/MainContent.svelte)는 헤더에서 속성만 고치고 `workspace_save`로 리비전과 변경분을 전송한다. 초안과 잘못된 값은 이 동작으로 공개할 수 없다. [editor_entries](../../src-tauri/src/workspace/mod.rs)는 폴더별 `publications` 요청을 지원하지 않는 에이전트에서 본문 앞부분을 읽는다. [실제 앱 검증](../../tests/windows_visibility.py)은 선택 사항인 `--innk` 인자로 서버 저장소를 지정하면 HTTP 응답도 확인한다.
+
+## CMS-36 · B70 서버 재시작
+
+[handleReboot](../../src/sidebar/RebootPopup.svelte)가 `restart_server`를 호출하고 3초 후 `check_server`로 같은 작업을 확인한다. [server_service::control](../../src-tauri/src/services/server_service.rs)은 설치된 Windows 예제 또는 SSH 사이트의 작업 폴더를 고른다. [제어 코드](../../src-tauri/src/services/server_control.py)는 `cms_config.restart_service`가 지정되면 사용자 서비스의 작업 폴더를 대조하고 그 외에는 미리보기 소켓이나 단독 실행 프로세스를 확인한다. [버튼 검사](../../tests/windows_restart.py)와 [대상 검사](../../tests/server_control.py)에서 다른 사이트와 모호한 대상을 구분한다.

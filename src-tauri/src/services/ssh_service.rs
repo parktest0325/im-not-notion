@@ -374,3 +374,29 @@ mod tests {
         assert_eq!(results[2].file_path, "private-notes/a.md");
     }
 }
+
+// B70. Fixed, bundled programs receive a single serialized argument. No remote
+// script files or editor configuration are written by this transport.
+pub(super) fn run_python(
+    script: &'static str,
+    args: &serde_json::Value,
+    timeout_ms: u32,
+) -> Result<String> {
+    fn quote(text: &str) -> String {
+        format!("'{}'", text.replace('\'', "'\\''"))
+    }
+    let cmd = format!(
+        "python3 -I -c {} {}",
+        quote(script),
+        quote(&args.to_string())
+    );
+    let session = workspace_session()?;
+    let previous = session.timeout();
+    session.set_timeout(timeout_ms);
+    let result = session
+        .channel_session()
+        .map_err(anyhow::Error::from)
+        .and_then(|mut channel| execute_ssh_command_checked(&mut channel, &cmd));
+    session.set_timeout(previous);
+    result
+}

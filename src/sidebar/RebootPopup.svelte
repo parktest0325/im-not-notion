@@ -6,13 +6,15 @@
   import { onDestroy } from "svelte";
 
   const { tools } = session();
+  import { describe } from "../workspace/api";
+  export let engine: string;
   export let show: boolean;
   export let closeReboot: () => void;
 
   let showError = false;
   let errorBody = "";
 
-  // B54. A delayed status check belongs to the workspace that restarted Hugo.
+  // B54, B70. A delayed status check belongs to its original site.
   let disposed = false;
   let timer: number | undefined;
   let restarting = false;
@@ -24,12 +26,12 @@
   async function checkServer() {
     try {
       await tools.checkServer();
-      if (!disposed) addToast("Hugo가 실행 중입니다.", "success");
+      if (!disposed) addToast(engine + " 서버가 실행 중입니다.", "success");
     } catch (error) {
       if (disposed) return;
-      errorBody = String(error);
+      errorBody = describe(error);
       showError = true;
-      addToast("Hugo를 시작하지 못했습니다.");
+      addToast(engine + " 서버 상태를 확인하지 못했습니다.");
     } finally {
       timer = undefined;
       restarting = false;
@@ -44,27 +46,27 @@
     try {
       await tools.restart();
       if (disposed) return;
-      addToast("Hugo를 시작하는 중입니다.", "success");
+      addToast(engine + " 시작을 확인하고 있습니다.", "info");
       closeReboot();
       timer = window.setTimeout(checkServer, 3000);
     } catch (error) {
       if (disposed) return;
       restarting = false;
-      console.error("Failed to reboot the server:", error);
-      addToast("Hugo를 다시 시작하지 못했습니다.");
+      errorBody = describe(error);
+      showError = true;
       closeReboot();
     }
   }
 </script>
 
 {#if show}
-  <ConfirmModal title="Hugo 재시작" message="Hugo 서버를 다시 시작할까요? 사이트 접속이 잠시 끊길 수 있습니다."
+  <ConfirmModal title={engine + " 재시작"} message={engine + " 서버를 다시 시작할까요? 사이트 접속이 잠시 끊길 수 있습니다."}
     danger confirmLabel="재시작" busy={restarting} on:confirm={handleReboot} on:cancel={closeReboot} />
 {/if}
 
 <PluginResultPopup
   show={showError}
-  title="Hugo 시작 실패"
+  title={engine + " 재시작 실패"}
   body={errorBody}
   pages={[]}
   onClose={() => { showError = false; }}

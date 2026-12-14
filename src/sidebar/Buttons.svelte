@@ -1,7 +1,7 @@
 <script lang="ts">
   // B47. Capability comes from the opened connection, independent of the executable.
   import { Power } from "lucide-svelte";
-  import type { WorkspaceInfo } from "../types/generated";
+  import { WorkspaceProfile, type WorkspaceInfo } from "../types/generated";
   import RebootPopup from "./RebootPopup.svelte";
   import { session } from "../workspace/session";
   import { toolDefinitions, type ToolName } from "../workspace/toolTabs";
@@ -10,6 +10,8 @@
   const { tabs } = session();
   const { active } = tabs;
   const caps = site.capabilities;
+  const engine = site.profile === WorkspaceProfile.Innk ? "innk" : site.profile === WorkspaceProfile.Hugo ? "Hugo" : "서버";
+  const restartLabel = engine + " 재시작";
   const sshHint = " · SSH 연결이 필요합니다";
   const unavailable = " · 이 연결에서는 사용할 수 없습니다";
   const tools: { name: ToolName; enabled: boolean; hint: string }[] = [
@@ -27,13 +29,13 @@
       <svelte:component this={tool.icon} size={17}/>
     </button>
   {/each}
-  <button class="activity-item" disabled={!caps.server_restart} on:click={() => bReboot = true} title={"Hugo 재시작" + (caps.server_restart ? "" : unavailable)} aria-label="Hugo 재시작">
+  <button class="activity-item" disabled={!caps.server_restart} on:click={() => bReboot = true} title={restartLabel + (caps.server_restart ? "" : unavailable)} aria-label={restartLabel}>
     <Power size={17}/>
   </button>
 </div>
 
 {#if caps.server_restart}
-  <RebootPopup show={bReboot} closeReboot={() => bReboot = false} />
+  <RebootPopup {engine} show={bReboot} closeReboot={() => bReboot = false} />
 {/if}
 
 <style>
