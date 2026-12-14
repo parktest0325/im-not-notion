@@ -14,7 +14,7 @@
     export let depth = 0;
     export let node: FileSystemNode;
     const dispatch = createEventDispatcher<{ open: void }>();
-    const { site, tree, busy } = session();
+    const { site, tree, busy, tabs } = session();
     const { expanded } = tree;
     const index = site.capabilities.section_index;
     let isEditing = false;
@@ -29,7 +29,7 @@
         if (!directory) relativeFilePath.set(filePath);
         else if (index) relativeFilePath.set(childPath(filePath, index));
         else tree.expand(filePath, !opened);
-        if (!directory || index) dispatch("open");
+        if (!directory || index) { tabs.select(null); dispatch("open"); }
     }
 
     function onContextMenu(event: MouseEvent) {

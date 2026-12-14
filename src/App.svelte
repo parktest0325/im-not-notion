@@ -32,6 +32,7 @@
   let content: MainContent;
   const workspace = opened ? provideSession(opened) : null;
   const tree = workspace?.tree;
+  const activeTool = workspace?.tabs.active;
   const current = workspace?.current;
   const dirty = workspace?.dirty;
   const cursor = workspace?.cursor;
@@ -127,7 +128,7 @@
 </script>
 
 <svelte:window on:keydown={(event) => {
-  if (opened && !managing && !$frontDialog && !event.defaultPrevented) handleShortcutEvent(event);
+  if (opened && !$activeTool && !managing && !$frontDialog && !event.defaultPrevented) handleShortcutEvent(event);
 }} />
 
 <!-- B65. showModal() blocks the background. An explicit inert here would also
@@ -157,7 +158,7 @@
       {/if}
     </div>
   </div>
-  <StatusBar openPalette={() => content?.openPalette()} site={opened?.site} root={opened?.root} hasDocument={!!$current} dirty={!!$dirty} cursor={$cursor ?? null} {hasCode} bind:codeWrap />
+  <StatusBar openPalette={() => content?.openPalette()} site={opened?.site} root={opened?.root} hasDocument={!$activeTool && !!$current} dirty={!!$dirty} cursor={$cursor ?? null} {hasCode} bind:codeWrap />
 </div>
 
 <Toast />

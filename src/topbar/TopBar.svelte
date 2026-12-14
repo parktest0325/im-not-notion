@@ -7,7 +7,7 @@
   import { relative } from "../workspace/api";
   import { session } from "../workspace/session";
   export let confirmClose: () => Promise<boolean>;
-  const { site, tree, current, busy } = session();
+  const { site, tree, current, busy, tabs: { active: tool } } = session();
   const { hidden_dir: hiddenDir, section_index: index } = site.capabilities;
 
   // B48. During a tab switch neither the last document nor the homepage is the target.
@@ -40,6 +40,7 @@
 
 <div class="topbar-row">
   <div class="tabs-host"><TabBar {confirmClose} /></div>
+  {#if !$tool}
   <div class="actions">
     <slot />
     {#if hiddenDir && active && (!index || !active.path.endsWith("/" + index))}
@@ -59,10 +60,11 @@
       </button>
     {/if}
   </div>
+  {/if}
 </div>
 
 <!-- 브레드크럼: 파일이 열려 있을 때만 나오는 얇은 줄 -->
-{#if $fullFilePath}
+{#if !$tool && $fullFilePath}
   {@const crumbs = $fullFilePath.split("/").filter(Boolean)}
   <div class="crumbbar">
     <div class="crumb-path" title={$fullFilePath}>

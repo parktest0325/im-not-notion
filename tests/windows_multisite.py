@@ -43,6 +43,37 @@ def verify(ui, engine):
     ui.check_site("https://" + engine.lower() + ".example/blog/shared/")
 
 
+def inspect_without_detaching(ui, folder):
+    """B68. Success, a changed field and a failed lookup leave the original SFTP connection intact."""
+    client = folder / "INN.local.client.json"
+    before = client.read_bytes()
+    ui.page.locator(".preview-body").get_by_text("remote innk").dblclick()
+    code = ui.page.locator(".cm-content")
+    code.press("Control+End")
+    ui.page.keyboard.insert_text(" unsaved settings")
+    expect(ui.page.locator(".tab-close.modified")).to_have_count(1)
+    ui.button("연결 관리").click()
+    ui.button("원격 Hugo 수정").click()
+    ui.button("사이트").click()
+    expect(ui.field("서버 실행 폴더")).to_have_value("/sites/hugo")
+    ui.field("서버 실행 폴더").fill("/not-written")
+    ui.button("연결").click()
+    ui.button("사이트").click()
+    expect(ui.field("서버 실행 폴더")).to_have_value("/not-written")
+    expect(ui.page.locator(".statusbar .connection.online")).to_have_text("원격 innk · innk")
+    ui.button("연결").click()
+    ui.field("사이트 설정 폴더").fill("sites/missing")
+    ui.button("사이트").click()
+    expect(ui.page.get_by_role("alert")).to_contain_text("사이트 설정 폴더")
+    expect(ui.page.locator(".statusbar .connection.online")).to_have_text("원격 innk · innk")
+    ui.page.locator(".popup-close").click()
+    ui.connected("원격 innk")
+    expect(code).to_contain_text("unsaved settings")
+    assert client.read_bytes() == before
+    code.press("Control+z")
+    expect(ui.page.locator(".tab-close.modified")).to_have_count(0)
+
+
 def main():
     with test_workspace() as folder:
         seed(folder)
@@ -66,6 +97,7 @@ def main():
                                   user="editor", password="test-only", directory=site, root="/" + site,
                                   url="https://" + engine.lower() + ".example/")
                     verify(ui, engine)
+                inspect_without_detaching(ui, folder)
             # Reopen with a fresh browser profile, keeping only the portable client file.
             with editor(pw, folder, profile=folder / "restart-webview") as ui:
                 verify(ui, "innk")

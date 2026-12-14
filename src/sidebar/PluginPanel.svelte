@@ -2,7 +2,6 @@
   import { session } from "../workspace/session";
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-  import Popup from "../component/Popup.svelte";
   import ConfirmModal from "../component/ConfirmModal.svelte";
   import PluginInputPopup from "./PluginInputPopup.svelte";
   import PluginResultPopup from "./PluginResultPopup.svelte";
@@ -17,7 +16,7 @@
   import { onMount, onDestroy } from "svelte";
 
   export let show: boolean;
-  export let closePlugin: () => void;
+  export let active: boolean;
 
   let plugins: PluginInfo[] = [];
   let removePlugin = "";
@@ -339,7 +338,9 @@
   }
 </script>
 
-<Popup {show} {isLoading} title="플러그인" width="584px" closePopup={closePlugin}>
+{#if show}
+<div class="plugin-pane" role="tabpanel" aria-label="플러그인" hidden={!active} aria-busy={isLoading}>
+  <h2>플러그인</h2>
 
   <!-- Local path 입력 -->
   <div class="flex gap-2">
@@ -376,12 +377,14 @@
   {/if}
 
   <!-- 플러그인 리스트 -->
-  {#if plugins.length === 0}
+  {#if isLoading && !plugins.length}
+    <p role="status">플러그인을 불러오는 중…</p>
+  {:else if plugins.length === 0}
     <p class="text-muted-2">플러그인을 찾지 못했습니다.</p>
   {:else if filteredPlugins.length === 0}
     <p class="text-muted-2">검색 결과가 없습니다.</p>
   {:else}
-    <div class="space-y-3 max-h-80 overflow-y-auto">
+    <div class="space-y-3 plugin-list">
       {#each filteredPlugins as p}
         <div class="plugin-card" class:plugin-active={p.installed && p.enabled}>
           <!-- 헤더: 이름 + 상태 뱃지 -->
@@ -507,7 +510,8 @@
     </div>
   {/if}
 
-</Popup>
+</div>
+{/if}
 
 {#if removePlugin}
   <ConfirmModal title="플러그인 제거" message="현재 사이트에서 이 플러그인을 제거할까요?"
@@ -543,6 +547,10 @@
 <PluginPromptModal {prompt} on:respond={onPromptRespond} on:cancel={onPromptCancel} />
 
 <style>
+  .plugin-pane { width:min(900px,100%); margin:0 auto; padding:18px 20px; display:flex; flex-direction:column; flex:1; min-height:0; gap:12px; font-size:13px; overflow:auto; }
+  .plugin-pane[hidden] { display:none; }
+  .plugin-pane h2 { font-size:17px; font-weight:600; }
+  .plugin-list { flex:1; min-height:160px; overflow:auto; padding-right:4px; }
   .plugin-card {
     padding: 0.75rem;
     border-radius: 0.375rem;

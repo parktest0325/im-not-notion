@@ -19,7 +19,16 @@
   export let previous: string;
   export let prepareChange: () => Promise<boolean>;
   let pluginDefs: PluginShortcutDef[] = [];
-  onDestroy(cancelRecording);
+  // B68. A preview owns its own SSH transport and is never the active workspace.
+  let preview: {token: string, entry: ServerEntry} | null = null;
+  let siteError = "";
+  let inspecting = false;
+  function releasePreview() {
+    if (preview) void invoke("close_site_preview", { token: preview.token }).catch(() => {});
+    preview = null;
+    siteError = "";
+  }
+  onDestroy(() => { cancelRecording(); releasePreview(); });
   const hugoFields = [
     ["url", "사이트 주소"], ["hugo_cmd_path", "Hugo 실행 파일"], ["base_path", "서버 실행 폴더"],
     ["image_path", "이미지 폴더"], ["hidden_path", "숨김 폴더"],
@@ -93,6 +102,7 @@
 
   function backToList() {
     cancelRecording();
+    releasePreview();
     editingServer = null;
     deletingServerId = null;
     view = "list";
@@ -124,18 +134,28 @@
   async function switchEditTab(tab: "ssh" | "site" | "shortcuts") {
     if (tab === editTab || isSwitching || !editingServer || isSetupRunning) return;
     cancelRecording();
-    if (editTab === "ssh" && !editingServer.local) {
-      isSwitching = true;
+    if (tab !== "ssh" && !editingServer.local &&
+        (!preview || JSON.stringify(preview.entry) !== JSON.stringify(editingServer))) {
+      releasePreview();
+      isSwitching = inspecting = true;
       try {
         validateConnection(editingServer);
-        if (!await prepareChange()) return;
-        await persistConnection(editingServer);
-        applyConfig(await invoke<AppConfig>("switch_server", { serverId: editingServer.id }));
+        const entry = structuredClone(editingServer);
+        const { token, site } = await invoke<{token:string, site:ServerConfig}>("inspect_site", { entry });
+        preview = { token, entry };
+        if (!site.cms_config) {
+          releasePreview();
+          throw new Error("사이트 설정 형식을 확인하세요.");
+        }
+        config.cms_config = site.cms_config;
+        config.shortcuts = site.shortcuts;
+        pluginDefs = [];
+        refreshShortcutEntries();
       } catch (error) {
-        addToast(describe(error));
+        siteError = describe(error);
         return;
       } finally {
-        isSwitching = false;
+        isSwitching = inspecting = false;
       }
     }
     editTab = tab;
@@ -147,6 +167,8 @@
     isSwitching = true;
     try {
       validateConnection(editingServer);
+      if (!editingServer.local && editTab !== "ssh" && !preview)
+        throw new Error("사이트 설정을 다시 여세요.");
       if (!await prepareChange()) return;
       const id = editingServer.id;
       if (editingServer.local) {
@@ -158,8 +180,17 @@
         backToList();
         return;
       } else {
-        const site: ServerConfig = { cms_config: config.cms_config, shortcuts: config.shortcuts };
-        applyConfig(await invoke<AppConfig>("save_config", { serverId: id, site }));
+        const site = { cms_config: config.cms_config, shortcuts: config.shortcuts } satisfies ServerConfig;
+        const token = preview!.token;
+        await persistConnection(editingServer);
+        try {
+          applyConfig(await invoke<AppConfig>("save_config", { serverId: id, site, token }));
+        } catch (error) {
+          config.cms_config = site.cms_config;
+          config.shortcuts = site.shortcuts;
+          refreshShortcutEntries();
+          throw error;
+        }
       }
       closeSettings(id);
     } catch (error) {
@@ -331,6 +362,8 @@
 
     <div class="editor-fields">
       {#if editTab === "ssh"}
+        {#if inspecting}<p role="status">사이트 설정 읽는 중…</p>{/if}
+        {#if siteError}<p role="alert">{siteError}</p>{/if}
         <ConnectionFields bind:entry={editingServer} adding={isNewServer} disabled={isSwitching} />
       {:else if editTab === "site" && editingServer.local}
         <div class="space-y-3">
@@ -364,7 +397,7 @@
             </label>
             <p class="text-xs">실행 폴더 기준의 TOML 경로입니다. 저장하면 이 서버에 연결할 때마다 설정의 content_dir을 엽니다.</p>
           {:else}
-          <HugoSetup bind:config bind:isSetupRunning />
+          <HugoSetup host={editingServer.ssh_config.host} bind:config bind:isSetupRunning />
           {#each hugoFields as [key, label]}
             <label class="site-field" title={key}>
               <span>{label}</span>

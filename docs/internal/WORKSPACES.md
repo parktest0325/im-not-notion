@@ -55,7 +55,7 @@
 
 [theme.ts](../../src/theme.ts)는 기존 키 `inn-theme`을 읽어 `currentTheme`을 초기화한다. 알 수 없는 값은 `system`으로 처리한다. 왼쪽 아래 버튼이 `cycleTheme`을 호출하면 선택을 저장하고 Tauri 창의 `setTheme`에 밝기 또는 시스템 기본값인 `null`을 전달한다. [창 권한](../../src-tauri/capabilities/default.json)은 `core:window:allow-set-theme`이다. 창에 적용할 수 없으면 경고를 기록하고 내부 화면에는 선택한 테마를 유지한다.
 
-`darkTheme`은 이 선택과 운영체제 설정을 조합한다. [공통 스타일](../../src/styles.css)의 색상 변수와 [터미널](../../src/sidebar/TerminalPopup.svelte)의 `terminalColors`가 같은 설정을 사용한다. [Sidebar](../../src/sidebar/Sidebar.svelte)는 탐색기와 검색을 전환할 때 파일·검색 상태를 유지한다. [FileControlSection](../../src/sidebar/FileControlSection.svelte)의 `revealSelection`은 탐색기로 돌아오면 선택한 글의 상위 폴더를 펼친다. 좁은 창에서 패널을 닫아도 기존 넓은 창의 표시 상태는 유지한다.
+`darkTheme`은 이 선택과 운영체제 설정을 조합한다. [공통 스타일](../../src/styles.css)의 색상 변수와 [터미널](../../src/sidebar/TerminalPane.svelte)의 `terminalColors`가 같은 설정을 사용한다. [Sidebar](../../src/sidebar/Sidebar.svelte)는 탐색기와 검색을 전환할 때 파일·검색 상태를 유지한다. [FileControlSection](../../src/sidebar/FileControlSection.svelte)의 `revealSelection`은 탐색기로 돌아오면 선택한 글의 상위 폴더를 펼친다. 좁은 창에서 패널을 닫아도 기존 넓은 창의 표시 상태는 유지한다.
 
 [TabBar](../../src/topbar/TabBar.svelte)는 활성 탭이 보이도록 스크롤하고 수정 여부를 점으로 표시한다. [MainContent](../../src/content/MainContent.svelte)는 원문 줄 번호를 미리보기에 전달하고 편집 중에는 `updateCursor`로 줄과 열을 [상태바](../../src/component/StatusBar.svelte)에 보낸다. [markdownExtensions](../../src/content/markdownEditor.ts)가 줄 번호, 현재 줄과 YAML·Markdown 구문을 강조한다.
 
@@ -92,7 +92,7 @@
 2. [Store](../../src-tauri/src/workspace/store.rs)는 경로와 파일 종류, 생성·교체 조건을 공통으로 확인한다. `Storage`의 [LocalStorage](../../src-tauri/src/workspace/store/local.rs)와 [SftpStorage](../../src-tauri/src/workspace/store/sftp.rs)가 실제 파일 작업을 수행한다. `Store::confirmed`와 `Store::update`는 B53의 선택적 에이전트가 있을 때 해시와 패치를 사용한다. 에이전트가 없어도 동일한 글 규칙이 적용된다.
 3. `Layout::capabilities`가 엔진 설정과 실제 접속 방식을 합친다. [세션](../../src/workspace/session.ts)은 `site.capabilities`와 작업 ID를 공유한다. [속성 양식](../../src/workspace/frontmatter.ts)은 `workspace_read`가 반환한 `fields`에서 표시 순서와 입력 방식을 정한다. Hugo의 `timestamp`와 innk의 `date`는 원문의 같은 `date` 키를 쓴다. innk 프로젝트는 카테고리·시리즈 필드를 받지 않는다. 일반 Markdown에는 양식이 없다.
 4. [workspaceApi](../../src/workspace/api.ts)는 목록·생성·이동·삭제를 같은 명령으로 요청한다. [with_tree](../../src-tauri/src/services/tree_service.rs)는 `section_index`를 기준으로 `Folders` 또는 `Sections`를 선택한다. 폴더 생성과 글 생성의 차이는 `directory`로 전달한다. 반환받은 실제 경로를 기준으로 트리와 탭을 갱신한다.
-5. [serverTools](../../src/workspace/serverTools.ts)는 작업 ID를 보관한다. [with_tool](../../src-tauri/src/commands/workspace_command.rs)이 현재 ID와 기능을 작업 잠금 안에서 확인한다. SSH의 터미널·원격 탐색기·플러그인·예약과 등록된 Hugo의 재시작은 각각 독립된 플래그다. 플러그인의 질문에는 질문 ID로 별도 응답한다. 터미널을 닫고 다시 열 때 시작·종료 순서를 유지하고 [이전 창의 이벤트](../../src/sidebar/TerminalPopup.svelte)를 무시한다. [PTY 서비스](../../src-tauri/src/services/pty_service.rs)는 입력과 종료 대상의 작업 ID를 대조한다. 연결을 닫으면 해당 터미널과 SSH 세션을 정리하고 [재시작 상태 확인](../../src/sidebar/RebootPopup.svelte)의 타이머도 취소한다.
+5. [serverTools](../../src/workspace/serverTools.ts)는 작업 ID를 보관한다. [with_tool](../../src-tauri/src/commands/workspace_command.rs)이 현재 ID와 기능을 작업 잠금 안에서 확인한다. SSH의 터미널·원격 탐색기·플러그인·예약과 등록된 Hugo의 재시작은 각각 독립된 플래그다. 플러그인의 질문에는 질문 ID로 별도 응답한다. 터미널을 닫고 다시 열 때 시작·종료 순서를 유지하고 [이전 창의 이벤트](../../src/sidebar/TerminalPane.svelte)를 무시한다. [PTY 서비스](../../src-tauri/src/services/pty_service.rs)는 입력과 종료 대상의 작업 ID를 대조한다. 연결을 닫으면 해당 터미널과 SSH 세션을 정리하고 [재시작 상태 확인](../../src/sidebar/RebootPopup.svelte)의 타이머도 취소한다.
 
 설정 파일과 에이전트 프로토콜은 그대로 사용한다. 내부 IPC 인자와 반환 형식이 바뀌었으므로 WebView와 Rust 실행 파일은 함께 빌드한다. [트리 명령 테스트](../../src-tauri/src/services/tree_service.rs), [엔진 계약 테스트](../../src-tauri/tests/workspace.rs), [지연 응답과 터미널 테스트](../../tests/content-tree.test.mjs)가 이 경계를 검증한다.
 
@@ -127,7 +127,7 @@
 ## 설정과 세션
 
 1. [ClientConfig](../../src-tauri/src/types/config/client_config.rs)는 연결 목록·최근 성공 ID·환경 설정을 저장한다. 일반 앱의 경로는 `~/.inn_config.json`이다. `workspace_sites`에는 이름, ID와 최근 사용 여부만 전달한다. 연결 정보 전체는 설정 창에서 `load_config`로 조회한다.
-2. `save_servers`는 PC의 연결 목록만 교체한다. 설정 창의 `switch_server`는 서버 ID로 접속하여 원격 설정을 읽는다. `save_config`는 서버 ID, `cms_config`와 `shortcuts`를 받는다. [ServerConfig](../../src-tauri/src/types/config/server_config.rs)가 원본의 다른 엔진과 추가 필드를 보존하며 선택한 사이트를 갱신한다. 원본 설정 문자열은 비교용으로 Rust에만 보관한다.
+2. `save_servers`는 PC의 연결 목록만 교체한다. 설정 창의 `inspect_site`는 [임시 세션](../../src-tauri/src/services/config_service/preview.rs)으로 원격 설정을 읽는다. `close_site_preview`는 같은 토큰의 세션만 해제한다. `save_config`는 서버 ID, 토큰, `cms_config`와 `shortcuts`를 받는다. [ServerConfig](../../src-tauri/src/types/config/server_config.rs)가 원본의 다른 엔진과 추가 필드를 보존하며 선택한 사이트를 갱신한다. 원본 설정 문자열은 비교용으로 Rust에만 보관한다.
 3. `workspace_open_server`에는 ID만 전달한다. 등록한 innk는 `innk_config.base_path`에서 `config_path`를 해석한다. `post_password_hash`는 형식을 검사하고 공통 보호 가능 여부만 작업 정보로 보낸다. 원격 Hugo는 `hugo_config.base_path/content`와 기존 섹션, 숨김, 정적 경로를 사용한다.
 4. [명령 처리](../../src-tauri/src/commands/workspace_command.rs)는 파일 I/O를 `spawn_blocking`으로 실행한다. 열린 작업을 잠그고 요청 ID와 현재 ID를 비교한 뒤 수행한다. 설정 변경과 열기 명령도 이 잠금을 거친다. `workspace_close`가 기존 작업을 버리고 원격 연결을 정리한다. 이미 닫힌 작업에서 보낸 요청은 새 파일에 쓰이지 않는다.
 5. 모든 연결에서 [FileControlSection](../../src/sidebar/FileControlSection.svelte)과 [TreeNode](../../src/sidebar/TreeNode.svelte)가 같은 검색과 파일 동작을 제공한다. [contentTree](../../src/workspace/contentTree.ts)에서 연결별로 목록, 펼친 폴더와 요청 순서를 분리한다. 등록된 Hugo의 섹션·숨김 정보도 여기에서 처리한다.
@@ -197,3 +197,11 @@ python tests/windows_capabilities.py
 - [initialCharacterCategory](../../src/content/characters.ts)는 즐겨찾기, 최근 사용, 전체 순으로 첫 탭을 정한다. [CharacterPalette](../../src/content/CharacterPalette.svelte)는 검색을 시작하면 전체 목록에서 찾고 검색어를 지우면 같은 우선순위로 돌아간다.
 - [previewCharacter와 characterPreview](../../src/content/characterCompletion.ts)는 후보 문자열을 각 커서의 위젯이나 선택 영역의 대체 표시로 그린다. 표시 중에는 원문과 편집 기록이 유지된다. `anchor`가 주 커서의 표시 위치를 찾아 창을 배치하고 이미지가 늦게 표시되면 `imageLayout`이 다시 배치한다. 확정할 때 `insertCharacter`가 선택 영역을 한 번 바꾸고 최근 사용에 기록한다.
 - [여러 커서와 실행 취소](../../tests/frontmatter.test.mjs), [자동 저장과 재시작](../../tests/windows_inserts.py), [이미지 로딩과 창 위치](../../tests/windows_dialogs.py) · [B66 구현과 화면](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b66.md)
+
+## CMS-33 · B67 작업 탭과 화면 색상
+
+[createToolTabs](../../src/workspace/toolTabs.ts)가 도구별 탭을 한 개씩 열고 최근 선택 순서를 기억한다. [ToolPanels](../../src/workspace/ToolPanels.svelte)는 비활성 도구를 가려 둔다. 탭을 닫으면 터미널과 탐색기를 해제한다. [TabBar](../../src/topbar/TabBar.svelte)는 글 경로와 도구 이름을 구분한다. [Windows 검증](../../tests/windows_capabilities.py)에서 본문과 PTY 상태를, [편집기 검증](../../tests/windows_editor.py)에서 테마별 작업 표시줄과 하단 바 색상을 확인한다.
+
+## CMS-34 · B68 원격 설정 조회
+
+[SettingsPopup](../../src/sidebar/SettingsPopup.svelte)의 `switchEditTab`은 PC의 연결 파일을 쓰지 않는다. 사이트나 단축키 탭에서 설정을 읽고 `saveServer`가 호출된 뒤에 작업 전환을 요청한다. [설정 서비스](../../src-tauri/src/services/config_service/preview.rs)가 조회 시점의 서버 원본과 연결 정보를 저장 시점에도 대조한다. [inspect_without_detaching](../../tests/windows_multisite.py)에서 성공, 잘못된 경로, 취소 후 편집 상태를 검사한다.

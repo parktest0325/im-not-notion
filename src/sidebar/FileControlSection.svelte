@@ -23,7 +23,7 @@
     let previousSearchView = false;
     $: if (searchView && visible) tick().then(() => searchBox?.focus());
 
-    const { tree, site, current, busy } = session();
+    const { tree, site, current, busy, tabs } = session();
     const { directoryStructure, refreshList, canChange, loading, changes } = tree;
     const rootName = site.content_dir || "Markdown";
     let dialog: PathDialog;
@@ -335,6 +335,7 @@
 
     function openSearchResult(filePath: string, lineNum: number) {
         if ($busy) return;
+        tabs.select(null);
         activeResultKey = `${filePath}:${lineNum}`;
         selectedCursor.set(tree.cursorFor(filePath));
         relativeFilePath.set(filePath);

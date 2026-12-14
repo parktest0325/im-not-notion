@@ -1,39 +1,40 @@
-use std::path::Path;
-use anyhow::{Result, bail};
-use serde::{Deserialize, Serialize};
-use typeshare::typeshare;
-use crate::services::ssh_service::{get_channel_session, get_sftp_session, execute_ssh_command, execute_ssh_command_checked, get_server_home_path};
+use crate::services::ssh_service::{execute_ssh_command, execute_ssh_command_checked};
 use crate::utils::shell::quote as shq;
+use anyhow::{bail, Result};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use typeshare::typeshare;
 
-// CMS-03. A new, unconfigured server can run Quick Setup. An existing innk
-// binding must first be changed explicitly in the site tab.
-fn require_hugo_site() -> Result<()> {
-    use crate::types::config::cms_config::SiteEngine;
-    let config = super::config_service::get_app_config()?;
-    anyhow::ensure!(config.cms_config.engine == SiteEngine::Hugo,
-        "사이트 설정에서 Hugo를 저장한 뒤 다시 여세요.");
-    Ok(())
+// B68. Quick Setup always targets the connection being edited.
+fn setup_session() -> Result<ssh2::Session> {
+    let (session, config) = super::config_service::preview::connection()?;
+    anyhow::ensure!(
+        config.engine == crate::types::config::cms_config::SiteEngine::Hugo,
+        "사이트 설정에서 Hugo를 저장한 뒤 다시 여세요."
+    );
+    Ok(session)
+}
+
+fn get_server_home_path() -> Result<String> {
+    Ok(run_ssh_checked("echo $HOME")?.trim().to_owned())
 }
 
 /// channel 생성 + 명령 실행을 한 줄로 처리 (비0 종료가 정상인 확인용 명령)
 fn run_ssh(cmd: &str) -> Result<String> {
-    require_hugo_site()?;
-    let mut channel = get_channel_session()?;
+    let mut channel = setup_session()?.channel_session()?;
     execute_ssh_command(&mut channel, cmd)
 }
 
 /// channel 생성 + 명령 실행 + exit code 확인 (변경 작업용)
 fn run_ssh_checked(cmd: &str) -> Result<String> {
-    require_hugo_site()?;
-    let mut channel = get_channel_session()?;
+    let mut channel = setup_session()?.channel_session()?;
     execute_ssh_command_checked(&mut channel, cmd)
 }
 
 const GREEK_NAMES: [&str; 24] = [
-    "alpha", "beta", "gamma", "delta", "epsilon", "zeta",
-    "eta", "theta", "iota", "kappa", "lambda", "mu",
-    "nu", "xi", "omicron", "pi", "rho", "sigma",
-    "tau", "upsilon", "phi", "chi", "psi", "omega",
+    "alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta", "iota", "kappa",
+    "lambda", "mu", "nu", "xi", "omicron", "pi", "rho", "sigma", "tau", "upsilon", "phi", "chi",
+    "psi", "omega",
 ];
 
 #[typeshare]
@@ -113,8 +114,11 @@ pub fn get_latest_hugo_version() -> Result<String> {
 /// Returns the absolute path to the installed hugo binary
 pub fn install_hugo(os: &str, arch: &str, version: &str) -> Result<String> {
     // URL 조립에 들어가는 값들 검증 (셸 명령 문자열에 삽입됨)
-    let token_ok = |s: &str| !s.is_empty()
-        && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_');
+    let token_ok = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
+    };
     if !token_ok(os) || !token_ok(arch) || !token_ok(version) {
         bail!("Invalid platform/version: {} {} {}", os, arch, version);
     }
@@ -149,10 +153,9 @@ pub fn install_hugo(os: &str, arch: &str, version: &str) -> Result<String> {
 /// Generate a unique site name using Greek alphabet
 /// Returns (name, full_path) tuple
 pub fn generate_site_name() -> Result<(String, String)> {
-    require_hugo_site()?;
     let home = get_server_home_path()?;
 
-    let sftp = get_sftp_session()?;
+    let sftp = setup_session()?.sftp()?;
 
     // Try base Greek names first
     for name in &GREEK_NAMES {
@@ -178,11 +181,18 @@ pub fn generate_site_name() -> Result<(String, String)> {
 
 /// Create a new Hugo site at the given path
 pub fn create_hugo_site(hugo_cmd_path: &str, site_path: &str) -> Result<()> {
-    run_ssh_checked(&format!("{} new site {}", shq(hugo_cmd_path), shq(site_path)))?;
+    run_ssh_checked(&format!(
+        "{} new site {}",
+        shq(hugo_cmd_path),
+        shq(site_path)
+    ))?;
     // Verify site was created
-    let sftp = get_sftp_session()?;
+    let sftp = setup_session()?.sftp()?;
     if sftp.stat(Path::new(site_path)).is_err() {
-        bail!("Hugo site creation failed: directory not found at {}", site_path);
+        bail!(
+            "Hugo site creation failed: directory not found at {}",
+            site_path
+        );
     }
 
     Ok(())
@@ -210,7 +220,9 @@ pub fn install_theme(theme_url: &str, site_path: &str) -> Result<String> {
 
     // theme_name은 경로/설정 파일에 삽입되므로 안전한 문자만 허용
     if theme_name.is_empty()
-        || !theme_name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
+        || !theme_name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_')
     {
         bail!("Invalid theme name derived from URL: {:?}", theme_name);
     }
@@ -218,10 +230,12 @@ pub fn install_theme(theme_url: &str, site_path: &str) -> Result<String> {
     // git submodule add
     run_ssh_checked(&format!(
         "cd {} && git submodule add {} themes/{}",
-        shq(site_path), shq(theme_url), theme_name
+        shq(site_path),
+        shq(theme_url),
+        theme_name
     ))?;
     // Verify theme directory exists
-    let sftp = get_sftp_session()?;
+    let sftp = setup_session()?.sftp()?;
     let theme_path = format!("{}/themes/{}", site_path, theme_name);
     if sftp.stat(Path::new(&theme_path)).is_err() {
         bail!("Theme installation failed: {} not found", theme_path);
@@ -229,7 +243,11 @@ pub fn install_theme(theme_url: &str, site_path: &str) -> Result<String> {
 
     // Append theme to hugo.toml
     let config_path = format!("{}/hugo.toml", site_path);
-    run_ssh_checked(&format!("printf '\\ntheme = \"{}\"\\n' >> {}", theme_name, shq(&config_path)))?;
+    run_ssh_checked(&format!(
+        "printf '\\ntheme = \"{}\"\\n' >> {}",
+        theme_name,
+        shq(&config_path)
+    ))?;
 
     Ok(theme_name)
 }
@@ -237,12 +255,14 @@ pub fn install_theme(theme_url: &str, site_path: &str) -> Result<String> {
 /// Validate that a path contains a Hugo project
 /// Checks for hugo.toml, config.toml, hugo.yaml, config.yaml, hugo.json, config.json
 pub fn validate_hugo_project(path: &str) -> Result<bool> {
-    require_hugo_site()?;
-    let sftp = get_sftp_session()?;
+    let sftp = setup_session()?.sftp()?;
     let config_files = [
-        "hugo.toml", "config.toml",
-        "hugo.yaml", "config.yaml",
-        "hugo.json", "config.json",
+        "hugo.toml",
+        "config.toml",
+        "hugo.yaml",
+        "config.yaml",
+        "hugo.json",
+        "config.json",
     ];
 
     for config_file in &config_files {

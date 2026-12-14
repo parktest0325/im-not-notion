@@ -3,8 +3,6 @@ use crate::services::{
     config_service::get_hugo_config,
     ssh_service::{execute_ssh_command, get_channel_session},
 };
-use crate::utils::IntoInvokeError;
-use tauri::ipc::InvokeError;
 
 // B54. Do not release the active workspace between stopping and starting.
 #[tauri::command]
@@ -65,11 +63,4 @@ fn check_hugo() -> anyhow::Result<String> {
             anyhow::bail!("{nohup}")
         }
     }
-}
-
-#[tauri::command]
-pub fn execute_ssh(cmd: &str) -> Result<String, InvokeError> {
-    let mut channel = get_channel_session().into_invoke_err()?;
-    let res = execute_ssh_command(&mut channel, cmd).into_invoke_err()?;
-    Ok(res)
 }

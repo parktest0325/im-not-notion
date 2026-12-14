@@ -84,6 +84,7 @@
     overflow-y:auto;
     scrollbar-width:none;
     background:var(--activity-bg);
+    border-right:1px solid var(--border-color);
   }
   .activity-bottom { margin-top:auto; }
   .side-panel {

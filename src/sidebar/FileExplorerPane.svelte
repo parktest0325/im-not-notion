@@ -19,8 +19,7 @@
   const explorer = session().tools.explorer;
   type Item = { path: string; name: string; is_dir: boolean };
 
-  export let show: boolean;
-  export let closeExplorer: () => void;
+  export let active: boolean;
 
   // ── State ──
   let cwd = "";
@@ -49,26 +48,18 @@
 
   let disposed = false;
 
-  // ── Lifecycle ──
-  // 목록 로드는 최초로 열릴 때 lazy 실행 — 컴포넌트는 앱 시작 시 숨겨진 채
-  // 마운트되므로 onMount에서 로드하면 SSH 연결 전에 실패 토스트가 뜨고,
-  // 이후 열 때마다 오래된 목록이 보인다. 다시 열면 항상 새로고침한다.
-  let initialized = false;
-
-  $: if (show) {
-    onShow();
+  // B67. The first activation mounts this pane. Returning keeps its folder and selection.
+  async function loadRoot() {
+    try { cwd = await explorer.home(); } catch { cwd = "/"; }
+    if (disposed) return;
+    try { downloadPath = await invoke<string>("get_download_path"); } catch { downloadPath = ""; }
+    if (!disposed) await refresh();
   }
 
-  async function onShow() {
-    if (!initialized) {
-      initialized = true;
-      try { cwd = await explorer.home(); } catch { cwd = "/"; }
-      try { downloadPath = await invoke<string>("get_download_path"); } catch { downloadPath = ""; }
-    }
-    await refresh();
-  }
+  $: if (!active) { isDragOver = false; contextMenu = null; }
 
   onMount(() => {
+    loadRoot();
     const progressListener = listen<TransferProgress>("transfer:progress", (e) => {
       if (disposed) return;
       progress = e.payload;
@@ -83,7 +74,7 @@
 
     // Native OS → app drag-drop (upload)
     const dropListener = getCurrentWebview().onDragDropEvent((event) => {
-      if (disposed || !show || showSettings || showNewFolder || pendingDelete.length || pendingDirection || progress) return;
+      if (disposed || !active || showSettings || showNewFolder || pendingDelete.length || pendingDirection || progress) return;
       if (event.payload.type === "over") {
         isDragOver = true;
       } else if (event.payload.type === "leave") {
@@ -348,18 +339,16 @@
   }
 </script>
 
-<svelte:window on:click={closeContextMenu} />
+<svelte:window on:click={closeContextMenu} on:keydown={(event) => {
+  if (active && event.key === "Escape") closeContextMenu();
+}}/>
 
-<Popup {show} title="원격 파일 탐색기" width="min(1024px, 92vw)" lightDismiss
-  closePopup={() => {
-    if (contextMenu) closeContextMenu();
-    else { isDragOver = false; closeExplorer(); }
-  }}>
-  <button slot="tools" class="editor-icon" on:click={openSettings} title="다운로드 폴더" aria-label="다운로드 폴더"><Settings2 size={16}/></button>
+<div class="file-pane">
   <div class="path">
     <button class="editor-icon" on:click={goUp} title="상위 폴더" aria-label="상위 폴더"><ArrowUp size={16}/></button>
     <input aria-label="원격 폴더 경로" bind:value={cwd}
       on:keydown={(e) => !e.isComposing && e.key === "Enter" && refresh()} spellcheck={false}/>
+    <button class="editor-icon" on:click={openSettings} title="다운로드 폴더" aria-label="다운로드 폴더"><Settings2 size={16}/></button>
     <button class="editor-icon" on:click={refresh} title="새로고침" aria-label="새로고침"><RefreshCw size={15}/></button>
   </div>
   <div class="files" class:dragging={isDragOver}>
@@ -433,7 +422,7 @@
   </div>
 {/if}
 
-</Popup>
+</div>
 
 <Popup show={showNewFolder} title="새 폴더" width="392px" closePopup={() => showNewFolder = false}>
   <label>폴더 이름
@@ -481,7 +470,8 @@
 <style>
   .path, .hints, .hints span:last-child { display:flex; align-items:center; gap:6px; }
   .path input { min-width:0; flex:1; padding:4px 7px; font-family:var(--font-mono); }
-  .files { height:clamp(120px, calc(80dvh - 150px), 680px); overflow:auto; border:1px solid var(--border-color); }
+  .file-pane { flex:1; display:flex; flex-direction:column; min-height:0; gap:10px; padding:12px; font-size:13px; }
+  .files { flex:1; min-height:0; overflow:auto; border:1px solid var(--border-color); }
   .files.dragging { outline:2px solid var(--accent-color); }
   .entry-icon { display:inline-flex; margin-right:4px; vertical-align:middle; color:var(--file-icon); }
   .folder { color:var(--folder-icon); }

@@ -10,6 +10,8 @@ use once_cell::sync::Lazy;
 use rand::{distributions::Alphanumeric, thread_rng, Rng};
 use std::{collections::HashSet, path::Path, sync::Mutex};
 
+pub mod preview;
+
 static APP_CONFIG: Lazy<Mutex<Option<AppConfig>>> = Lazy::new(|| Mutex::new(None));
 
 // B63. Each connection can bind a different site under a shared SFTP home.

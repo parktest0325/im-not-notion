@@ -31,8 +31,9 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 | --- | --- | --- |
 | `load_config` | 없음 | 설정 창용 `AppConfig`를 읽는다. SSH 연결을 시작하지 않는다. |
 | `save_servers` | `servers` | PC의 등록 목록을 저장하고 `AppConfig`를 돌려준다. SSH 항목의 `remote_site_dir`은 SFTP 홈 기준의 선택적 설정 폴더다. |
-| `switch_server` | `serverId` | 설정 창에서 서버를 선택하여 원격 설정을 병합한 `AppConfig`를 받는다. |
-| `save_config` | `serverId, site` | 해당 서버의 `ServerConfig`를 검증하고 SFTP로 저장한 뒤 `AppConfig`를 돌려준다. |
+| `inspect_site` | `entry` | B68. 선택한 접속 정보로 임시 SSH 연결을 열고 `{token, site}`를 받는다. 작업 중인 연결은 그대로 둔다. |
+| `close_site_preview` | `token` | 편집 중인 설정 조회용 연결을 해제한다. |
+| `save_config` | `serverId, site, token` | 해당 서버의 `ServerConfig`를 검증하고 SFTP로 저장한 뒤 `AppConfig`를 돌려준다. |
 | `save_plugin_local_path`, `save_download_path` | `path` | 해당 PC 경로만 갱신한다. |
 | `get_download_path` | 없음 | 현재 다운로드 경로를 반환한다. |
 | `check_connection` | `id` | 현재 작업의 연결 상태를 반환한다. 로컬은 참이다. |
@@ -67,7 +68,6 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 | --- | --- | --- |
 | `restart_server` | `id` | 등록된 Hugo에서 중지와 시작을 같은 작업 안에서 실행한다. |
 | `check_server` | `id` | 화면이 3초 후 같은 연결에 요청해 Hugo 상태 문자열을 받는다. 연결을 닫으면 예약된 확인을 취소한다. |
-| `execute_ssh` | `cmd` | 설정 단계에서 [HugoSetup](../../src/sidebar/HugoSetup.svelte)이 `echo ok`로 통신을 확인한다. |
 
 ## Setup Commands (`setup_command.rs`)
 
@@ -141,7 +141,7 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 | `check_upload_conflicts` / `check_download_conflicts` | `id, localPaths, remoteDir` / `id, remotePaths, localDir` | `ConflictItem[]`을 반환한다. 검사 오류 시 전송을 시작하지 않는다. |
 | `upload_to_remote` / `download_to_local` | 각 충돌 검사와 같은 입력에 `policy`를 추가 | 전송 결과 문자열을 반환하고 `transfer:progress`로 진행 상황을 알린다. |
 
-[탐색기 명령](../../src-tauri/src/commands/transfer_command.rs)과 [화면](../../src/sidebar/FileExplorerPopup.svelte)에서 전송 대상과 충돌 처리 방식을 확인할 수 있다.
+[탐색기 명령](../../src-tauri/src/commands/transfer_command.rs)과 [화면](../../src/sidebar/FileExplorerPane.svelte)에서 전송 대상과 충돌 처리 방식을 확인할 수 있다.
 
 ## B54, B55, B57 · 로컬과 SSH Hugo·innk의 플러그인
 

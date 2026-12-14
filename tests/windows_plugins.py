@@ -207,7 +207,7 @@ def check(ui, remote, legacy, port, other):
     expect(ui.page.get_by_text("legacy-demo", exact=True)).to_have_count(0)
     switch.click()
     expect(switch).to_have_attribute("aria-checked", "true")
-    ui.page.locator(".popup-close").click()
+    ui.button("플러그인 탭 닫기").click()
     ui.button("플러그인").click()
     expect(switch).to_have_attribute("aria-checked", "true")
     switch.click()
@@ -217,7 +217,7 @@ def check(ui, remote, legacy, port, other):
     expect(ui.page.get_by_text("Manual fixture", exact=True)).to_be_visible()
     assert [item["trigger"] for item in remote.inputs] == ["manual"]
     install_cycle(ui, remote)
-    ui.page.locator(".popup-close").click()
+    ui.button("플러그인 탭 닫기").click()
     ui.button("새 글").click()
     dialog = ui.page.get_by_role("dialog", name="새 글")
     dialog.get_by_label("제목").fill("Hook demo")

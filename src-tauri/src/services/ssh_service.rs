@@ -1,10 +1,18 @@
-use ssh2::{Session, Channel, Sftp};
-use std::{net::{TcpStream, ToSocketAddrs}, sync::Mutex, sync::atomic::{AtomicU64, Ordering}, io::Read, time::Duration, path::Path, ops::{Deref, DerefMut}};
-use anyhow::{Result, Context};
-use im_not_notion::workspace::WorkspaceMatch;
-use crate::types::config::SshConfig;
 use crate::services::config_service::get_hugo_config;
+use crate::types::config::SshConfig;
+use anyhow::{Context, Result};
+use im_not_notion::workspace::WorkspaceMatch;
 use once_cell::sync::Lazy;
+use ssh2::{Channel, Session, Sftp};
+use std::{
+    io::Read,
+    net::{TcpStream, ToSocketAddrs},
+    ops::{Deref, DerefMut},
+    path::Path,
+    sync::atomic::{AtomicU64, Ordering},
+    sync::Mutex,
+    time::Duration,
+};
 
 const TCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const ALIVE_CHECK_TIMEOUT_MS: u32 = 2000;
@@ -31,11 +39,15 @@ impl Drop for SftpHandle {
 
 impl Deref for SftpHandle {
     type Target = Sftp;
-    fn deref(&self) -> &Sftp { self.0.as_ref().unwrap() }
+    fn deref(&self) -> &Sftp {
+        self.0.as_ref().unwrap()
+    }
 }
 
 impl DerefMut for SftpHandle {
-    fn deref_mut(&mut self) -> &mut Sftp { self.0.as_mut().unwrap() }
+    fn deref_mut(&mut self) -> &mut Sftp {
+        self.0.as_mut().unwrap()
+    }
 }
 
 /// 기존 세션이 살아있는지 빠르게 확인 (타임아웃 일시 적용)
@@ -65,9 +77,14 @@ pub fn disconnect_ssh() {
 // default port, and connection settings as its parent workspace.
 pub(super) fn open_session(ssh_config: &SshConfig, timeout: Duration) -> Result<Session> {
     let mut session = Session::new().context("Failed to create SSH session")?;
-    let port = if ssh_config.port.trim().is_empty() { "22" } else { ssh_config.port.trim() };
+    let port = if ssh_config.port.trim().is_empty() {
+        "22"
+    } else {
+        ssh_config.port.trim()
+    };
     let addr = format!("{}:{}", ssh_config.host.trim(), port);
-    let sock_addr = addr.to_socket_addrs()
+    let sock_addr = addr
+        .to_socket_addrs()
         .context("Failed to resolve SSH address")?
         .next()
         .context("No address found for SSH host")?;
@@ -75,12 +92,15 @@ pub(super) fn open_session(ssh_config: &SshConfig, timeout: Duration) -> Result<
         .context("Failed to connect to SSH server (timeout)")?;
     session.set_timeout(15_000);
     session.set_tcp_stream(tcp);
-    session.handshake().context("Failed to perform SSH handshake")?;
+    session
+        .handshake()
+        .context("Failed to perform SSH handshake")?;
     // NAT 타임아웃/무단절 링크 감지용 keepalive
     session.set_keepalive(true, 30);
 
     if !ssh_config.password.is_empty() {
-        session.userauth_password(&ssh_config.username, &ssh_config.password)
+        session
+            .userauth_password(&ssh_config.username, &ssh_config.password)
             .context("Failed to authenticate with password")?;
     }
 
@@ -89,9 +109,17 @@ pub(super) fn open_session(ssh_config: &SshConfig, timeout: Duration) -> Result<
 
 pub fn connect_ssh_with_config(ssh_config: &SshConfig) -> Result<()> {
     let session = open_session(ssh_config, TCP_CONNECT_TIMEOUT)?;
+    use_session(session);
+    Ok(())
+}
+
+// B68. A preview may become active only after the previous workspace has closed.
+pub(super) fn use_session(session: Session) {
+    // A retry may be adopting a clone of the very same preview connection.
+    SSH_GENERATION.fetch_add(1, Ordering::SeqCst);
+    *SFTP_CACHE.lock().unwrap_or_else(|p| p.into_inner()) = None;
     session.set_timeout(0);
     *SSH_CLIENT.lock().unwrap_or_else(|p| p.into_inner()) = Some(session);
-    Ok(())
 }
 
 /// SSH 세션이 살아있는지 확인
@@ -105,10 +133,13 @@ pub fn is_ssh_connected() -> bool {
 }
 
 pub fn get_channel_session() -> Result<Channel> {
-    let channel = SSH_CLIENT.lock().unwrap_or_else(|p| p.into_inner())
+    let channel = SSH_CLIENT
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
         .as_ref()
         .context("SSH session not initialized")?
-        .channel_session().context("Failed to open SSH channel session")?;
+        .channel_session()
+        .context("Failed to open SSH channel session")?;
     Ok(channel)
 }
 
@@ -127,15 +158,22 @@ pub fn get_sftp_session() -> Result<SftpHandle> {
 
 // CMS-05. A workspace keeps its own channel on the session selected in server settings.
 pub fn workspace_session() -> Result<Session> {
-    SSH_CLIENT.lock().unwrap_or_else(|p| p.into_inner()).as_ref().cloned()
+    SSH_CLIENT
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .cloned()
         .context("SSH session not initialized")
 }
 
 pub fn workspace_sftp() -> Result<Sftp> {
-    let sftp = SSH_CLIENT.lock().unwrap_or_else(|p| p.into_inner())
+    let sftp = SSH_CLIENT
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
         .as_ref()
         .context("SSH session not initialized")?
-        .sftp().context("Failed to open SFTP session")?;
+        .sftp()
+        .context("Failed to open SFTP session")?;
     Ok(sftp)
 }
 
@@ -149,16 +187,27 @@ pub fn get_server_home_path() -> Result<String> {
 /// 원격 명령 실행 + exit code 확인. 비0 종료를 stderr와 함께 에러로 전파한다.
 /// (grep/pkill처럼 비0 종료가 정상인 명령에는 execute_ssh_command를 사용)
 pub fn execute_ssh_command_checked(channel: &mut Channel, command: &str) -> Result<String> {
-    channel.exec(command).context("Failed to execute SSH command")?;
+    channel
+        .exec(command)
+        .context("Failed to execute SSH command")?;
 
     let mut stdout = String::new();
-    channel.read_to_string(&mut stdout).context("Failed to read from SSH stdout")?;
+    channel
+        .read_to_string(&mut stdout)
+        .context("Failed to read from SSH stdout")?;
 
     let mut stderr = String::new();
-    channel.stderr().read_to_string(&mut stderr).context("Failed to read from SSH stderr")?;
+    channel
+        .stderr()
+        .read_to_string(&mut stderr)
+        .context("Failed to read from SSH stderr")?;
 
-    channel.wait_close().context("Failed to close SSH channel")?;
-    let exit_status = channel.exit_status().context("Failed to get SSH exit status")?;
+    channel
+        .wait_close()
+        .context("Failed to close SSH channel")?;
+    let exit_status = channel
+        .exit_status()
+        .context("Failed to get SSH exit status")?;
     if exit_status != 0 {
         return Err(anyhow::anyhow!(
             "Remote command failed (exit {}): {}",
@@ -170,13 +219,20 @@ pub fn execute_ssh_command_checked(channel: &mut Channel, command: &str) -> Resu
 }
 
 pub fn execute_ssh_command(channel: &mut Channel, command: &str) -> Result<String> {
-    channel.exec(command).context("Failed to execute SSH command")?;
+    channel
+        .exec(command)
+        .context("Failed to execute SSH command")?;
 
     let mut stdout = String::new();
-    channel.read_to_string(&mut stdout).context("Failed to read from SSH stdout")?;
+    channel
+        .read_to_string(&mut stdout)
+        .context("Failed to read from SSH stdout")?;
 
     let mut stderr = String::new();
-    channel.stderr().read_to_string(&mut stderr).context("Failed to read from SSH stderr")?;
+    channel
+        .stderr()
+        .read_to_string(&mut stderr)
+        .context("Failed to read from SSH stderr")?;
 
     if !stderr.is_empty() {
         eprintln!("run_command stderr: {}", stderr);
@@ -194,9 +250,17 @@ use crate::utils::shell::quote as shell_escape;
 /// tags가 있으면 front matter의 tags 줄 기준으로 파일을 한정한다.
 /// match_all=true면 모든 태그 보유(AND), false면 하나라도 보유(OR).
 /// query가 함께 있으면 그 파일들 안에서만 본문 전문 검색을 수행한다.
-pub fn search_content(query: &str, tags: &[String], match_all: bool) -> Result<Vec<WorkspaceMatch>> {
+pub fn search_content(
+    query: &str,
+    tags: &[String],
+    match_all: bool,
+) -> Result<Vec<WorkspaceMatch>> {
     let query = query.trim();
-    let tags: Vec<&str> = tags.iter().map(|t| t.trim()).filter(|t| !t.is_empty()).collect();
+    let tags: Vec<&str> = tags
+        .iter()
+        .map(|t| t.trim())
+        .filter(|t| !t.is_empty())
+        .collect();
     if query.is_empty() && tags.is_empty() {
         return Ok(Vec::new());
     }
@@ -252,9 +316,15 @@ fn parse_grep_output(output: &str, prefix: &str, hidden_prefix: &str) -> Vec<Wor
     let mut results = Vec::new();
     for line in output.lines() {
         // Split at first two colons: path:linenum:text
-        let Some((path, rest)) = line.split_once(':') else { continue };
-        let Some((num_str, text)) = rest.split_once(':') else { continue };
-        let Ok(line_num) = num_str.parse::<u32>() else { continue };
+        let Some((path, rest)) = line.split_once(':') else {
+            continue;
+        };
+        let Some((num_str, text)) = rest.split_once(':') else {
+            continue;
+        };
+        let Ok(line_num) = num_str.parse::<u32>() else {
+            continue;
+        };
 
         // Strip base prefix to get relative path like "/blog/post/_index.md"
         // or "/{hidden_path}/blog/post/_index.md" for hidden files
@@ -266,8 +336,12 @@ fn parse_grep_output(output: &str, prefix: &str, hidden_prefix: &str) -> Vec<Wor
 
         // Detect hidden files and strip hidden_path prefix
         // B46. An empty hidden path must not mark every public result as hidden.
-        let hidden = rel.strip_prefix(hidden_prefix).and_then(|path| path.strip_prefix('/'));
-        let file_path = hidden.unwrap_or_else(|| rel.trim_start_matches('/')).to_owned();
+        let hidden = rel
+            .strip_prefix(hidden_prefix)
+            .and_then(|path| path.strip_prefix('/'));
+        let file_path = hidden
+            .unwrap_or_else(|| rel.trim_start_matches('/'))
+            .to_owned();
         let is_hidden = hidden.is_some();
 
         results.push(WorkspaceMatch {

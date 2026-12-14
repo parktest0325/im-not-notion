@@ -1,8 +1,7 @@
 <script lang="ts">
-  import Popup from "../component/Popup.svelte";
   import { Channel } from "@tauri-apps/api/core";
   import { session } from "../workspace/session";
-  import { onDestroy, tick } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import { addToast } from "../stores";
   import { darkTheme } from "../theme";
   import { Terminal } from "@xterm/xterm";
@@ -10,7 +9,7 @@
   import { TerminalInputController } from "./terminal/TerminalInputController";
   import "@xterm/xterm/css/xterm.css";
 
-  export let show: boolean;
+  export let active: boolean;
   export let closeTerminal: () => void;
 
   const pty = session().tools.terminal;
@@ -46,7 +45,7 @@
   }
 
   function handleTerminalKey(e: KeyboardEvent) {
-    if (!show || !started) return;
+    if (!active || !started || !termContainer.contains(e.target as Node)) return;
     if (e.ctrlKey && (e.key === "=" || e.key === "+")) {
       e.preventDefault();
       changeFontSize(1);
@@ -62,7 +61,7 @@
   async function startTerminal() {
     if (started || terminal) return; // 이전 인스턴스가 남아있으면 중복 생성 금지
     await tick();
-    if (!termContainer || !show || terminal) return;
+    if (!termContainer || !active || terminal) return;
 
     const screen = new Terminal({
       cursorBlink: true,
@@ -90,7 +89,7 @@
       if (terminal !== screen) return;
       if (data === "\x00__PTY_CLOSED__") {
         stopTerminal();
-        if (show) closeTerminal();
+        closeTerminal();
         return;
       }
       inputController?.handleOutput(data);
@@ -129,54 +128,31 @@
     started = false;
   }
 
-  /** 닫기 버튼: Ctrl+D(EOF) 전송 → 정상 종료 시도 → 폴백으로 강제 종료 */
-  function handleCloseBtn() {
-    const closing = terminal;
-    if (started) {
-      pty.write("\x04").catch(() => {});
-      // 셸이 EOF로 종료하면 __PTY_CLOSED__ 시그널이 와서 자동 정리됨.
-      // 1초 안에 종료 안 되면 (vim 등) 강제 종료.
-      setTimeout(() => {
-        if (terminal !== closing) return;
-        if (started) stopTerminal();
-        if (show) closeTerminal();
-      }, 1000);
-    } else {
-      closeTerminal();
-    }
+  // B67. Switching tabs only hides the terminal. Closing the tab releases the PTY.
+  $: if (active) {
+    tick().then(() => {
+      if (!active || !termContainer?.isConnected) return;
+      if (!terminal) startTerminal();
+      else { fitAddon?.fit(); terminal.focus(); }
+    });
   }
 
-  $: if (show) {
-    startTerminal();
-  } else {
-    // started 여부와 무관하게 정리 — 시작 실패 시에도 xterm 인스턴스가
-    // 컨테이너에 남아 재오픈 때 중첩 생성되는 것을 방지
-    stopTerminal();
-  }
-
-  function handleResize() {
-    fitAddon?.fit();
-  }
-
-  onDestroy(() => {
-    stopTerminal();
+  onMount(() => {
+    const observer = new ResizeObserver(() => {
+      if (active && termContainer.clientWidth && termContainer.clientHeight) fitAddon?.fit();
+    });
+    observer.observe(termContainer);
+    return () => observer.disconnect();
   });
+
+  onDestroy(stopTerminal);
 </script>
 
-<svelte:window on:resize={handleResize} on:keydown={handleTerminalKey} />
+<svelte:window on:keydown={handleTerminalKey} />
 
-<div class="terminal-popup">
-  <Popup {show} title="터미널" width="896px" escape={false} closePopup={handleCloseBtn}>
-    <div bind:this={termContainer} class="terminal-container"></div>
-  </Popup>
-</div>
+<div bind:this={termContainer} class="terminal-container"></div>
 
 <style>
-  .terminal-container {
-    width: 100%;
-    height: 60vh;
-    padding-left: 0.5rem;
-  }
-
-  :global(.terminal-popup .popup-body) { padding:8px 8px 8px 0; }
+  .terminal-container { min-height:0; flex:1; padding:9px 4px 6px 12px; background:var(--terminal-bg); }
+  .terminal-container :global(.xterm) { height:100%; }
 </style>

@@ -4,6 +4,7 @@
   import type { AppConfig, PrerequisiteResult } from "../types/setting";
 
   export let config: AppConfig;
+  export let host: string;
   export let isSetupRunning: boolean = false;
 
   type StepStatus = "pending" | "running" | "done" | "error" | "warn";
@@ -46,22 +47,9 @@
 
   const statusIcon = { done: Check, running: LoaderCircle, pending: Circle, error: X, warn: CircleAlert };
 
-  async function checkSshConnection(): Promise<boolean> {
-    try {
-      await invoke("execute_ssh", { cmd: "echo ok" });
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  // ── New Site: show form ──
-  async function showNewSiteForm() {
+  // B68. The setup commands use the SSH connection opened for this site.
+  function showNewSiteForm() {
     errorMessage = "";
-    if (!(await checkSshConnection())) {
-      errorMessage = "SSH에 연결되지 않았습니다. 연결 정보를 먼저 저장하세요.";
-      return;
-    }
     mode = "new_site_form";
   }
 
@@ -135,10 +123,7 @@
       config.cms_config.hugo_config.content_paths = ["posts"];
       config.cms_config.hugo_config.image_path = "static";
       // URL 자동 세팅: https:// + SSH host
-      const activeServer = config.servers?.find(s => s.id === config.active_server);
-      if (activeServer?.ssh_config?.host) {
-        config.cms_config.hugo_config.url = `https://${activeServer.ssh_config.host}`;
-      }
+      if (host) config.cms_config.hugo_config.url = `https://${host}`;
       config = config;
       updateStep(4, "done", "설정값을 입력했습니다.");
 

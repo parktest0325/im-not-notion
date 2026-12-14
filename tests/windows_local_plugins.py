@@ -140,7 +140,7 @@ def exercise(ui, folder):
         expect(ui.page.get_by_role("switch", name="Weekly backup")).to_be_disabled()
         verify(ui, name, expected)
         check_archive(folder, name, backup(ui, folder, name))
-        ui.page.locator(".popup-close").click()
+        ui.button("플러그인 탭 닫기").click()
     ui.choose("innk")
     open_plugins(ui, "innk")
     plugin = card(ui, "blog-backup")

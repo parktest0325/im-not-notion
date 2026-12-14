@@ -639,15 +639,21 @@ def check_editor(ui, folder, port):
     status = ui.page.locator(".statusbar")
     expect(status).to_contain_text("변경 사항 있음")
     # B50. Do not recreate the editor or lose unsaved text and the caret on a theme switch.
+    # B67. Both edge surfaces use the chosen theme, even when a file is dirty.
+    rail = ui.page.locator(".activity-bar")
     caret = status.locator(".position").inner_text()
     ui.button("테마 변경 · 어둡게").click()
     expect(ui.page.locator("body")).to_have_css("background-color", "rgb(255, 255, 255)")
+    expect(rail).to_have_css("background-color", "rgb(246, 246, 246)")
+    expect(status).to_have_css("background-color", "rgb(248, 248, 248)")
     expect(code).to_contain_text("이동 후 저장")
     expect(status.locator(".position")).to_have_text(caret)
     expect(ui.page.locator(".tab-close.modified")).to_have_count(1)
     ui.button("테마 변경 · 시스템").click()
     ui.button("테마 변경 · 밝게").click()
     expect(ui.page.locator("body")).to_have_css("background-color", "rgb(30, 30, 30)")
+    expect(rail).to_have_css("background-color", "rgb(34, 34, 36)")
+    expect(status).to_have_css("background-color", "rgb(34, 34, 36)")
     # Paste an actual PNG through CodeMirror without replacing the user's system clipboard.
     code.evaluate("""async editor => {
         const png = await new Promise(resolve => document.createElement('canvas').toBlob(resolve));

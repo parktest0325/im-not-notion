@@ -6,7 +6,10 @@
   import { registerAction, unregisterAction } from "../shortcut";
   import { session } from "../workspace/session";
   export let confirmClose: () => Promise<boolean>;
-  const { busy, dirty } = session();
+  import { isTool, toolDefinitions } from "../workspace/toolTabs";
+  const { busy, dirty, tabs } = session();
+  const { active, opened } = tabs;
+  $: selected = $active ?? $relativeFilePath;
 
   let tabsEl: HTMLDivElement | null = null;
   let overflowing = false;
@@ -16,30 +19,37 @@
   $: {
     const p = $relativeFilePath;
     if (p && !$openTabs.includes(p)) {
-      openTabs.update((t) => [p, ...t]);
+      $openTabs = [p, ...$openTabs];
     }
   }
 
+  // B67. Build the visible list after registering the current document.
+  $: allTabs = [...$opened, ...$openTabs];
+
   // B50. Keep extensions visible and distinguish folder index files by their parent.
   function displayName(path: string): string {
+    if (isTool(path)) return toolDefinitions[path].label;
     const parts = path.split("/").filter(Boolean);
     const name = parts.at(-1) ?? path;
     return name === "_index.md" || name === "index.md" ? parts.slice(-2).join("/") : name;
   }
 
   function activate(path: string) {
-    if ($busy || path === $relativeFilePath) return;
+    if (isTool(path)) return tabs.select(path);
+    if ($busy && path !== $relativeFilePath) return;
+    tabs.select(null);
+    if (path === $relativeFilePath) return;
     // 사이드바 클릭과 동일한 순서로 스토어 갱신 (unsaved 다이얼로그 흐름 재사용)
     selectedCursor.set(path.endsWith("/_index.md") ? path.slice(0, -"/_index.md".length) : path);
     relativeFilePath.set(path);
   }
 
   async function closeTab(path: string) {
+    if (isTool(path)) return tabs.close(path);
     if ($busy) return;
     if ($dirty && path === $relativeFilePath && !await confirmClose()) return;
-    const tabs = $openTabs;
-    const idx = tabs.indexOf(path);
-    const next = tabs.filter((t) => t !== path);
+    const idx = $openTabs.indexOf(path);
+    const next = $openTabs.filter((t) => t !== path);
     pushClosedTab(path); // Mod+Shift+T 복원용
     openTabs.set(next);
     if (path === $relativeFilePath) {
@@ -48,6 +58,7 @@
         activate(fallback);
       } else {
         relativeFilePath.set("");
+        if (!$active && $opened.length) tabs.select($opened[0]);
         selectedCursor.set("");
       }
     }
@@ -77,8 +88,8 @@
     const width = tabsEl.clientWidth;
     const ov = tabsEl.scrollWidth > width + 1;
     if (ov !== overflowing) overflowing = ov;
-    if ($relativeFilePath !== prevActive || width !== lastWidth) {
-      prevActive = $relativeFilePath;
+    if (selected !== prevActive || width !== lastWidth) {
+      prevActive = selected;
       lastWidth = width;
       tabsEl.querySelector<HTMLElement>(".tab.active")
         ?.scrollIntoView({ inline: "nearest", block: "nearest" });
@@ -111,21 +122,23 @@
 <svelte:window on:click={onWindowClick} />
 
 <div class="tabbar-wrap">
-  <div class="tabbar" role="tablist" aria-label="열린 글" bind:this={tabsEl} on:wheel|nonpassive={onWheel}>
-    {#each $openTabs as tab (tab)}
+  <div class="tabbar" role="tablist" aria-label="열린 탭" bind:this={tabsEl} on:wheel|nonpassive={onWheel}>
+    {#each allTabs as tab (tab)}
       <div
         class="tab"
-        class:active={tab === $relativeFilePath}
+        class:active={tab === selected}
         role="tab"
         tabindex="0"
-        aria-selected={tab === $relativeFilePath}
-        title={tab}
+        aria-selected={tab === selected}
+        title={isTool(tab) ? displayName(tab) : tab}
         on:click={() => activate(tab)}
-        on:keydown={(e) => { if (e.key === "Enter") activate(tab); }}
+        on:keydown={(e) => { if (e.target === e.currentTarget && e.key === "Enter") activate(tab); }}
         on:auxclick={(e) => onAuxClick(e, tab)}
         on:mousedown={(e) => { if (e.button === 1) e.preventDefault(); }}
       >
-        <MarkdownIcon />
+        {#if isTool(tab)}
+          <svelte:component this={toolDefinitions[tab].icon} size={15}/>
+        {:else}<MarkdownIcon />{/if}
         <span class="tab-name">{displayName(tab)}</span>
         <button class="tab-close" class:modified={$dirty && tab === $relativeFilePath}
           title={$dirty && tab === $relativeFilePath ? "저장하지 않은 변경 사항" : "탭 닫기"}
@@ -145,14 +158,14 @@
         <!-- 목록 안에서 닫기(× 또는 휠클릭)해도 드롭다운은 유지 —
              접힘은 ⌄ 재클릭 또는 바깥 클릭으로만 -->
         <div class="tab-list modal-surface" role="listbox">
-          {#each $openTabs as tab (tab)}
+          {#each allTabs as tab (tab)}
             <div
               class="tab-list-item"
-              class:active={tab === $relativeFilePath}
+              class:active={tab === selected}
               on:auxclick={(e) => onAuxClick(e, tab)}
               on:mousedown={(e) => { if (e.button === 1) e.preventDefault(); }}
               role="option"
-              aria-selected={tab === $relativeFilePath}
+              aria-selected={tab === selected}
               tabindex="-1"
             >
               <button class="tab-list-name btn-plain hover-surface" title={tab}
@@ -160,8 +173,8 @@
               <button class="tab-list-close btn-plain" title="탭 닫기" on:click={() => closeTab(tab)}>×</button>
             </div>
           {/each}
-          {#if $openTabs.length === 0}
-            <div class="tab-list-empty">열린 글이 없습니다.</div>
+          {#if allTabs.length === 0}
+            <div class="tab-list-empty">열린 탭이 없습니다.</div>
           {/if}
         </div>
       {/if}

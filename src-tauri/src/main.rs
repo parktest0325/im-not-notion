@@ -3,22 +3,24 @@
 
 mod commands;
 mod local_preview;
+mod services;
 mod types;
 mod utils;
-mod services;
 
-use std::sync::OnceLock;
 use anyhow::Result;
-use tauri::Emitter;
+use std::sync::OnceLock;
 #[cfg(target_os = "macos")]
 use tauri::menu::{MenuBuilder, SubmenuBuilder};
-use tauri_plugin_shell::init as shell_init;
+use tauri::Emitter;
 use tauri_plugin_dialog::init as dialog_init;
+use tauri_plugin_shell::init as shell_init;
 
 static APP_HANDLE: OnceLock<tauri::AppHandle> = OnceLock::new();
 
 pub fn emit_hook_actions(results: Vec<types::plugin::PluginResult>) {
-    let Some(handle) = APP_HANDLE.get() else { return };
+    let Some(handle) = APP_HANDLE.get() else {
+        return;
+    };
     for result in results {
         for action in result.actions {
             let _ = handle.emit("plugin-hook-action", &action);
@@ -31,42 +33,31 @@ pub fn app_handle() -> Option<&'static tauri::AppHandle> {
     APP_HANDLE.get()
 }
 use commands::{
-    workspace_command::{
-        WorkspaceState, workspace_sites,
-        workspace_open_server, workspace_close, workspace_list,
-        workspace_search, workspace_remove,
-        workspace_read, workspace_create, workspace_save, workspace_move, workspace_attach, workspace_image,
-    },
-    file_command::{
-        toggle_hidden_file, download_remote_files, sync_pasted_refs,
-    },
     config_command::{
-        load_config, save_servers, save_config, save_plugin_local_path, switch_server, check_connection,
-        save_download_path, get_download_path,
+        check_connection, close_site_preview, get_download_path, inspect_site, load_config,
+        save_config, save_download_path, save_plugin_local_path, save_servers,
     },
-    ssh_command::{restart_server, check_server, execute_ssh},
-    setup_command::{
-        check_prerequisites_cmd, check_hugo_installed_cmd,
-        detect_server_platform_cmd, get_latest_hugo_version_cmd,
-        install_hugo_cmd, generate_site_name_cmd,
-        create_hugo_site_cmd, validate_hugo_project_cmd,
-        git_init_site_cmd, install_theme_cmd,
-    },
-    pty_command::{start_pty_cmd, write_pty_cmd, resize_pty_cmd, stop_pty_cmd},
+    file_command::{download_remote_files, sync_pasted_refs, toggle_hidden_file},
     plugin_command::{
-        list_plugins, install_plugin, uninstall_plugin,
-        enable_plugin, disable_plugin, run_plugin,
-        respond_to_plugin_prompt,
-        register_plugin_cron, unregister_plugin_cron,
-        list_registered_crons,
-        pull_plugin, open_plugin_in_editor,
+        disable_plugin, enable_plugin, install_plugin, list_plugins, list_registered_crons,
+        open_plugin_in_editor, pull_plugin, register_plugin_cron, respond_to_plugin_prompt,
+        run_plugin, uninstall_plugin, unregister_plugin_cron,
     },
+    pty_command::{resize_pty_cmd, start_pty_cmd, stop_pty_cmd, write_pty_cmd},
+    setup_command::{
+        check_hugo_installed_cmd, check_prerequisites_cmd, create_hugo_site_cmd,
+        detect_server_platform_cmd, generate_site_name_cmd, get_latest_hugo_version_cmd,
+        git_init_site_cmd, install_hugo_cmd, install_theme_cmd, validate_hugo_project_cmd,
+    },
+    ssh_command::{check_server, restart_server},
     transfer_command::{
-        check_upload_conflicts, check_download_conflicts,
-        upload_to_remote, download_to_local,
-        list_remote_dir, delete_remote_paths,
-        move_remote_path, mkdir_remote_path,
-        remote_home_dir,
+        check_download_conflicts, check_upload_conflicts, delete_remote_paths, download_to_local,
+        list_remote_dir, mkdir_remote_path, move_remote_path, remote_home_dir, upload_to_remote,
+    },
+    workspace_command::{
+        workspace_attach, workspace_close, workspace_create, workspace_image, workspace_list,
+        workspace_move, workspace_open_server, workspace_read, workspace_remove, workspace_save,
+        workspace_search, workspace_sites, WorkspaceState,
     },
 };
 
@@ -99,9 +90,7 @@ fn main() -> Result<()> {
                     .paste()
                     .select_all()
                     .build()?;
-                let menu = MenuBuilder::new(app)
-                    .item(&edit_menu)
-                    .build()?;
+                let menu = MenuBuilder::new(app).item(&edit_menu).build()?;
                 app.set_menu(menu)?;
             }
 
@@ -124,11 +113,11 @@ fn main() -> Result<()> {
             save_servers,
             save_config,
             save_plugin_local_path,
-            switch_server,
+            inspect_site,
+            close_site_preview,
             check_connection,
             restart_server,
             check_server,
-            execute_ssh,
             toggle_hidden_file,
             download_remote_files,
             sync_pasted_refs,

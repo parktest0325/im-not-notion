@@ -17,7 +17,7 @@ Hugo와 innk에서 탭 오른쪽의 **글 속성**을 누르면 제목과 날짜
 
 같은 SSH 계정에서 블로그를 여러 개 관리한다면 [사이트 설정 폴더](docs/guide/WORKSPACES.md#같은-계정에서-블로그-전환)를 연결마다 지정하세요. 비워 두면 SSH 홈 설정을 사용합니다.
 
-SSH로 연결하면 터미널과 원격 파일 탐색기를 사용할 수 있습니다. 서버 계정에서 해당 작업을 허용해야 합니다. 등록한 SSH Hugo는 재시작도 지원합니다. [연결별 동작](./docs/internal/WORKSPACES.md)을 참고하세요.
+왼쪽의 플러그인과 SSH 연결의 터미널·원격 파일 탐색기는 글 옆 탭으로 열립니다. 탭을 바꿔도 실행 중인 셸과 파일 탐색 위치가 유지됩니다. 연결 관리에서 다른 서버의 설정을 읽어도 현재 작업은 유지됩니다. 서버 계정에서 해당 작업을 허용해야 합니다. 등록한 SSH Hugo는 재시작도 지원합니다. [연결별 동작](./docs/internal/WORKSPACES.md)을 참고하세요.
 
 [플러그인](./docs/guide/PLUGINS.md)은 로컬과 SSH의 Hugo·innk에서 사용할 수 있습니다. **플러그인 → 설치**로 각 사이트에 설치한 뒤 **Verify Image Links** 또는 **Backup Now**를 누르세요. 로컬에서는 PC의 Python 3으로 직접 실행합니다. innk 백업에는 Python 3.11 이상 또는 `tomli`가 필요합니다. 파일 훅과 서버 cron 예약은 SSH에서만 사용합니다. 예약에는 `crontab`, `flock`과 Python 3.8 이상이 필요합니다.
 

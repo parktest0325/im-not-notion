@@ -20,9 +20,15 @@ pub async fn save_servers(state: Shared<'_>, servers: Vec<ServerEntry>) -> Respo
 }
 
 #[command]
-pub async fn switch_server(state: Shared<'_>, server_id: String) -> Response<AppConfig> {
-    while_closed(state, move || {
-        config_service::connect_saved_server(&server_id)
+pub async fn inspect_site(entry: ServerEntry) -> Response<config_service::preview::SitePreview> {
+    background(move || config_service::preview::inspect(entry)).await
+}
+
+#[command]
+pub async fn close_site_preview(token: String) -> Response<()> {
+    background(move || {
+        config_service::preview::close(&token);
+        Ok(())
     })
     .await
 }
@@ -32,8 +38,12 @@ pub async fn save_config(
     state: Shared<'_>,
     server_id: String,
     site: ServerConfig,
+    token: String,
 ) -> Response<AppConfig> {
-    while_closed(state, move || config_service::save_site(&server_id, site)).await
+    while_closed(state, move || {
+        config_service::preview::save(&server_id, &token, site)
+    })
+    .await
 }
 
 /// 플러그인 로컬 경로 저장 (ClientConfig만 업데이트)

@@ -31,7 +31,7 @@
   import { syntaxTree } from "@codemirror/language";
   import { highlightCode } from "@lezer/highlight";
 
-  const { api, site, current, busy, dirty, properties, cursor: cursorPosition } = session();
+  const { api, site, current, busy, dirty, properties, cursor: cursorPosition, tabs: { active: tool } } = session();
   let conflictMessage = "";
   let autoSaveError = "";
   let fileContent: string = "";
@@ -840,7 +840,11 @@
   {/if}
 </TopBar>
 
-{#if $current}
+{#await import("../workspace/ToolPanels.svelte") then panels}
+  <svelte:component this={panels.default}/>
+{/await}
+
+{#if !$tool && $current}
   {#if conflictMessage || autoSaveError}
     <div class="save-warning" role="alert">
       {conflictMessage || autoSaveError}
@@ -848,7 +852,7 @@
     </div>
   {/if}
 {/if}
-<div class="document-body">
+<div class="document-body" hidden={!!$tool}>
 <div class="document-pane relative flex flex-1 min-w-0 min-h-0" class:has-map={!!$current}>
 <div id="inn-document" bind:this={contentDiv}
   class="{editable ? 'overflow-hidden' : 'overflow-y-auto'} h-full w-full content-root"
@@ -942,6 +946,7 @@
     justify-content:space-between;
     overflow-wrap:anywhere;
   }
+  .document-body[hidden] { display:none; }
   .document-body { display:flex; min-height:0; flex:1; position:relative; }
   /* B61. The inspector and sidebar reduce the available writing width independently. */
   .document-pane { container:document / inline-size; }

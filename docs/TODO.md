@@ -38,6 +38,8 @@
 - [x] **CMS-30 · B64** [커서 아래 이모지 창](guide/WORKSPACES.md#이모지와-특수문자)의 위치와 입력 복귀를 [Windows 앱에서 검증](../tests/windows_dialogs.py)했다.
 - [x] **CMS-31 · B65** [저장·삭제와 도구 창](guide/WORKSPACES.md#저장과-삭제-확인)을 통일하고 [자동 저장, 취소, 원본 충돌, 연결 전환과 닫기](../tests/windows_dialogs.py)를 검증했다.
 - [x] **CMS-32 · B66** [이모지 미리보기와 시작 탭](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b66.md)을 구현하고 [자동 저장, 선택 영역 복구와 앱 재시작](../tests/windows_inserts.py)을 검사했다.
+- [x] **CMS-33 · B67** [작업 탭과 밝은 화면·어두운 화면](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b67.md) · [탭 전환·PTY 종료](../tests/windows_capabilities.py)
+- [x] **CMS-34 · B68** [연결을 유지하는 원격 사이트 설정](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b68.md) · [inspect_without_detaching](../tests/windows_multisite.py)
 
 [사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 

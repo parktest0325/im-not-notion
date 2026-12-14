@@ -107,7 +107,7 @@ src/
 │   ├── PluginDownloadPopup.svelte # Plugin download files popup
 │   ├── PluginProgressModal.svelte # Plugin progress event modal
 │   ├── PluginPromptModal.svelte  # Plugin prompt (confirm/select/input)
-│   ├── TerminalPopup.svelte    # SSH terminal emulator
+│   ├── TerminalPane.svelte    # SSH terminal emulator
 │   └── RebootPopup.svelte      # Server reboot controls
 │
 ├── content/
@@ -159,7 +159,7 @@ src-tauri/
     │   ├── workspace_command.rs # Workspace ID, revision checks, file operations
     │   ├── file_command.rs     # Hugo hidden paths, pasted images, plugin downloads
     │   ├── transfer_command.rs # Remote explorer
-    │   ├── ssh_command.rs      # restart_server, check_server, execute_ssh
+    │   ├── ssh_command.rs      # restart_server, check_server
     │   ├── setup_command.rs    # check_prerequisites ~ install_theme (10 commands)
     │   ├── pty_command.rs      # start/write/resize/stop PTY
     │   └── plugin_command.rs   # list/install/uninstall/enable/disable/run plugins + cron

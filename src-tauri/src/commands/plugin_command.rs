@@ -1,9 +1,6 @@
-use super::workspace_command::{while_closed, with_workspace, Response, ServerTool, Shared};
+use super::workspace_command::{background, with_workspace, Response, ServerTool, Shared};
 use crate::services::plugin_service;
-use crate::services::{
-    config_service,
-    plugin_service::{CronScheduler, PluginSite},
-};
+use crate::services::plugin_service::{CronScheduler, PluginSite};
 use crate::types::plugin::{PluginInfo, PluginResult};
 use crate::utils::IntoInvokeError;
 use serde_json::Value;
@@ -30,19 +27,13 @@ pub async fn list_plugins(
     compare: Option<bool>,
 ) -> Response<Vec<PluginInfo>> {
     // B53. On startup the tree and plugin shortcuts share the same SSH session.
-    // The settings dialog has its own temporary connection while the workspace is closed.
+    // B68. The settings dialog uses its own temporary connection.
     let load = move |site: &PluginSite| {
         plugin_service::list_all_plugins(site, &local_path, compare.unwrap_or(false))
     };
     match id {
         Some(id) => with_plugins(state, id, load).await,
-        None => {
-            while_closed(state, move || {
-                let site = PluginSite::from_settings(config_service::get_app_config()?.cms_config)?;
-                load(&site)
-            })
-            .await
-        }
+        None => background(plugin_service::settings_plugins).await,
     }
 }
 

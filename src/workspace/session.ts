@@ -2,6 +2,8 @@ import { getContext, setContext, onDestroy } from "svelte";
 import { writable } from "svelte/store";
 import { workspaceApi } from "./api";
 import { serverTools } from "./serverTools";
+import { createToolTabs } from "./toolTabs";
+import { relativeFilePath } from "../stores";
 import { createContentTree } from "./contentTree";
 import type { WorkspaceDocument, OpenedWorkspace } from "../types/generated";
 
@@ -15,7 +17,10 @@ export function provideSession({ site, plugin_local_path }: OpenedWorkspace) {
   const current = writable<WorkspaceDocument | null>(null);
   const tree = createContentTree(site, api, current, busy, dirty);
   onDestroy(() => tree.dispose());
+  const tabs = createToolTabs();
+  onDestroy(relativeFilePath.subscribe(path => { if (path) tabs.select(null); }));
   const session = {
+    tabs,
     site,
     tree,
     pluginPath: plugin_local_path,

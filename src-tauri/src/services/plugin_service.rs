@@ -115,7 +115,33 @@ fn discover_server_plugins(
     site: &PluginSite,
     compare: bool,
 ) -> Result<Vec<(PluginManifest, bool, String)>> {
-    let mut channel = get_channel_session()?;
+    list_remote(site, compare, get_channel_session()?)
+}
+
+// B68. Shortcut discovery must use the settings session, even while another blog is open.
+pub fn settings_plugins() -> Result<Vec<PluginInfo>> {
+    let (session, cms) = super::config_service::preview::connection()?;
+    let site = PluginSite::from_settings(cms)?;
+    Ok(list_remote(&site, false, session.channel_session()?)?
+        .into_iter()
+        .map(|(mut manifest, enabled, _)| {
+            site.visible_fields(&mut manifest);
+            PluginInfo {
+                manifest,
+                enabled,
+                local: false,
+                installed: true,
+                synced: true,
+            }
+        })
+        .collect())
+}
+
+fn list_remote(
+    site: &PluginSite,
+    compare: bool,
+    mut channel: ssh2::Channel,
+) -> Result<Vec<(PluginManifest, bool, String)>> {
     let cmd = plugin_listing(&site.directory(), compare);
     let output = execute_ssh_command_checked(&mut channel, &cmd)?;
 
