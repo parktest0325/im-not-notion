@@ -1,4 +1,4 @@
-"""B58–B60. Exercise the release WebView2 editor on disposable Hugo and innk sites."""
+"""B58–B60, B66. Exercise the release WebView2 editor on disposable Hugo and innk sites."""
 import base64
 
 from playwright.sync_api import expect, sync_playwright
@@ -132,6 +132,64 @@ def check_hugo(ui, folder):
     print("B58, B59 Hugo OK - paste, edit, save, move, relink and preview")
 
 
+def check_preview(ui, folder):
+    # B66. Preview in the middle of an actual line without recording a selection or edit.
+    page = ui.page
+    path = folder / "innk/content/entry.md"
+    original = path.read_bytes()
+    ui.item("entry.md").click()
+    page.locator(".preview-body").get_by_text("본문 확인").dblclick()
+    code = page.locator(".cm-content")
+    preview = code.locator(".cm-character-preview[data-main]")
+    dialog = page.get_by_role("dialog", name="이모지와 특수문자")
+    search = dialog.get_by_role("combobox")
+    line = code.locator(".cm-line").filter(has_text="본문")
+    for key in ("Home", "ArrowRight", "ArrowRight", "Control+."):
+        code.press(key)
+    expect(ui.button("전체")).to_have_attribute("aria-pressed", "true")
+    full_height = dialog.bounding_box()["height"]
+    expect(line).to_have_text("본문✅ 확인")
+    assert preview.evaluate("""el => {
+        const style = getComputedStyle(el);
+        return style.backgroundColor !== 'rgba(0, 0, 0, 0)' && style.outlineWidth !== '0px';
+    }""")
+    search.press("ArrowRight")
+    expect(line).to_have_text("본문❌ 확인")
+    dialog.locator("#char-bulb").hover()
+    expect(line).to_have_text("본문💡 확인")
+    search.fill("배포")
+    expect(line).to_have_text("본문🚀 확인")
+    assert dialog.bounding_box()["height"] < full_height
+    search.fill("no-match-1234")
+    expect(preview).to_have_count(0)
+    expect(line).to_have_text("본문 확인")
+    search.fill("")
+    expect(line).to_have_text("본문✅ 확인")
+    expect(page.locator(".statusbar .saved")).to_contain_text("저장됨")
+    search.press("Escape")
+    expect(code).to_be_focused()
+    expect(line).to_have_text("본문 확인")
+    assert path.read_bytes() == original
+    assert not page.evaluate("localStorage.getItem('inn.characters.v1')")
+    # An autosave with a real pending change must save that change alone.
+    page.keyboard.insert_text("에")
+    for key in ("Shift+ArrowRight", "Shift+ArrowRight", "Shift+ArrowRight", "Control+."):
+        code.press(key)
+    search.fill("rocket")
+    expect(line).to_have_text("본문에🚀")
+    expect(page.locator(".statusbar .saved")).to_contain_text("저장됨", timeout=9000)
+    saved = path.read_text(encoding="utf8")
+    assert "본문에 확인" in saved and "🚀" not in saved
+    page.mouse.click(15, 15)
+    expect(preview).to_have_count(0)
+    expect(line).to_have_text("본문에 확인")
+    assert page.evaluate("getSelection().toString()") == " 확인"
+    code.press("Control+z")
+    expect(line).to_have_text("본문 확인")
+    save(ui)
+    print("B66 OK - keyboard, hover, search, clear, cancel, forward selection, autosave and undo")
+
+
 def check_characters(ui, folder):
     # B60. Check both ways into the palette, keyboard navigation, IME text and literal code.
     page = ui.page
@@ -152,6 +210,8 @@ def check_characters(ui, folder):
     expect(code).to_be_focused()
     expect(code).to_contain_text("🚀")
     ui.button("이모지와 특수문자").click()
+    expect(ui.button("즐겨찾기")).to_have_attribute("aria-pressed", "true")
+    expect(code.locator(".cm-character-preview")).to_have_text("🚀")
     ui.button("최근").click()
     expect(results.first).to_contain_text("🚀")
     ui.button("트리").click()
@@ -209,12 +269,23 @@ def check_favorites(ui):
     ui.item("entry.md").click()
     ui.page.locator(".preview-body").get_by_text("본문 확인").dblclick()
     ui.button("이모지와 특수문자").click()
-    ui.button("즐겨찾기").click()
+    expect(ui.button("즐겨찾기")).to_have_attribute("aria-pressed", "true")
     expect(ui.page.get_by_role("option").first).to_contain_text("🚀")
     ui.button("즐겨찾기 해제").click()
     expect(ui.page.get_by_role("option")).to_have_count(0)
     ui.page.keyboard.press("Escape")
-    print("B60 OK - favorites persist across application restarts")
+    code = ui.page.locator(".cm-content")
+    code.press("Control+.")
+    expect(ui.button("최근")).to_have_attribute("aria-pressed", "true")
+    expect(ui.page.get_by_role("option").first).to_contain_text("└─")
+    expect(code.locator(".cm-character-preview")).to_have_text("└─")
+    search = ui.page.get_by_role("dialog", name="이모지와 특수문자").get_by_role("combobox")
+    search.fill("bulb")
+    expect(code.locator(".cm-character-preview")).to_have_text("💡")
+    search.fill("")
+    expect(ui.button("최근")).to_have_attribute("aria-pressed", "true")
+    search.press("Escape")
+    print("B60, B66 OK - favorites persist, recent fallback and global search after restart")
 
 
 def main():
@@ -223,6 +294,7 @@ def main():
         with editor(pw, folder) as ui:
             ui.connected("innk")
             check_image_tools(ui, folder)
+            check_preview(ui, folder)
             check_characters(ui, folder)
         with editor(pw, folder) as ui:
             ui.connected("innk")

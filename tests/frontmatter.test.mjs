@@ -280,9 +280,11 @@ test("B59 preserves unsupported layout and distinguishes code, metadata and plai
 });
 
 // B60. Use actual CodeMirror states, including nested Markdown and a not-yet-closed fence.
-const { characters, searchCharacters, rememberCharacter, toggleFavorite, characterList, characterHistory } =
+const { characters, searchCharacters, rememberCharacter, toggleFavorite, characterList, characterHistory, initialCharacterCategory } =
   await vite.ssrLoadModule("/src/content/characters.ts");
-const { shortcodeAt, characterCompletions } = await vite.ssrLoadModule("/src/content/characterCompletion.ts");
+const { shortcodeAt, characterCompletions, characterPreview, previewCharacter, insertCharacter } =
+  await vite.ssrLoadModule("/src/content/characterCompletion.ts");
+const { history, undoDepth } = await import("@codemirror/commands");
 const { markdown } = await import("@codemirror/lang-markdown");
 
 test("B60 palette searches names, aliases, literal values and keeps local ordered lists", () => {
@@ -304,6 +306,43 @@ test("B60 palette searches names, aliases, literal values and keeps local ordere
   assert.equal(characterList("최근", "", history)[0], rocket);
   assert.deepEqual(characterList("즐겨찾기", "", history), [rocket]);
   assert.deepEqual(toggleFavorite(rocket).favorites, []);
+});
+
+test("B66 starts on favorites, then recent, then all", () => {
+  for (const [favorites, recent, first] of [
+    [[], [], "전체"], [[], ["rocket"], "최근"], [["bug"], [], "즐겨찾기"], [["bulb"], ["rocket"], "즐겨찾기"],
+  ]) {
+    assert.equal(initialCharacterCategory({ favorites, recent }), first);
+  }
+});
+
+test("B66 candidates match every insertion range without changing text, selection, history or recents", () => {
+  const doc = "ab\n다시\nend";
+  const selection = EditorSelection.create([EditorSelection.cursor(1), EditorSelection.range(6, 3)], 1);
+  const original = characterHistory();
+  const view = {
+    state: EditorState.create({ doc, selection, extensions: [
+      EditorState.allowMultipleSelections.of(true), history(), characterPreview,
+    ] }),
+    dispatch(spec) { this.state = this.state.update(spec).state; },
+  };
+  for (const value of ["⚠️", "└─", null, "🚀"]) {
+    view.dispatch({ effects: previewCharacter.of(value) });
+    const drawn = [];
+    view.state.field(characterPreview).between(0, doc.length, (from, to, item) => {
+      drawn.push([from, to, item.spec.widget.value, item.spec.widget.main]);
+    });
+    assert.deepEqual(drawn, value ? [[1, 1, value, false], [3, 6, value, true]] : []);
+    assert.equal(view.state.doc.toString(), doc);
+    assert.ok(selection.eq(view.state.selection));
+    assert.equal(undoDepth(view.state), 0);
+    assert.equal(characterHistory(), original);
+  }
+  insertCharacter(view, searchCharacters("rocket")[0]);
+  assert.equal(view.state.doc.toString(), "a🚀b\n🚀end");
+  assert.equal(view.state.field(characterPreview).size, 0);
+  assert.equal(undoDepth(view.state), 1);
+  assert.equal(characterHistory().recent[0], "rocket");
 });
 
 test("B60 completion excludes front matter, code and URL-like text", () => {

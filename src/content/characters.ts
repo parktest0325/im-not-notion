@@ -194,6 +194,11 @@ export function toggleFavorite({ code }: CharacterItem) {
   return save({ ...saved, favorites: list.includes(code) ? list.filter(c => c !== code) : [code, ...list] });
 }
 
+// B66. Choose a non-empty list on open, while still allowing an explicit visit to an empty tab.
+export function initialCharacterCategory({ favorites, recent }: Saved) {
+  return favorites.length ? "즐겨찾기" : recent.length ? "최근" : "전체";
+}
+
 export function characterList(category: string, query: string, history: Saved) {
   if (category === "최근" || category === "즐겨찾기") {
     const codes = category === "최근" ? history.recent : history.favorites;

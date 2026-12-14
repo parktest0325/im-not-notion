@@ -5,8 +5,8 @@ import {
 } from "@codemirror/autocomplete";
 import { isolateHistory } from "@codemirror/commands";
 import { syntaxTree } from "@codemirror/language";
-import { Prec, type EditorState } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { Prec, StateEffect, StateField, type EditorState } from "@codemirror/state";
+import { Decoration, EditorView, keymap, WidgetType, type DecorationSet } from "@codemirror/view";
 import { fenceLayout, inCodeFence } from "./codeFences";
 import { rememberCharacter, searchCharacters, type CharacterItem } from "./characters";
 
@@ -30,6 +30,41 @@ export function shortcodeAt(state: EditorState, pos: number) {
   }
   if (!open) return { from, query: match[1].toLowerCase() };
 }
+
+// B66. Draw candidates at exactly the ranges that replaceSelection would change.
+// Browsing never edits the document, maps the selection or adds an undo step.
+class CharacterWidget extends WidgetType {
+  constructor(readonly value: string, readonly main: boolean) { super(); }
+  eq(other: CharacterWidget) { return this.value === other.value && this.main === other.main; }
+  toDOM() {
+    const node = document.createElement("span");
+    node.className = "cm-character-preview";
+    if (this.main) node.dataset.main = "";
+    node.setAttribute("aria-hidden", "true");
+    node.textContent = this.value;
+    return node;
+  }
+}
+
+export const previewCharacter = StateEffect.define<string | null>();
+export const characterPreview = StateField.define<DecorationSet>({
+  create: () => Decoration.none,
+  update(previous, tr) {
+    for (const effect of tr.effects) {
+      if (!effect.is(previewCharacter)) continue;
+      const value = effect.value;
+      if (!value) return Decoration.none;
+      const { ranges, mainIndex } = tr.state.selection;
+      return Decoration.set(ranges.map(({ from, to }, i) => {
+        const widget = new CharacterWidget(value, i === mainIndex);
+        const item = from === to ? Decoration.widget({ widget, side: 1 }) : Decoration.replace({ widget });
+        return item.range(from, to);
+      }));
+    }
+    return tr.docChanged || tr.selection ? Decoration.none : previous;
+  },
+  provide: field => EditorView.decorations.from(field),
+});
 
 export function insertCharacter(view: EditorView, item: CharacterItem) {
   view.dispatch({
@@ -61,6 +96,7 @@ export const characterCompletions: CompletionSource = ({ state, pos }) => {
 };
 
 export const characterExtensions = [
+  characterPreview,
   autocompletion({
     override: [characterCompletions], defaultKeymap: false, icons: false,
     activateOnTypingDelay: 45, interactionDelay: 0,
@@ -92,6 +128,11 @@ export const characterExtensions = [
     return true;
   }),
   EditorView.theme({
+    ".cm-character-preview": {
+      backgroundColor: "var(--accent-tint)", color: "var(--reverse-primary-color)",
+      outline: "1px solid var(--accent-color)", outlineOffset: "1px", borderRadius: "2px",
+      whiteSpace: "pre", userSelect: "none", pointerEvents: "none",
+    },
     ".cm-tooltip-autocomplete": {
       background: "var(--popup-bg-color)", color: "var(--reverse-primary-color)",
       border: "1px solid var(--border-color)", boxShadow: "var(--shadow-popup)", borderRadius: "4px",

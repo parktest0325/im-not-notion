@@ -184,10 +184,16 @@ python tests/windows_capabilities.py
 
 ## CMS-30 · B64 커서 아래 문자 창
 
-[MainContent.openPalette](../../src/content/MainContent.svelte)는 선택이 남아 있는 EditorView를 [CharacterPalette](../../src/content/CharacterPalette.svelte)에 넘긴다. `reveal`은 보이지 않는 커서를 먼저 표시하고 `place`는 선택 끝의 `coordsAtPos`, 화면 높이, 창 너비로 위·아래와 좌우 위치를 정한다. 창 크기와 스크롤 변화에 다시 계산한다. Esc와 바깥 클릭은 원래 편집기에 포커스만 돌려준다. [B64 구현과 화면](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b64.md)
+[MainContent.openPalette](../../src/content/MainContent.svelte)는 선택이 남아 있는 EditorView를 [CharacterPalette](../../src/content/CharacterPalette.svelte)에 넘긴다. `reveal`은 보이지 않는 커서를 먼저 표시하고 `place`는 미리보기 위치 또는 선택 끝의 `coordsAtPos`, 화면 높이, 창 너비로 위·아래와 좌우 위치를 정한다. 창 크기와 스크롤 변화에 다시 계산한다. Esc와 바깥 클릭은 원래 편집기에 포커스만 돌려준다. [B64 구현과 화면](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b64.md)
 
 ## CMS-31 · B65 저장·삭제와 도구 창
 
 - [Popup](../../src/component/Popup.svelte)의 `showModal`과 [present](../../src/component/dialogs.ts)는 포커스와 알림 위치를 관리한다. [ConfirmModal](../../src/component/ConfirmModal.svelte)은 작업 이름, 대상, 설명과 버튼을 표시한다. 저장은 저장 버튼, 되돌리기 어려운 작업은 취소 버튼에 초점을 둔다.
 - [MainContent](../../src/content/MainContent.svelte)의 `decide`가 자동 저장을 멈춘다. `finishDecision`은 원래 경로로 저장하고 성공한 경우에만 대기 중이던 동작을 끝낸다. [TabBar](../../src/topbar/TabBar.svelte)와 [App](../../src/App.svelte)은 `confirmLeave`의 결과를 기다린다. 취소나 실패 시 이동하지 않고 `cancelDecision`으로 상태를 복구한다. 충돌 중에는 새 저장을 막는다.
 - [Windows 앱 검사](../../tests/windows_dialogs.py)는 실제 커서 좌표, 선택 영역 교체, 창 크기, 바깥 클릭, 원격 응답 지연, 저장 대기, 글 전환, 종료 취소, 충돌과 삭제를 검증한다. [B65 구현과 화면](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b65.md)
+
+## CMS-32 · B66 이모지 미리보기와 시작 탭
+
+- [initialCharacterCategory](../../src/content/characters.ts)는 즐겨찾기, 최근 사용, 전체 순으로 첫 탭을 정한다. [CharacterPalette](../../src/content/CharacterPalette.svelte)는 검색을 시작하면 전체 목록에서 찾고 검색어를 지우면 같은 우선순위로 돌아간다.
+- [previewCharacter와 characterPreview](../../src/content/characterCompletion.ts)는 후보 문자열을 각 커서의 위젯이나 선택 영역의 대체 표시로 그린다. 표시 중에는 원문과 편집 기록이 유지된다. `anchor`가 주 커서의 표시 위치를 찾아 창을 배치하고 이미지가 늦게 표시되면 `imageLayout`이 다시 배치한다. 확정할 때 `insertCharacter`가 선택 영역을 한 번 바꾸고 최근 사용에 기록한다.
+- [여러 커서와 실행 취소](../../tests/frontmatter.test.mjs), [자동 저장과 재시작](../../tests/windows_inserts.py), [이미지 로딩과 창 위치](../../tests/windows_dialogs.py) · [B66 구현과 화면](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b66.md)

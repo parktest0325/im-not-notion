@@ -1,4 +1,4 @@
-"""B64–B65. Isolated Windows release checks for caret placement and editor decisions."""
+"""B64–B66. Isolated Windows release checks for caret placement and editor decisions."""
 import ctypes
 from playwright.sync_api import expect, sync_playwright
 from windows_editor import editor, seed, test_workspace
@@ -74,26 +74,67 @@ def palette(ui):
     print("B64 OK - selected range, below, above, right edge, resize, off-screen caret, outside click, focus")
 
 
-def loading(ui):
-    # B65. Delay a real read reply so a blank editor cannot be mistaken for a loaded article.
-    page = ui.page
-    page.evaluate("""() => {
+def delay_reply(page, command):
+    # Pause delivery after the real request has completed, without substituting a response.
+    page.evaluate("""command => {
         const request = window.fetch.bind(window);
+        delete window.releaseReply;
+        let resume;
+        const barrier = new Promise(resolve => { resume = resolve; });
         window.fetch = async (resource, init) => {
             const url = new URL(resource instanceof Request ? resource.url : resource, location.href);
             const reply = await request(resource, init);
-            if (url.hostname === "ipc.localhost" && decodeURIComponent(url.pathname) === "/workspace_read") {
-                window.fetch = request;
-                await new Promise(resolve => window.releaseRead = resolve);
+            if (url.hostname === "ipc.localhost" && decodeURIComponent(url.pathname) === "/" + command) {
+                window.releaseReply = () => {
+                    window.fetch = request;
+                    resume();
+                };
+                await barrier;
             }
             return reply;
         };
+    }""", command)
+
+
+def late_image(ui):
+    # B64, B66. An image can move the preview without resizing the scroll container.
+    page = ui.page
+    ui.item("figure.md").click()
+    expect(page.locator(".preview-img").last).to_have_js_property("naturalWidth", 1)
+    delay_reply(page, "workspace_image")
+    page.locator(".preview-body").get_by_text("다음 줄", exact=True).dblclick()
+    page.wait_for_function("typeof window.releaseReply === 'function'")
+    code = page.locator(".cm-content")
+    code.press("End")
+    code.press("Control+.")
+    preview = code.locator(".cm-character-preview")
+    dialog = page.get_by_role("dialog", name="이모지와 특수문자")
+    expect(preview).to_be_visible()
+    before = preview.bounding_box()["y"]
+    page.evaluate("window.releaseReply()")
+    expect(code.locator(".cm-inline-img").first).to_have_js_property("naturalWidth", 1)
+    page.wait_for_function("""() => {
+        const glyph = document.querySelector('.cm-character-preview').getBoundingClientRect();
+        const popup = document.querySelector('dialog[open]').getBoundingClientRect();
+        return Math.abs(popup.top - glyph.bottom - 5) < 2;
     }""")
+    assert preview.bounding_box()["y"] > before + 30
+    dialog.get_by_role("combobox").press("Escape")
+    expect(code).to_be_focused()
+    code.press("Escape")
+    expect(page.locator(".preview-body")).to_be_visible()
+    print("B64, B66 OK - a late attachment moves the palette with the preview")
+
+
+def loading(ui):
+    # B65. Delay a real read reply so a blank editor cannot be mistaken for a loaded article.
+    page = ui.page
+    delay_reply(page, "workspace_read")
     ui.item("entry.md").click()
-    page.wait_for_function("typeof window.releaseRead === 'function'")
+    page.wait_for_function("typeof window.releaseReply === 'function'")
     expect(page.get_by_text("글을 불러오는 중…")).to_be_visible()
     expect(page.locator(".preview-body")).to_have_count(0)
-    page.evaluate("window.releaseRead()")
+    page.evaluate("window.releaseReply()")
     expect(page.locator(".preview-body")).to_contain_text("본문 확인")
     expect(page.get_by_text("글을 불러오는 중…")).to_have_count(0)
     print("B65 OK - read in progress has no empty clickable preview")
@@ -225,6 +266,7 @@ def main():
             errors = []
             ui.page.on("pageerror", lambda e: errors.append(str(e)))
             palette(ui)
+            late_image(ui)
             loading(ui)
             decisions(ui, folder)
             conflict(ui, folder)

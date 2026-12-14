@@ -123,11 +123,11 @@
 ## 이모지와 특수문자
 
 - 본문 편집 중 **Ctrl+.** 또는 **⌘+.**를 누르거나 상태 표시줄에서 웃는 얼굴을 누릅니다. `로켓`, `rocket`, `배포`로 검색하거나 화살표, 수학, 트리 등 분류를 고릅니다.
-- 커서 아래에 창이 열립니다. 아래쪽이 좁으면 위에 열리고 오른쪽이 좁으면 왼쪽으로 옮겨집니다. 영역을 선택했다면 선택을 끝낸 위치를 기준으로 합니다.
-- 방향키로 고르고 Enter를 누르면 커서나 선택 영역에 실제 문자가 들어갑니다. Esc를 누르거나 창 바깥을 클릭하면 변경 없이 입력 위치로 돌아갑니다. 별이나 Ctrl+D로 즐겨찾기를 전환합니다. 최근 사용 24개와 즐겨찾기는 이 기기에 저장합니다.
+- 커서 아래에 창이 열립니다. 아래쪽이 좁으면 위에 열리고 오른쪽이 좁으면 왼쪽으로 옮겨집니다. 즐겨찾기 → 최근 → 전체 순으로 항목이 있는 탭이 먼저 열립니다. 검색은 모든 분류에서 찾습니다.
+- 방향키를 누르거나 문자 위에 마우스를 올리면 커서 위치의 파란 칸에서 삽입 결과를 미리 볼 수 있습니다. 글자를 선택했다면 그 자리에 표시합니다. Enter 또는 클릭으로 확정합니다. Esc를 누르거나 창 바깥을 클릭하면 변경 없이 입력 위치로 돌아갑니다. 별이나 Ctrl+D로 즐겨찾기를 전환합니다. 최근 사용 24개와 즐겨찾기는 이 기기에 저장합니다.
 - 본문에 `:roc`를 입력하고 Enter 또는 Tab을 누르거나 `:rocket:`까지 직접 입력하면 🚀가 들어갑니다. 코드와 글 속성, 붙여넣은 본문은 자동 변환하지 않습니다. 코드 블록에서 트리 문자가 필요하면 팔레트를 직접 열어 `├─`나 `└─`를 선택합니다.
 
-[B60 호출 순서와 테스트](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b60.md) · [B64 위치 계산과 화면](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b64.md)
+[B60 호출 순서와 테스트](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b60.md) · [B64 위치 계산과 화면](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b64.md) · [B66 본문 미리보기와 시작 탭](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b66.md)
 
 ## 본문 미니맵
 

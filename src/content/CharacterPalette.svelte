@@ -4,8 +4,9 @@
   import { EditorView } from "@codemirror/view";
   import { Clock3, CornerDownLeft, Search, Star, X } from "lucide-svelte";
   import {
-    categories, characterList, characterHistory, toggleFavorite, type CharacterItem,
+    categories, characterList, characterHistory, initialCharacterCategory, toggleFavorite, type CharacterItem,
   } from "./characters";
+  import { previewCharacter } from "./characterCompletion";
 
   export let editor: EditorView;
   export let pick: (item?: CharacterItem) => void;
@@ -14,17 +15,28 @@
   let grid: HTMLDivElement;
   let history = characterHistory();
   let query = "";
-  let category = "전체";
+  let category: string = initialCharacterCategory(history);
+  let ready = false;
   let index = 0;
   $: items = characterList(category, query, history);
   $: current = items[index];
   $: favorite = !!current && history.favorites.includes(current.code);
 
-  // B64. CodeMirror supplies viewport coordinates even when the search box owns focus.
-  // Use the head of the selection, including wrapped lines and inline image widgets.
-  function place() {
+  // B66. The selected option is shared by hover, keyboard navigation and search.
+  $: if (ready) {
+    editor.dispatch({ effects: previewCharacter.of(current?.value ?? null) });
+    reveal();
+  }
+
+  // B64, B66. Follow the actual glyph when it wraps or replaces a selection.
+  function anchor() {
+    const preview = editor.contentDOM.querySelector(".cm-character-preview[data-main]");
     const { head, assoc } = editor.state.selection.main;
-    const caret = editor.coordsAtPos(head, assoc || 1);
+    return preview?.getBoundingClientRect() ?? editor.coordsAtPos(head, assoc || 1);
+  }
+
+  function place() {
+    const caret = anchor();
     const pane = editor.scrollDOM.getBoundingClientRect();
     const edge = 8, gap = 5;
     const clamp = (y: number) => Math.min(innerHeight - edge, Math.max(edge, y));
@@ -35,18 +47,20 @@
     const height = Math.min(336, down ? room : above - edge);
     const left = Math.min(caret?.left ?? pane.left, innerWidth - dialog.offsetWidth - edge);
     dialog.style.left = Math.max(edge, left) + "px";
-    dialog.style.top = (down ? below : above - height) + "px";
-    dialog.style.height = height + "px";
+    // Small favorites and recent lists should cover only as much of the article as needed.
+    dialog.style.top = down ? below + "px" : "auto";
+    dialog.style.bottom = down ? "auto" : innerHeight - above + "px";
+    dialog.style.maxHeight = height + "px";
   }
 
   function reveal() {
     // A window resize or a minimap scroll can move the caret out of the rendered range.
-    const { head } = editor.state.selection.main;
-    const caret = editor.coordsAtPos(head);
+    const caret = anchor();
     const pane = editor.scrollDOM.getBoundingClientRect();
     if (!caret || caret.bottom < pane.top || caret.top > pane.bottom ||
         caret.left < pane.left || caret.left > pane.right) {
-      editor.dispatch({ effects: EditorView.scrollIntoView(head) });
+      const { from, head } = editor.state.selection.main;
+      editor.dispatch({ effects: EditorView.scrollIntoView(current ? from : head) });
     }
     place();
   }
@@ -55,19 +69,31 @@
     dialog.addEventListener("keydown", navigate);
     dialog.addEventListener("pointerdown", outside);
     dialog.showModal();
-    reveal();
+    ready = true;
     search.focus({ preventScroll: true });
     const observer = new ResizeObserver(reveal);
     observer.observe(editor.scrollDOM);
     observer.observe(editor.contentDOM);
+    // A late inline image can shift the caret even when the editor still fits its pane.
+    let frame = 0;
+    function imageLayout() {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(reveal);
+    }
+    editor.contentDOM.addEventListener("load", imageLayout, true);
+    editor.contentDOM.addEventListener("error", imageLayout, true);
     window.addEventListener("resize", reveal);
     editor.scrollDOM.addEventListener("scroll", place);
     return () => {
       observer.disconnect();
+      cancelAnimationFrame(frame);
+      editor.contentDOM.removeEventListener("load", imageLayout, true);
+      editor.contentDOM.removeEventListener("error", imageLayout, true);
       window.removeEventListener("resize", reveal);
       editor.scrollDOM.removeEventListener("scroll", place);
       dialog.removeEventListener("keydown", navigate);
       dialog.removeEventListener("pointerdown", outside);
+      if (editor.dom.isConnected) editor.dispatch({ effects: previewCharacter.of(null) });
       dialog.close();
     };
   });
@@ -92,6 +118,10 @@
     index = 0;
     grid.scrollTop = 0;
     search.focus();
+  }
+
+  function searchItems(value: string) {
+    filter(value ? "전체" : initialCharacterCategory(history), value);
   }
 
   async function star() {
@@ -131,11 +161,11 @@
     <input type="text" aria-label="이모지와 특수문자 검색" placeholder="이름이나 기호 검색" autocomplete="off"
       role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="character-list"
       aria-activedescendant={current ? "char-" + current.code : undefined}
-      bind:this={search} value={query} on:input={(event) => filter("전체", event.currentTarget.value)} />
+      bind:this={search} value={query} on:input={(event) => searchItems(event.currentTarget.value)} />
     <button type="button" aria-label="닫기" title="닫기 (Esc)" on:click={() => pick()}><X size={16}/></button>
   </div>
   <nav aria-label="문자 종류">
-    {#each ["전체", "최근", "즐겨찾기", ...categories] as name}
+    {#each ["즐겨찾기", "최근", "전체", ...categories] as name}
       <button type="button" aria-label={name} title={name} aria-pressed={category === name}
         on:click={() => filter(name)}>
         {#if name === "최근"}<Clock3 size={15}/>
@@ -198,11 +228,11 @@
   nav button[aria-pressed=true] { background:var(--accent-tint); color:var(--accent-strong); }
   .grid {
     --columns:9; display:grid; grid-template-columns:repeat(var(--columns), minmax(0,1fr));
-    gap:2px; align-content:start; flex:1; min-height:44px; overflow:auto;
+    gap:2px; align-content:start; flex:0 1 auto; min-height:44px; overflow:auto;
     padding:3px 1px; border-top:1px solid var(--border-color); overscroll-behavior:contain;
   }
   .grid:empty { display:none; }
-  .empty { flex:1; min-height:44px; display:grid; place-items:center; color:var(--muted-fg); }
+  .empty { min-height:44px; display:grid; place-items:center; color:var(--muted-fg); }
   .grid button, .sample { font:22px/1.1 "Segoe UI Emoji","Apple Color Emoji",sans-serif; }
   .grid button { height:39px; padding:0; }
   .grid button.lines { font:18px/1 var(--font-mono); }
