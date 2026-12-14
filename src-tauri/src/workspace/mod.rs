@@ -9,6 +9,8 @@ mod move_post;
 mod profile;
 mod search;
 mod store;
+mod visits;
+pub use visits::VisitSettings;
 
 use anyhow::{ensure, Result};
 use cache::Snapshot;

@@ -49,7 +49,7 @@ use commands::{
         detect_server_platform_cmd, generate_site_name_cmd, get_latest_hugo_version_cmd,
         git_init_site_cmd, install_hugo_cmd, install_theme_cmd, validate_hugo_project_cmd,
     },
-    ssh_command::{check_server, restart_server},
+    ssh_command::{check_server, restart_server, visitor_report},
     transfer_command::{
         check_download_conflicts, check_upload_conflicts, delete_remote_paths, download_to_local,
         list_remote_dir, mkdir_remote_path, move_remote_path, remote_home_dir, upload_to_remote,
@@ -117,6 +117,7 @@ fn main() -> Result<()> {
             close_site_preview,
             check_connection,
             restart_server,
+            visitor_report,
             check_server,
             toggle_hidden_file,
             download_remote_files,

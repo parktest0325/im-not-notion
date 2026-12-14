@@ -19,6 +19,13 @@
     <FileExplorerPane active={$active === "files"}/>
   </div>
 {/if}
+{#if site.capabilities.visitor_stats && $opened.includes("visits")}
+  <div role="tabpanel" aria-label="방문 통계" hidden={$active !== "visits"}>
+    {#await import("../visits/VisitorPanel.svelte") then panel}
+      <svelte:component this={panel.default}/>
+    {/await}
+  </div>
+{/if}
 {#if site.capabilities.plugins}
   <!-- Keyboard shortcuts and outstanding plugin prompts outlive the visible list. -->
   <PluginPanel show={$opened.includes("plugins")} active={$active === "plugins"}/>

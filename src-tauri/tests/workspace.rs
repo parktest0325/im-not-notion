@@ -661,6 +661,7 @@ fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::
         WorkspaceCapabilities {
             plugins: true,
             metadata_visibility: true,
+            visitor_stats: true,
             image_syntax: ImageSyntax::Attributes,
             ..Default::default()
         }
@@ -810,5 +811,30 @@ fn b69_saved_visibility_drives_the_tree_and_search_without_moving_the_post() -> 
     assert!(!visible.hidden);
     assert_eq!(editor.editor_entries("")?[0].1, Some(Publication::Public));
     assert!(!editor.search("needle", &[], false)?[0].is_hidden);
+    Ok(())
+}
+
+#[test]
+fn b74_statistics_use_only_the_open_innk_settings() -> anyhow::Result<()> {
+    let (root, editor) = site();
+    let config = root.path().join("config.toml");
+    assert!(!editor.visit_settings()?.enabled);
+    let settings = "content_dir='articles'\ndatabase='./data/blog.sqlite3'\nvisit_details_days=10\ngeoip_db='data/city.mmdb'\n[features]\nvisits=true";
+    fs::write(&config, settings)?;
+    let active = editor.visit_settings()?;
+    assert!(active.enabled && active.geo);
+    assert_eq!(active.days, 10);
+    assert_eq!(active.database.as_deref(), Some("data/blog.sqlite3"));
+    let serialized = serde_json::to_string(&active)?;
+    assert!(!serialized.contains("city.mmdb"));
+    fs::write(&config, settings.replace("./data/", "../"))?;
+    assert!(editor.visit_settings().is_err());
+    fs::write(&config, settings.replace("=10", "='invalid'"))?;
+    assert!(editor.visit_settings().is_err());
+    let plain = Workspace::open(Store::local(root.path())?, Markdown, None)?;
+    assert!(plain.visit_settings().is_err());
+    fs::create_dir(root.path().join("content"))?;
+    let hugo = Workspace::configured_hugo(Store::local(root.path())?, "hidden", "static")?;
+    assert!(hugo.visit_settings().is_err());
     Ok(())
 }

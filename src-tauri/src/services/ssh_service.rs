@@ -5,7 +5,7 @@ use im_not_notion::workspace::WorkspaceMatch;
 use once_cell::sync::Lazy;
 use ssh2::{Channel, Session, Sftp};
 use std::{
-    io::Read,
+    io::{Read, Write},
     net::{TcpStream, ToSocketAddrs},
     ops::{Deref, DerefMut},
     path::Path,
@@ -191,6 +191,10 @@ pub fn execute_ssh_command_checked(channel: &mut Channel, command: &str) -> Resu
         .exec(command)
         .context("Failed to execute SSH command")?;
 
+    read_checked(channel)
+}
+
+fn read_checked(channel: &mut Channel) -> Result<String> {
     let mut stdout = String::new();
     channel
         .read_to_string(&mut stdout)
@@ -382,21 +386,46 @@ pub(super) fn run_python(
     args: &serde_json::Value,
     timeout_ms: u32,
 ) -> Result<String> {
-    fn quote(text: &str) -> String {
-        format!("'{}'", text.replace('\'', "'\\''"))
-    }
+    use crate::utils::shell::quote;
     let cmd = format!(
         "python3 -I -c {} {}",
         quote(script),
         quote(&args.to_string())
     );
+    run_channel(timeout_ms, |channel| {
+        execute_ssh_command_checked(channel, &cmd)
+    })
+}
+
+// B74. Keep IP filters and workspace details off the process command line.
+pub(super) fn run_python_input(
+    script: &'static str,
+    args: &serde_json::Value,
+    timeout_ms: u32,
+) -> Result<String> {
+    let cmd = format!(
+        "python3 -I -X utf8 -c {}",
+        crate::utils::shell::quote(script)
+    );
+    run_channel(timeout_ms, |channel| {
+        channel.exec(&cmd)?;
+        channel.write_all(&serde_json::to_vec(args)?)?;
+        channel.send_eof()?;
+        read_checked(channel)
+    })
+}
+
+fn run_channel(
+    timeout_ms: u32,
+    action: impl FnOnce(&mut Channel) -> Result<String>,
+) -> Result<String> {
     let session = workspace_session()?;
     let previous = session.timeout();
     session.set_timeout(timeout_ms);
     let result = session
         .channel_session()
         .map_err(anyhow::Error::from)
-        .and_then(|mut channel| execute_ssh_command_checked(&mut channel, &cmd));
+        .and_then(|mut channel| action(&mut channel));
     session.set_timeout(previous);
     result
 }

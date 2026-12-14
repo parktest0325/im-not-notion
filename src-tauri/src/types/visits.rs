@@ -1,0 +1,103 @@
+//! B74. The UI passes filters only. Project paths, SQL and engine settings stay in Rust.
+use serde::{Deserialize, Serialize};
+use typeshare::typeshare;
+
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum VisitGroup {
+    Events,
+    Addresses,
+    Pages,
+    Locations,
+    Posts,
+    Regions,
+}
+
+#[typeshare]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisitQuery {
+    pub group: VisitGroup,
+    pub page: u32,
+    pub days: u16,
+    pub ip: Option<String>,
+    pub path: Option<String>,
+    pub country: Option<String>,
+    pub region: Option<String>,
+    pub city: Option<String>,
+}
+
+#[typeshare]
+#[derive(Serialize, Deserialize)]
+pub struct VisitCountry {
+    pub country: String,
+    pub country_code: Option<String>,
+    #[typeshare(serialized_as = "f64")]
+    pub views: u64,
+}
+
+#[typeshare]
+#[derive(Serialize, Deserialize)]
+pub struct VisitPoint {
+    pub country: String,
+    pub region: Option<String>,
+    pub city: String,
+    pub latitude: f64,
+    pub longitude: f64,
+    #[typeshare(serialized_as = "f64")]
+    pub views: u64,
+}
+
+#[typeshare]
+#[derive(Serialize, Deserialize)]
+pub struct VisitRow {
+    pub ip: Option<String>,
+    pub country: Option<String>,
+    pub region: Option<String>,
+    pub city: Option<String>,
+    pub path: Option<String>,
+    pub title: Option<String>,
+    pub post_id: Option<String>,
+    pub kind: Option<String>,
+    #[typeshare(serialized_as = "Option<f64>")]
+    pub visited_at: Option<i64>,
+    #[typeshare(serialized_as = "Option<f64>")]
+    pub views: Option<u64>,
+    #[typeshare(serialized_as = "Option<f64>")]
+    pub reads: Option<u64>,
+    #[typeshare(serialized_as = "Option<f64>")]
+    pub visitors: Option<u64>,
+    #[typeshare(serialized_as = "Option<f64>")]
+    pub events: Option<u64>,
+}
+
+#[typeshare]
+#[derive(Serialize, Deserialize)]
+pub struct VisitReport {
+    pub available: bool,
+    pub tracking: bool,
+    pub retention: u16,
+    pub geo: bool,
+    pub has_history: bool,
+    #[typeshare(serialized_as = "f64")]
+    pub all_views: u64,
+    #[typeshare(serialized_as = "f64")]
+    pub all_reads: u64,
+    #[typeshare(serialized_as = "f64")]
+    pub visitors: u64,
+    #[typeshare(serialized_as = "f64")]
+    pub views: u64,
+    #[typeshare(serialized_as = "f64")]
+    pub reads: u64,
+    #[typeshare(serialized_as = "f64")]
+    pub events: u64,
+    #[typeshare(serialized_as = "f64")]
+    pub total: u64,
+    pub page: u32,
+    pub page_size: u32,
+    pub countries: Vec<VisitCountry>,
+    pub points: Vec<VisitPoint>,
+    pub truncated_map: bool,
+    pub rows: Vec<VisitRow>,
+}

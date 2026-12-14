@@ -213,3 +213,11 @@ python tests/windows_capabilities.py
 ## CMS-36 · B70 서버 재시작
 
 [handleReboot](../../src/sidebar/RebootPopup.svelte)가 `restart_server`를 호출하고 3초 후 `check_server`로 같은 작업을 확인한다. [server_service::control](../../src-tauri/src/services/server_service.rs)은 설치된 Windows 예제 또는 SSH 사이트의 작업 폴더를 고른다. [제어 코드](../../src-tauri/src/services/server_control.py)는 `cms_config.restart_service`가 지정되면 사용자 서비스의 작업 폴더를 대조하고 그 외에는 미리보기 소켓이나 단독 실행 프로세스를 확인한다. [버튼 검사](../../tests/windows_restart.py)와 [대상 검사](../../tests/server_control.py)에서 다른 사이트와 모호한 대상을 구분한다.
+
+## CMS-40 · B74 innk 방문 통계
+
+[VisitorPanel](../../src/visits/VisitorPanel.svelte)이 [serverTools.visitors](../../src/workspace/serverTools.ts)로 방문 기록과 집계를 요청한다. [visitor_report](../../src-tauri/src/commands/ssh_command.rs)는 현재 작업 ID와 `visitor_stats`를 확인한다. [visit_settings](../../src-tauri/src/workspace/visits.rs)가 열린 innk 설정의 사이트 내부 상대 경로와 수집 상태를 전달한다. 웹뷰는 DB 파일과 SQL을 지정할 수 없다.
+
+[visitor_service::report](../../src-tauri/src/services/visitor_service.rs)는 PC나 선택된 SSH 세션에서 [visitor_report.py](../../src-tauri/src/services/visitor_report.py)를 Python 3 격리 모드로 실행한다. 방문 조건은 표준 입력 JSON으로 전달한다. 읽기 전용 sqlite3 연결에서 만료된 기록을 제외하고 지도 600지점과 현재 페이지 25개 행까지 반환한다. 과거 집계만 있으면 누적 합계를 먼저 보여 준다. DB가 없으면 파일을 만들지 않고 설정 안내를 표시한다.
+
+[VisitMap](../../src/visits/VisitMap.svelte)에 쓰는 [지도 자료](../../tools/visit_map.py)는 Natural Earth 경계다. 지역 추정은 서버에 설치한 DB-IP MMDB에서 처리한다. [통계 검사](../../tests/test_visits.py)와 [앱 검사](../../tests/windows_visits.py)는 합성 데이터로 페이지 구분, IP 필터, 지도·국가 선택, 테마와 좁은 화면을 확인한다. [구현 문서](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b74.md)에 수집 기준과 보관 기간이 있다.

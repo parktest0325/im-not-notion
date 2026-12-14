@@ -1,6 +1,8 @@
 pub mod config_service;
 pub mod ssh_service;
 pub mod server_service;
+pub mod visitor_service;
+mod python;
 pub mod file_service;
 pub mod setup_service;
 pub mod pty_service;

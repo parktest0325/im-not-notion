@@ -3,6 +3,7 @@ use super::{
     check_folder, compute_local_hash, discover_local_plugins, exchange, replace_folder,
     PluginManifest, PluginResult, PluginSite,
 };
+use crate::services::python::python;
 use crate::types::config::cms_config::SiteEngine;
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::Value;
@@ -237,25 +238,6 @@ impl PluginSite {
             None => crate::services::file_service::download_remote_batch(items),
         }
     }
-}
-
-// Resolve an installed interpreter before changing the working directory.
-fn python() -> Result<PathBuf> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let names = if cfg!(windows) {
-        ["python.exe", "python3.exe"]
-    } else {
-        ["python3", "python"]
-    };
-    for name in names {
-        for dir in std::env::split_paths(&path).filter(|p| p.is_absolute()) {
-            let file = dir.join(name);
-            if file.is_file() {
-                return Ok(file);
-            }
-        }
-    }
-    bail!("로컬 실행에 필요한 Python 3을 찾지 못했습니다. 설치 후 PATH를 확인하세요.")
 }
 
 #[cfg(test)]

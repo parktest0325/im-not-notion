@@ -59,3 +59,5 @@ Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](htt
 | [TODO.md](./docs/TODO.md) | 기능 추적, 리팩토링 노트 |
 
 [플러그인 동기화](docs/guide/PLUGINS.md)는 PC와 서버에서 폴더 내용을 비교하고 두 방향으로 복사합니다. 확인 후 대상의 기존 일반 파일도 교체됩니다.
+
+[innk 방문 통계](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b74.md)는 왼쪽 막대그래프를 눌러 엽니다. 기간별 지도와 IP, 경로, 글별·지역별 누적치를 표시합니다. 선택한 사이트에서 Python 3과 sqlite3 모듈이 필요합니다. `visits = true`와 사이트 내부 `database`를 사용하세요. `visit_details_days`를 양수로 설정하고 재시작하면 새 접속부터 해당 일수 동안 IP와 경로가 저장됩니다. 위치 추정에는 `geoip_db`를 씁니다. 기본 설정의 과거 집계로 IP를 복원할 수 없습니다.

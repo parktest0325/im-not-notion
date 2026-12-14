@@ -191,6 +191,8 @@ pub struct WorkspaceCapabilities {
     // B55. Only an opened SSH connection can confirm scheduling support.
     pub cron: bool,
     pub server_restart: bool,
+    // B74. Only the innk engine has the visit database contract.
+    pub visitor_stats: bool,
     pub terminal: bool,
     pub file_explorer: bool,
 }

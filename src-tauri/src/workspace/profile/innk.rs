@@ -56,6 +56,7 @@ impl BlogEngine for InnkEngine {
             plugins: true,
             metadata_visibility: true,
             server_restart: true,
+            visitor_stats: true,
             ..WorkspaceCapabilities::default()
         }
     }

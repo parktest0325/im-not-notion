@@ -19,6 +19,8 @@
     { name: "files", enabled: caps.file_explorer, hint: sshHint },
     { name: "plugins", enabled: caps.plugins, hint: unavailable },
   ];
+  // B74. The opened engine determines whether this tool exists.
+  if (caps.visitor_stats) tools.push({ name: "visits", enabled: true, hint: "" });
 </script>
 
 <div class="tools" role="group" aria-label="서버 도구">

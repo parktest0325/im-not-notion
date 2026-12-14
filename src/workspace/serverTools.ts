@@ -2,7 +2,7 @@
 // callback keeps its own ID even after the editor switches connections.
 import { invoke, type Channel } from "@tauri-apps/api/core";
 import type { ConflictItem, ConflictPolicy, FsEntry } from "../types/explorer";
-import type { PluginInfo, PluginResult } from "../types/generated";
+import type { PluginInfo, PluginResult, VisitQuery, VisitReport } from "../types/generated";
 import { describe } from "./api";
 
 export function serverTools(id: string) {
@@ -24,6 +24,8 @@ export function serverTools(id: string) {
   }
 
   return {
+    // B74. Only filters cross the IPC boundary.
+    visitors: (query: VisitQuery) => call<VisitReport>("visitor_report", { query }),
     terminal: {
       start: (cols: number, rows: number, onEvent: Channel<string>) =>
         terminalChange(() => call("start_pty_cmd", { cols, rows, onEvent })),

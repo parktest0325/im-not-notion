@@ -66,6 +66,7 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 
 | 명령 | 매개변수 | 결과와 처리 |
 | --- | --- | --- |
+| `visitor_report` | `id`, `query` | B74. 현재 innk 작업의 [VisitQuery](../../src-tauri/src/types/visits.rs)로 기간·그룹·페이지와 조건을 지정한다. [보고서](../../src-tauri/src/services/visitor_service.rs)는 사이트에서 읽은 요약·지도와 현재 페이지를 `VisitReport`로 돌려준다. |
 | `restart_server` | `id` | B70. [서버 제어](../../src-tauri/src/services/server_service.rs)가 해당 작업의 innk 또는 Hugo만 확인하고 재시작한다. |
 | `check_server` | `id` | 화면이 3초 후 같은 연결에 요청해 서버 상태 문자열을 받는다. 연결을 닫으면 예약된 확인을 취소한다. |
 

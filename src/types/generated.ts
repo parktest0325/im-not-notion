@@ -119,6 +119,7 @@ export interface WorkspaceCapabilities {
 	plugins: boolean;
 	cron: boolean;
 	server_restart: boolean;
+	visitor_stats: boolean;
 	terminal: boolean;
 	file_explorer: boolean;
 }
@@ -279,6 +280,78 @@ export interface TransferProgress {
 	files_total: number;
 	current_file: string;
 	error?: string;
+}
+
+export interface VisitCountry {
+	country: string;
+	country_code?: string;
+	views: number;
+}
+
+export interface VisitPoint {
+	country: string;
+	region?: string;
+	city: string;
+	latitude: number;
+	longitude: number;
+	views: number;
+}
+
+export enum VisitGroup {
+	Events = "events",
+	Addresses = "addresses",
+	Pages = "pages",
+	Locations = "locations",
+	Posts = "posts",
+	Regions = "regions",
+}
+
+export interface VisitQuery {
+	group: VisitGroup;
+	page: number;
+	days: number;
+	ip?: string;
+	path?: string;
+	country?: string;
+	region?: string;
+	city?: string;
+}
+
+export interface VisitRow {
+	ip?: string;
+	country?: string;
+	region?: string;
+	city?: string;
+	path?: string;
+	title?: string;
+	post_id?: string;
+	kind?: string;
+	visited_at?: number;
+	views?: number;
+	reads?: number;
+	visitors?: number;
+	events?: number;
+}
+
+export interface VisitReport {
+	available: boolean;
+	tracking: boolean;
+	retention: number;
+	geo: boolean;
+	has_history: boolean;
+	all_views: number;
+	all_reads: number;
+	visitors: number;
+	views: number;
+	reads: number;
+	events: number;
+	total: number;
+	page: number;
+	page_size: number;
+	countries: VisitCountry[];
+	points: VisitPoint[];
+	truncated_map: boolean;
+	rows: VisitRow[];
 }
 
 export enum PostField {
