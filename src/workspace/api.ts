@@ -1,3 +1,4 @@
+import type { DocumentChanges } from "../content/documentChanges";
 import { invoke } from "@tauri-apps/api/core";
 import type { WorkspaceDocument, WorkspaceEntry, WorkspaceError, WorkspaceSave, WorkspaceInfo, WorkspaceMatch } from "../types/generated";
 
@@ -24,7 +25,13 @@ export function workspaceApi({ id }: WorkspaceInfo) {
     read: (path: string) => invoke<WorkspaceDocument>("workspace_read", { id, path }),
     image: (path: string, link: string) => invoke<string>("workspace_image", { id, path, link }),
     create: (path: string, title: string) => invoke<WorkspaceDocument>("workspace_create", { id, path, title }),
-    save: (doc: WorkspaceDocument, text: string, manual: boolean) => invoke<WorkspaceSave>("workspace_save", { ...current(doc), text, manual }),
+    // B53. Rust returns the text only if it changed the submitted document.
+    save: async (doc: WorkspaceDocument, { edits, input }: DocumentChanges, manual: boolean) => {
+      const { revision, hidden, page_url, text, synced } = await invoke<WorkspaceSave>("workspace_save", {
+        ...current(doc), edits, manual,
+      });
+      return { document: { path: doc.path, revision, hidden, page_url, text: text ?? input }, synced };
+    },
     move: (doc: WorkspaceDocument, destination: string) => invoke<WorkspaceDocument>("workspace_move", { ...current(doc), destination }),
     attach: async (doc: WorkspaceDocument, file: File) => {
       const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));

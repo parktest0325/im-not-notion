@@ -9,7 +9,7 @@
 | 단계 | 입력과 결과 | 구현 |
 | --- | --- | --- |
 | CMS-01 구형 설정 | `cms_config.engine` 생략 시 Hugo다. `content_paths`가 있으면 사용하고, 없으면 `content_path` 한 개를 목록으로 해석한다. 알 수 없는 엔진이면 연결을 실패 처리한다. | [SiteEngine과 HugoConfig](../../src-tauri/src/types/config/cms_config.rs) |
-| CMS-02 저장소 | `Store::local` 또는 `Store::sftp`로 루트를 결정한다. 파일은 콘텐츠 폴더 기준 상대경로로 연다. 상위 경로, 숨김 파일, 하위 경로의 링크와 Windows 예약 이름은 거부한다. | [Store](../../src-tauri/src/workspace/store.rs) |
+| CMS-02 저장소 | `Store::local` 또는 `Store::ssh`가 연 `Store::sftp`로 루트를 결정한다. 파일은 콘텐츠 폴더 기준 상대경로로 연다. 상위 경로, 숨김 파일, 하위 경로의 링크와 Windows 예약 이름은 거부한다. | [Store](../../src-tauri/src/workspace/store.rs) |
 | CMS-03 사이트 규칙 | `open_server`가 저장된 사이트를 확인한다. `Layout::resolve`는 명시된 엔진 또는 로컬 TOML을 사용하고 `configured_hugo`는 기존 등록 값을 사용한다. | [서버 연결](../../src-tauri/src/services/workspace_service.rs) · [프로필 선택](../../src-tauri/src/workspace/profile.rs) · [Hugo](../../src-tauri/src/workspace/profile/hugo.rs) · [innk](../../src-tauri/src/workspace/profile/innk.rs) |
 | CMS-04 화면 | `workspace_sites` → `workspace_open_server` → `provideSession` 순으로 연다. 작업마다 세션을 구분하고 CodeMirror와 탭을 공유한다. | [연결 처리](../../src/workspace/WorkspaceHost.svelte) · [앱](../../src/App.svelte) · [세션](../../src/workspace/session.ts) · [편집기](../../src/content/MainContent.svelte) |
 | CMS-05 원격 연결 | 서버 ID → 등록 정보 → SFTP 홈의 사이트 설정 → 작업 폴더로 연결한다. 사이트를 변경하거나 저장하는 명령은 편집기가 닫힌 상태에서만 수행한다. | [설정 화면](../../src/sidebar/SettingsPopup.svelte) · [설정 서비스](../../src-tauri/src/services/config_service.rs) · [작업 명령](../../src-tauri/src/commands/workspace_command.rs) |
@@ -29,7 +29,7 @@
 
 ## CMS-13 · B46 편집기 검색과 태그
 
-[doSearch와 refreshTagFilter](../../src/sidebar/FileControlSection.svelte)가 문구·태그·AND 여부를 [workspace_search](../../src-tauri/src/commands/workspace_command.rs)에 전달한다. 등록된 SSH Hugo의 기존 검색 명령을 실행할 수 없거나 일반 폴더·innk라면 [Workspace::search](../../src-tauri/src/workspace/search.rs)가 직접 Markdown을 읽는다. `front_tags`는 머리말의 태그만 읽는다. `pathsWithParents`와 `filterTree`가 일치한 경로의 상위 폴더를 살리고 `gotoLine`이 미리보기나 편집기에서 일치한 줄로 이동한다. 결과가 늦게 도착해도 최신 요청만 적용한다.
+[doSearch와 refreshTagFilter](../../src/sidebar/FileControlSection.svelte)가 문구·태그·AND 여부를 [workspace_search](../../src-tauri/src/commands/workspace_command.rs)에 전달한다. [Workspace::search](../../src-tauri/src/workspace/search.rs)는 에이전트가 활성화되면 원격에서, 로컬과 기본 SSH innk에서는 직접 Markdown을 읽는다. [Filter::collect와 front_tags](../../inn-agent/src/search.rs)가 문구와 머리말의 태그 조건을 공유한다. 에이전트를 쓰지 않는 SSH Hugo는 기존 검색 명령을 시도하고 실행할 수 없으면 SFTP로 검색한다. `pathsWithParents`와 `filterTree`가 일치한 경로의 상위 폴더를 살리고 `gotoLine`이 미리보기나 편집기에서 일치한 줄로 이동한다. 결과가 늦게 도착해도 최신 요청만 적용한다.
 
 [groupByFile](../../src/sidebar/searchResults.ts)은 서버에서 받은 파일 경로, 줄 번호와 원문으로 그룹을 만든다. 입력한 문구를 문자 그대로 비교하고 첫 일치 위치 앞부분을 줄인다. [SearchResults](../../src/sidebar/SearchResults.svelte)는 일치한 줄 수를 표시하고 문자열 조각을 텍스트로 렌더링한다. 파일별로 접은 상태는 화면을 전환할 때 유지하고 새 검색에서 초기화한다.
 
@@ -75,6 +75,15 @@
 
 [단위 테스트](../../tests/frontmatter.test.mjs)에서 경계 규칙과 다중 선택을 검증한다. [Windows 앱 검사](../../tests/windows_editor.py)의 `check_code_fences`에서 240개 블록이 있는 문서의 높이, 검색, 삭제 키와 저장한 파일 전체를 확인한다. 클릭, 방향키, 범위 선택과 같은 프레임의 연속 입력으로 블록 경계를 왕복한 뒤 코드 줄의 좌표와 스크롤 값이 처음과 일치하는지도 검사한다.
 
+## CMS-20 · B53 변경분 저장과 inn-agent
+
+- [연결](../../src-tauri/src/workspace/store.rs)에서 `cms_config.use_agent`가 켜진 경우에만 사이트 루트에 있는 `inn-agent`의 일반 파일 여부와 `hello` 응답을 확인한다. [Agent](../../src-tauri/src/workspace/agent.rs)는 SSH 연결을 재사용하고 요청별로 새 채널을 연다. 표준 입력으로 JSON을 한 번 보내고 EOF, 응답 크기, 종료 상태, 프로토콜과 해시를 확인한다. 시작할 수 없는 사이트는 일반 SFTP로 열린다.
+- [Workspace::read](../../src-tauri/src/workspace/mod.rs)는 해석한 실제 원격 경로별로 [원문과 SHA-256](../../src-tauri/src/workspace/cache.rs)을 보관한다. 한 작업 폴더에 원문 합계 16MiB, 최대 32개까지 최근 사용 순으로 유지한다. 에이전트가 있으면 캐시 적중 시 `hash`를 확인한다. 다른 버전은 SFTP로 다시 읽는다. 글·폴더를 옮기거나 Hugo 글을 숨기면 `Cache::relocate`가 저장 위치를 갱신하고, 삭제하면 해당 항목을 버린다. 다음 열기에서는 새 위치의 해시를 확인한다. 작업을 닫으면 전체 캐시를 비운다.
+- [MainContent](../../src/content/MainContent.svelte)가 CodeMirror `ChangeSet`을 합친다. [encodeChanges](../../src/content/documentChanges.ts)가 편집기 UTF-16 위치를 원문 UTF-8 바이트 구간으로 바꾼다. 저장 중 입력은 다음 버전으로 남긴다. 실패하면 전송했던 변경과 다시 합친다. [workspace_save](../../src-tauri/src/commands/workspace_command.rs)는 `save_edits`로 원문에 적용하고 프로필 검증 후 새 ID가 생기면 `include_insertion`으로 그 구간만 추가한다.
+- [에이전트](../../inn-agent/src/main.rs)의 `patch`는 글을 잠근 뒤 SHA-256, 구간 경계, 재구성한 결과의 SHA-256을 확인한다. 같은 폴더에 임시 파일을 쓰고 원본 내용과 파일 식별자를 다시 확인해 교체한다. 성공 응답과 기대한 해시가 다르면 캐시를 갱신하지 않는다. 응답을 잃었을 때 전체 파일로 재시도하지 않는다.
+- [Hugo 목록](../../src-tauri/src/services/file_service.rs)의 `build_file_tree`는 `hugo_sections`로 경로·날짜·정렬 순서를 받고 숨김 폴더를 병합한다. [플러그인](../../src-tauri/src/services/plugin_service.rs) 훅이나 시작 시 단축키 조회는 파일 해시를 계산하지 않는다. [이미지 복사](../../inn-agent/src/images.rs)는 같은 사이트 안에서만 동작한다.
+- [설치·제거와 프로토콜](../../inn-agent/README.md) · [100KiB 전송량과 충돌](../../tests/loopback_agent.py) · [Linux 바이너리 검사](../../tests/agent_binary.py) · [앱 검사](../../tests/windows_agent.py)
+
 ## 설정과 세션
 
 1. [ClientConfig](../../src-tauri/src/types/config/client_config.rs)는 연결 목록·최근 성공 ID·환경 설정을 저장한다. 일반 앱의 경로는 `~/.inn_config.json`이다. `workspace_sites`에는 이름, ID와 최근 사용 여부만 전달한다. 연결 정보 전체는 설정 창에서 `load_config`로 조회한다.
@@ -89,11 +98,11 @@
 - 먼저 본문을 읽고 지문을 만든다. 편집 중에는 원문의 CRLF 여부를 기억하고 저장 직전에 복원한다. YAML 속성 패널은 주석과 다른 필드를 유지한다. 별칭이나 복합 구조를 안전하게 치환할 수 없으면 원문 편집을 안내한다. Hugo의 TOML·JSON 머리말은 원문으로 다룬다.
 - **B39/B43** [inlineImages](../../src/content/inlineImages.ts)는 경로와 대체 문구, 원문 범위, innk의 유효한 너비와 최대 너비를 읽는다. [MainContent](../../src/content/MainContent.svelte)는 읽기와 편집 모두 같은 범위를 줄 상단의 인라인 이미지로 그린다. CodeMirror 커서와 이미지가 한 줄을 공유하고, 이미지가 로드되면 `requestMeasure`로 높이를 갱신한다. 현재 검색이 선택한 부분이 이미지 안에 있으면 문법을 표시한다.
 - innk는 제목, 날짜 형식, 공개 속성, 시리즈 순서, 보호 설정과 기존 UUID를 확인한다. 새 일반 글은 작성할 때 ID를 생성한다. ID가 없는 기존 글은 첫 저장에서만 추가한다. 서버가 먼저 ID를 추가했다면 다시 읽게 한다. 프로젝트에는 자동 발급하지 않는다.
-- 저장 요청은 원문 버전과 편집본을 전달한다. 임시 파일을 완성하고 기존 원문과 다시 비교한다. 로컬에서는 파일 교체를 사용한다. 기존 위치 덮어쓰기를 지원하지 않는 SFTP v3에서는 기존 파일을 임시 보관하고 새 파일을 놓는다. 교체가 실패하면 원본을 복구한다. 이 과정은 여러 번의 원격 요청을 포함하며 서버 간 분산 잠금을 제공하지 않는다.
+- 저장 요청은 원문 버전과 변경 구간을 전달한다. 일반 SFTP와 로컬에서는 캐시로 편집본을 재구성한 뒤 임시 파일을 완성하고 기존 원문과 다시 비교한다. 로컬에서는 파일 교체를 사용한다. 기존 위치 덮어쓰기를 지원하지 않는 SFTP v3에서는 기존 파일을 임시 보관하고 새 파일을 놓는다. 교체가 실패하면 원본을 복구한다. 이 과정은 여러 번의 원격 요청을 포함하며 서버 간 분산 잠금을 제공하지 않는다.
 - 저장 중 추가로 입력한 글자는 저장 응답으로 덮지 않는다. 원격 파일의 동시 변경이나 삭제는 충돌로 분류하고 자동 저장을 중단한다. 통신 오류와 검증 실패는 별도로 표시한다.
 - `Layout`은 사이트를 열 때 한 가지 `ImageLayout`을 정한다. Markdown·innk는 `Adjacent`, 로컬 Hugo는 `HugoStatic`, 기존 서버 설정으로 연 Hugo는 `HugoSections`를 사용한다. `attach`와 `image`가 `image_file`에서 같은 저장 위치를 구한다. 확장자와 미리보기 형식은 `image_format`에서 함께 정한다. 링크에 들어가는 경로만 인코딩하며 파일명은 원래 문자를 유지한다.
 - 글을 이동할 때 `foo.md`와 `foo/index.md`의 URL 충돌, 기존 파일이나 첨부 폴더, 프로젝트와 일반 글의 구분을 확인한다. 단일 글의 전용 첨부 폴더에 다른 글이 없는지 `check_articles`로 확인한 뒤 함께 옮긴다. `change_links`가 Markdown 파서의 실제 링크와 참조 정의 위치만 바꾼다. 코드 예제, YAML, 너비 속성과 줄바꿈을 보존한다. 오류가 나면 원래 위치로 돌아가며 복구할 수 없으면 오류를 보고한다. `index.md` 묶음은 다른 글을 포함하지 않은 경우에 폴더 단위로 이동한다.
-- 등록된 Hugo는 기존 폴더 생성, 숨김, 이동과 [파일 서비스](../../src-tauri/src/services/file_service.rs)의 `after_hugo_save`를 유지한다. 붙여넣기와 수동 저장은 [sync_images](../../src-tauri/src/services/file_service/images.rs)를 공유한다. 자동 저장은 이 후처리와 훅을 건너뛴다. [글 이동과 복구](MOVE_CONTENT_OPTIMIZATION.md)는 원래 경로와 섹션이 생략된 이전 경로를 한 번에 갱신한다. 이미지 참조를 고쳐 다시 쓸 때도 `write_checked`로 본문 충돌을 검사한다. 로컬 Hugo와 innk에서는 이 경로를 사용하지 않는다.
+- 등록된 Hugo는 기존 폴더 생성, 숨김, 이동과 [파일 서비스](../../src-tauri/src/services/file_service.rs)의 `after_hugo_save`를 유지한다. 붙여넣기와 수동 저장은 [sync_images](../../src-tauri/src/services/file_service/images.rs)를 공유한다. 자동 저장은 이 후처리와 훅을 건너뛴다. [글 이동과 복구](MOVE_CONTENT_OPTIMIZATION.md)는 원래 경로와 섹션이 생략된 이전 경로를 한 번에 갱신한다. 이동 중 여러 글을 고치는 작업은 `write_checked`와 기존 복구 절차를 사용한다. 수동 저장 중 생성된 이미지 참조는 `save_edits`로 수정한다. 로컬 Hugo와 innk에서는 이 경로를 사용하지 않는다.
 
 ## 검증
 
@@ -106,6 +115,8 @@ npm run build
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 python tests/loopback_sftp.py
+cargo test --locked --manifest-path inn-agent/Cargo.toml
+python tests/loopback_agent.py
 ```
 
 - [로컬 테스트](../../src-tauri/tests/workspace.rs)는 글 생성, 경로 제한, 원본 충돌, 첨부와 이동을 검사한다. [속성 테스트](../../tests/frontmatter.test.mjs)는 실제 TypeScript 모듈에서 변경 전후의 문자열을 비교한다.
@@ -119,6 +130,7 @@ python tests/loopback_sftp.py
 ```powershell
 npm run tauri build -- --no-bundle
 python tests/windows_editor.py
+python tests/windows_agent.py
 ```
 
 ## 새로운 엔진을 연결할 때

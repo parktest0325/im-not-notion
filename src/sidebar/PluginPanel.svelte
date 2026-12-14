@@ -21,7 +21,8 @@
 
   let plugins: PluginInfo[] = [];
   let isLoading = true;
-  let localPath = session().pluginPath;
+  const { site, pluginPath } = session();
+  let localPath = pluginPath;
   let searchQuery = "";
 
   $: filteredPlugins = searchQuery.trim()
@@ -155,7 +156,8 @@
   async function loadPlugins() {
     isLoading = true;
     try {
-      const raw: PluginInfo[] = await invoke("list_plugins", { localPath });
+      // B53. Startup only needs shortcuts. Compare plugin files when the panel opens.
+      const raw: PluginInfo[] = await invoke("list_plugins", { id: site.id, localPath, compare: show });
       if (disposed) return;
       plugins = raw.sort((a, b) => {
         // server(installed) first, local-only second, then alphabetical
@@ -167,9 +169,9 @@
       registerPluginShortcuts();
 
       // Cron 등록 상태 조회 (installed 플러그인이 있을 때만)
-      if (plugins.some(p => p.installed && p.enabled)) {
+      if (show && plugins.some(p => p.installed && p.enabled)) {
         try {
-          const crons: string[] = await invoke("list_registered_crons");
+          const crons: string[] = await invoke("list_registered_crons", { id: site.id });
           cronEnabled = new Set(crons);
         } catch (_) {
           cronEnabled = new Set();

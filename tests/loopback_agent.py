@@ -1,0 +1,142 @@
+"""B53, CMS-20. Count the actual SFTP file bytes and agent JSON on loopback."""
+from pathlib import Path
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+
+from loopback_sftp import Account, fixture
+
+REPO = Path(__file__).resolve().parents[1]
+LONG = "/site/content/한글/long.md"
+
+
+def build():
+    subprocess.run(["cargo", "build", "--locked", "--manifest-path", "inn-agent/Cargo.toml"],
+                   cwd=REPO, check=True)
+    return REPO / "inn-agent/target/debug" / ("inn-agent.exe" if os.name == "nt" else "inn-agent")
+
+
+def large_post():
+    header = "\ufeff---\r\nid: 26de4429-4134-42da-8ae3-37efcc34b058\r\ntitle: 첫 글\r\ntags: [Rust, 기술]\r\n---\r\n🚀\r\n"
+    end = b"\r\nend\r\n"
+    return header.encode() + b"x" * (102400 - len(header.encode()) - len(end)) + end
+
+
+class AgentFixture:
+    """Only the fixture's own compiled helper may run. There is no shell."""
+    def __init__(self, root, binary):
+        self.traffic = []
+        self.commands = []
+        self.requests = []
+        self.errors = []
+        site = root / "site"
+        site.mkdir(exist_ok=True)
+        self.binary = Path(shutil.copy2(binary, site / binary.name))
+        if os.name == "nt":
+            (site / "inn-agent").touch()  # simulate a Linux filename in SFTP stat
+
+    def account(self):
+        test = self
+
+        class AgentAccount(Account):
+            traffic = test.traffic
+
+            def check_channel_exec_request(self, channel, command):
+                test.commands.append(command)
+                if command not in (b"'/site/inn-agent' --stdio", b"'/old/inn-agent' --stdio"):
+                    return False
+                threading.Thread(target=test.respond, args=(channel, command), daemon=True).start()
+                return True
+        return AgentAccount()
+
+    def respond(self, channel, command):
+        try:
+            raw = bytearray()
+            while block := channel.recv(65536):
+                raw.extend(block)
+            request = json.loads(raw)
+            self.traffic.append(("agent", request["op"], len(raw)))
+            if command == b"'/old/inn-agent' --stdio":
+                data = b'{"status":"ready","protocol":0}'
+            else:
+                process = subprocess.run([self.binary, "--stdio"], input=bytes(raw), cwd=self.binary.parent.parent,
+                                         capture_output=True, check=True, timeout=15,
+                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                data = process.stdout
+                if '"failed"' in data.decode():
+                    print("Agent failed:", request["op"], request.get("path"), process.stderr.decode())
+            reply = json.loads(data)
+            self.requests.append((request, reply, len(raw), len(data)))
+            if request.get("path") == "content/lost.md" and request["op"] == "patch":
+                data = b"{"  # publication succeeded, reply was truncated
+            channel.sendall(data)
+            channel.send_exit_status(0)
+        except Exception as error:
+            self.errors.append(error)
+            channel.send_exit_status(1)
+        finally:
+            channel.close()
+
+
+def main():
+    binary = build()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        remote = AgentFixture(root, binary)
+        for folder in ("site", "missing", "old", "denied"):
+            base = root / folder
+            (base / "content").mkdir(parents=True)
+            (base / "config.toml").write_bytes(b'content_dir = "content"\n')
+            (base / "content/plain.md").write_bytes(large_post())
+            if folder in ("old", "denied"):
+                (base / "inn-agent").touch()
+        content = root / "site/content"
+        (content / "한글").mkdir()
+        (content / "한글/long.md").write_bytes(large_post())
+        (content / "lost.md").write_bytes(large_post())
+        (content / "old.md").write_bytes(large_post().replace(b"id: 26de4429-4134-42da-8ae3-37efcc34b058\r\n", b""))
+        (content / "hidden/posts").mkdir(parents=True)
+        (content / "hidden/posts/note.md").write_bytes(b'+++\ntags = ["TOML"]\n+++\nHugo contents')
+        for directory in ("_skip", "long.assets", ".cache"):
+            (content / directory).mkdir()
+            (content / directory / "no.md").write_bytes("---\ntags: [Rust, 기술]\n---\n고침".encode())
+
+        with fixture(root, account=remote.account) as port:
+            subprocess.run(["cargo", "test", "--locked", "--manifest-path", "src-tauri/Cargo.toml",
+                            "--test", "agent", "--", "--ignored", "--nocapture"], cwd=REPO,
+                           env={**os.environ, "WORKSPACE_TEST_PORT": str(port),
+                                "WORKSPACE_TEST_SITE": str(root / "site")}, check=True)
+        assert not remote.errors, remote.errors
+        assert not list(content.rglob(".inn-*"))
+        assert remote.commands[:2] == [b"'/denied/inn-agent' --stdio", b"'/old/inn-agent' --stdio"]
+        assert all(cmd == b"'/site/inn-agent' --stdio" for cmd in remote.commands[2:])
+        # Exactly the initial download and an explicit reload after an external change.
+        assert sum(n for op, path, n in remote.traffic if op == "read" and path == LONG) == 204800 + len(' 고침'.encode())
+        # The same emoji edit on plain SFTP v3 requires an upload, original comparison
+        # and backup comparison on this server that cannot overwrite using rename.
+        plain = sum(n for op, path, n in remote.traffic if op == "read" and (
+            path == "/site/content/plain.md" or path.startswith("/site/content/.inn-backup-"))) - 102400
+        upload = sum(n for op, path, n in remote.traffic if op == "write" and path.startswith("/site/"))
+        assert (plain, upload) == (204800, 102400), (plain, upload)
+        assert sum(n for op, path, n in remote.traffic if op == "read" and path.endswith("/posts/note.md")) == len(
+            b'+++\ntags = ["TOML"]\n+++\nHugo contents')
+        assert (content / "lost.md").read_bytes() == large_post() + b"written once"
+        generated, = [(req["edits"], n) for req, _, n, _ in remote.requests
+                      if req.get("path") == "content/old.md" and req["op"] == "patch"]
+        assert len(generated[0]) == 2 and generated[1] < 350
+        rows = [(req["op"], reply["status"], sent, received) for req, reply, sent, received in remote.requests
+                if req.get("path") == LONG.removeprefix("/site/")]
+        assert [row[1] for row in rows if row[0] == "patch"] == ["revision", "revision", "conflict", "conflict"], rows
+        assert all(sent < 350 and received < 110 for _, _, sent, received in rows), rows
+        assert max(received for req, _, _, received in remote.requests if req["op"] == "search") < 200
+        print("B53 OK - 102400-byte document, JSON payload bytes (request, response), excluding SSH framing:")
+        print(rows)
+        print(f"Same edit with SFTP v3 fallback: {plain} B read, {upload} B written after first open.")
+        print("SFTP read 102400 + 102407 bytes on first open and external reload, no Markdown re-upload on patch, conflict or lost response.")
+
+
+if __name__ == "__main__":
+    main()

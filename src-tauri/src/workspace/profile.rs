@@ -205,12 +205,12 @@ impl WorkspaceProfile {
         self,
         path: &str,
         old: &str,
-        text: String,
+        text: &mut String,
         shared: bool,
-    ) -> Result<String> {
+    ) -> Result<Option<std::ops::Range<usize>>> {
         match self {
             Self::Innk => innk::prepare(path, old, text, shared),
-            Self::Hugo | Self::Markdown => Ok(text),
+            Self::Hugo | Self::Markdown => Ok(None),
         }
     }
 }

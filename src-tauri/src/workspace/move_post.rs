@@ -29,6 +29,7 @@ impl Workspace {
             }
             _ => self.move_single(path, &source, current, dest)?,
         };
+        self.cache().forget(&source);
         Ok(self.document(dest, &self.full(dest), text))
     }
 

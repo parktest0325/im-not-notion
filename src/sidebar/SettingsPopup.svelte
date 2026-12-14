@@ -390,6 +390,17 @@
             />
           </div>
           {/if}
+          <!-- B53. Never run a site's executable without a per-site opt-in. -->
+          <div class="space-y-1">
+            <label class="flex items-center gap-2">
+              <input type="checkbox" bind:checked={config.cms_config.use_agent} />
+              inn-agent로 변경분 저장 및 검색
+            </label>
+            <p class="text-xs break-all">직접 설치한 실행 파일만 사용하세요.
+              <code>{(config.cms_config.engine === SiteEngine.Innk ? config.cms_config.innk_config.base_path : config.cms_config.hugo_config.base_path).trim().replace(/\/+$/, "") || "블로그 폴더"}/inn-agent</code>
+            </p>
+            <p class="text-xs">연결할 때 실행할 수 없으면 일반 SFTP로 엽니다.</p>
+          </div>
         </div>
 
       {:else if editTab === "shortcuts"}

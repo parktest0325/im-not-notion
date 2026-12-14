@@ -1,13 +1,14 @@
 //! CMS-08, B43. Image synchronization for registered Hugo sites only.
-use super::{get_file, mkdir_recursive, sftp_and_config, HugoConfig};
-use anyhow::{bail, Result};
+use super::{get_file, mkdir_recursive, sftp_and_config, HugoConfig, Workspace, WorkspaceDocument};
+use anyhow::{bail, ensure, Result};
 use im_not_notion::{
     sftp_file::write_checked,
-    workspace::links::{decode_path, encode_path, rewrite_images},
+    workspace::links::{decode_path, encode_path, image_spans, rewrite_images},
 };
+use indexmap::IndexSet;
+use inn_agent::{apply, Edit};
 use ssh2::Sftp;
 use std::{
-    collections::HashMap,
     io::{Read, Write},
     path::Path,
 };
@@ -99,6 +100,7 @@ fn rebase_images(content: &str, old: &str, legacy: Option<&str>, new: &str) -> S
 }
 
 pub(super) fn sync_images_on_move(
+    workspace: &Workspace,
     sftp: &Sftp,
     config: &HugoConfig,
     src: &str,
@@ -139,7 +141,8 @@ pub(super) fn sync_images_on_move(
             let path = Path::new(&file);
             let initial = get_file(sftp, path)?;
             let rebased = rebase_images(&initial, old, legacy, new);
-            let updated = sync_images(sftp, config, &relative, &rebased);
+            let edits = sync_images(workspace, sftp, config, &relative, &rebased)?;
+            let updated = apply(&rebased, &edits)?;
             if updated == initial {
                 return Ok(None);
             }
@@ -292,79 +295,115 @@ fn copy_external(sftp: &Sftp, config: &HugoConfig, post: &str, url: &str) -> Res
     Ok(name)
 }
 
+// B43, B53. Parse destinations once, preserving all other bytes. Each local image
+// is copied once per document even when multiple links use different fragments.
 fn sync_refs(
     file_path: &str,
     content: &str,
-    mut resolve: impl FnMut(&str, &str, bool) -> Result<String>,
-) -> String {
+    local: impl FnOnce(&str, &[String]) -> Result<Vec<Option<String>>>,
+    mut download: impl FnMut(&str, &str) -> Result<String>,
+) -> Result<Vec<Edit>> {
     let post = file_path.trim_start_matches('/');
     let prefix = format!("{post}/");
-    let mut copied = HashMap::new();
-    rewrite_images(content, |url| {
+    let mut sources = IndexSet::new();
+    let mut urls = IndexSet::new();
+    let mut refs = Vec::new();
+    for span in image_spans(content) {
+        let url = &content[span.clone()];
         let external = url.starts_with("https://") || url.starts_with("http://");
-        let (source, suffix) = if external {
+        let (index, suffix) = if external {
             let (base, fragment) = url.split_at(url.find('#').unwrap_or(url.len()));
-            (base.to_owned(), fragment)
+            (urls.insert_full(base).0, fragment)
         } else {
-            let (source, suffix) = local_ref(url)?;
+            let Some((source, suffix)) = local_ref(url) else {
+                continue;
+            };
             if source.starts_with(&prefix) {
-                return None;
+                continue;
             }
-            (source, suffix)
+            (sources.insert_full(source).0, suffix)
         };
-        // Multiple references can have different fragments while pointing at the same file.
-        let name = copied
-            .entry(source)
-            .or_insert_with_key(|key| resolve(post, key, external).ok());
-        let dest = encode_path(&format!("{prefix}{}", name.as_ref()?));
-        Some(format!("/{dest}{suffix}"))
-    })
-}
-
-fn sync_images(sftp: &Sftp, config: &HugoConfig, file_path: &str, content: &str) -> String {
-    sync_refs(file_path, content, |post, source, external| {
-        if external {
-            copy_external(sftp, config, post, source)
-        } else {
-            copy_local(sftp, config, post, source)
+        refs.push((span, external, index, suffix));
+    }
+    let sources: Vec<_> = sources.into_iter().collect();
+    let copied = if sources.is_empty() {
+        Vec::new()
+    } else {
+        local(post, &sources)?
+    };
+    ensure!(
+        copied.len() == sources.len(),
+        "이미지 복사 결과 수가 일치하지 않습니다."
+    );
+    let downloaded: Vec<_> = urls
+        .into_iter()
+        .map(|url| download(post, url).ok())
+        .collect();
+    let mut edits = Vec::new();
+    for (span, external, index, suffix) in refs {
+        let names = if external { &downloaded } else { &copied };
+        if let Some(name) = &names[index] {
+            let dest = encode_path(&format!("{prefix}{name}"));
+            edits.push((
+                span.start.try_into()?,
+                span.end.try_into()?,
+                format!("/{dest}{suffix}"),
+            ));
         }
-    })
+    }
+    Ok(edits)
 }
 
-pub(super) fn sync_images_on_save(
+fn sync_images(
+    workspace: &Workspace,
     sftp: &Sftp,
     config: &HugoConfig,
     file_path: &str,
     content: &str,
+) -> Result<Vec<Edit>> {
+    sync_refs(
+        file_path,
+        content,
+        |post, sources| {
+            if workspace.info.agent {
+                workspace.copy_hugo_images(post, sources)
+            } else {
+                Ok(sources
+                    .iter()
+                    .map(|src| copy_local(sftp, config, post, src).ok())
+                    .collect())
+            }
+        },
+        |post, url| copy_external(sftp, config, post, url),
+    )
+}
+
+// B53. Reuse the last confirmed revision for generated Hugo link edits as well.
+pub(super) fn sync_images_on_save(
+    sftp: &Sftp,
+    config: &HugoConfig,
+    workspace: &Workspace,
+    document: &WorkspaceDocument,
 ) -> Result<()> {
-    if !file_path.ends_with(".md") {
-        return Ok(());
-    }
-    let updated = sync_images(sftp, config, file_path, content);
-    if updated != content {
-        let hidden = config.hidden_abs(file_path);
-        let path = if sftp.stat(Path::new(&hidden)).is_ok() {
-            hidden
-        } else {
-            config.content_abs(file_path)
-        };
-        write_checked(
-            sftp,
-            Path::new(&path),
-            updated.as_bytes(),
-            Some(content),
-            0o644,
-        )?;
+    let edits = sync_images(workspace, sftp, config, &document.path, &document.text)?;
+    if !edits.is_empty() {
+        workspace.save_edits(&document.path, &document.revision, edits)?;
     }
     Ok(())
 }
 
-pub fn sync_pasted_refs(file_path: &str, pasted_text: &str) -> Result<String> {
+pub fn sync_pasted_refs(
+    workspace: &Workspace,
+    file_path: &str,
+    pasted_text: &str,
+) -> Result<String> {
+    ensure!(workspace.info.hugo_tools, "등록된 Hugo 연결이 필요합니다.");
     if !file_path.ends_with(".md") {
         return Ok(pasted_text.to_owned());
     }
     let (sftp, config) = sftp_and_config()?;
-    Ok(sync_images(&sftp, &config, file_path, pasted_text))
+    let edits = sync_images(workspace, &sftp, &config, file_path, pasted_text)?;
+    apply(pasted_text, &edits)
 }
 
 #[cfg(test)]
@@ -389,24 +428,23 @@ mod tests {
     #[test]
     fn paste_and_save_deduplicate_copies_and_ignore_non_images() {
         let text = "---\ntitle: '![a](/old/x.png)'\n---\n\n![own](/blog/my%20post.md/pic.png)\n\n![one](/old/a%20b.jpg#center)\n\n<img data-src=\"/old/lazy.png\" src=\"/old/a%20b.jpg#right\">\n\n![missing](/old/gone.png)\n\n![web](https://example.org/test.png?v=1#wide)\n\n[link](/old/x.png)\n\n~~~md\n![a](/old/x.png)\n~~~\n";
-        let mut calls = vec![];
-        let result = sync_refs("blog/my post.md", text, |post, source, external| {
-            assert_eq!(post, "blog/my post.md");
-            calls.push((source.to_owned(), external));
-            match source {
-                "old/a b.jpg" => Ok("new name.jpg".to_owned()),
-                "https://example.org/test.png?v=1" => Ok("downloaded.png".to_owned()),
-                _ => bail!("unavailable"),
-            }
-        });
-        assert_eq!(
-            calls,
-            [
-                ("old/a b.jpg".into(), false),
-                ("old/gone.png".into(), false),
-                ("https://example.org/test.png?v=1".into(), true),
-            ]
-        );
+        let edits = sync_refs(
+            "blog/my post.md",
+            text,
+            |post, sources| {
+                assert_eq!(post, "blog/my post.md");
+                assert_eq!(sources, &["old/a b.jpg", "old/gone.png"]);
+                Ok(vec![Some("new name.jpg".to_owned()), None])
+            },
+            |post, url| {
+                assert_eq!(post, "blog/my post.md");
+                assert_eq!(url, "https://example.org/test.png?v=1");
+                Ok("downloaded.png".into())
+            },
+        )
+        .unwrap();
+        assert_eq!(edits.len(), 3);
+        let result = apply(text, &edits).unwrap();
         assert_eq!(
             result,
             text.replace("/old/a%20b.jpg", "/blog/my%20post.md/new%20name.jpg")

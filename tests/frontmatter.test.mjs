@@ -164,3 +164,65 @@ test("B52: incomplete fences remain visible and closing them updates the layout 
   assert.equal(reopened.field(fenceLayout).decorations.size, 0);
   assert.equal(reopened.doc.toString(), doc);
 });
+
+// B53, CMS-20. Reconstruct from bytes like the Rust receiver, never from JS offsets.
+const { encodeChanges } = await vite.ssrLoadModule("/src/content/documentChanges.ts");
+function patch(base, edits) {
+  const original = Buffer.from(base);
+  const parts = [];
+  let at = 0;
+  for (const [from, to, value] of edits) {
+    assert.ok(at <= from && from <= to && to <= original.length);
+    parts.push(original.subarray(at, from), Buffer.from(value));
+    at = to;
+  }
+  return Buffer.concat([...parts, original.subarray(at)]).toString();
+}
+
+test("B53 distant edits omit 100 KiB between them and keep BOM, CRLF, emoji and mixed lines", () => {
+  const large = "a".repeat(102400);
+  const base = "\uFEFF가🚀\r\n" + large + "\n끝\r\n";
+  const state = EditorState.create({ doc: base });
+  const change = state.update({ changes: [
+    { from: 2, to: 4, insert: "🚁" },
+    { from: state.doc.length - 2, to: state.doc.length - 1, insert: "한글\n추가" },
+  ] });
+  const { edits, input } = encodeChanges(base, change.changes, change.newDoc.toString());
+  assert.equal(input, "\uFEFF가🚁\r\n" + large + "\n한글\r\n추가\r\n");
+  assert.equal(patch(base, edits), input);
+  assert.equal(edits.length, 2);
+  assert.deepEqual(edits[0], [6, 10, "🚁"]);
+  assert.ok(Buffer.byteLength(JSON.stringify(edits)) < 90);
+});
+
+test("B53 typing in flight can follow success or be composed back on failure", () => {
+  const base = "start\r\n원본\r\nlast";
+  const state = EditorState.create({ doc: base });
+  const sent = state.update({ changes: { from: 6, to: 8, insert: "중간\n💡" } });
+  const pending = sent.state.update({ changes: [{ from: 0, to: 5 }, { from: sent.newDoc.length, insert: "!" }] });
+  const a = encodeChanges(base, sent.changes, sent.newDoc.toString());
+  const b = encodeChanges(a.input, pending.changes, pending.newDoc.toString());
+  const retry = encodeChanges(base, sent.changes.compose(pending.changes), pending.newDoc.toString());
+  assert.equal(b.input, "\r\n중간\r\n💡\r\nlast!");
+  assert.equal(patch(patch(base, a.edits), b.edits), b.input);
+  assert.equal(patch(base, retry.edits), b.input);
+  const undo = sent.changes.compose(sent.changes.invert(state.doc));
+  assert.deepEqual(encodeChanges(base, undo, state.doc.toString()), { edits: [], input: base });
+  assert.throws(() => encodeChanges(base, sent.changes, "unrelated"));
+});
+
+test("B53 generated replacements and UTF-16 boundaries stay valid", () => {
+  const base = "🚀" + "한글".repeat(20000);
+  const state = EditorState.create({ doc: base });
+  for (const changes of [
+    { from: 1, to: 2, insert: "🚁"[1] },
+    { from: 0, to: base.length, insert: base.replace("🚀", "🚁") },
+    { from: base.length, insert: "\n" },
+    { from: 2, to: base.length },
+  ]) {
+    const t = state.update({ changes });
+    const result = encodeChanges(base, t.changes, t.newDoc.toString());
+    assert.equal(patch(base, result.edits), t.newDoc.toString());
+    assert.ok(Buffer.byteLength(JSON.stringify(result.edits)) < 35);
+  }
+});

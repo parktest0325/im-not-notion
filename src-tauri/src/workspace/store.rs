@@ -1,4 +1,5 @@
 //! CMS-02, CMS-05, CMS-07. Local and SFTP paths share the same relative namespace.
+use super::agent::Agent;
 use anyhow::{bail, ensure, Context, Result};
 use ssh2::{ErrorCode, RenameFlags, Sftp};
 use std::{
@@ -10,6 +11,7 @@ use std::{
 pub struct Store {
     root: PathBuf,
     remote: Option<Sftp>,
+    pub(super) agent: Option<Agent>,
 }
 
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
@@ -19,32 +21,7 @@ pub(super) enum Kind {
     Other,
 }
 
-pub(super) fn validate(path: &str) -> Result<()> {
-    for part in path.split('/') {
-        ensure!(
-            !part.is_empty()
-                && !part.starts_with('.')
-                && !part.ends_with([' ', '.'])
-                && !part.contains(['\\', ':', '*', '?', '"', '<', '>', '|'])
-                && !part.chars().any(char::is_control),
-            "올바른 상대경로를 입력하세요. 예) rust/start.md"
-        );
-        let stem = part
-            .split('.')
-            .next()
-            .unwrap()
-            .trim_end()
-            .to_ascii_uppercase();
-        let numbered_device = stem.len() == 4
-            && (stem.starts_with("LPT") || stem.starts_with("COM"))
-            && stem.as_bytes()[3].is_ascii_digit();
-        ensure!(
-            !matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") && !numbered_device,
-            "예약된 파일명입니다."
-        );
-    }
-    Ok(())
-}
+pub(super) use inn_agent::validate;
 
 pub(super) fn join(dir: &str, file: &str) -> String {
     if dir.is_empty() {
@@ -71,6 +48,7 @@ impl Store {
         Ok(Self {
             root: root.canonicalize()?,
             remote: None,
+            agent: None,
         })
     }
 
@@ -84,7 +62,21 @@ impl Store {
         Ok(Self {
             root,
             remote: Some(sftp),
+            agent: None,
         })
+    }
+
+    // B53. Probe once on an opted-in site. SFTP-only servers never need a shell.
+    pub fn ssh(session: ssh2::Session, root: &str, enabled: bool) -> Result<Self> {
+        let mut store = Self::sftp(session.sftp()?, root)?;
+        if enabled && store.kind("inn-agent")? == Some(Kind::File) {
+            let site = store
+                .root
+                .to_str()
+                .context("블로그 경로가 UTF-8이 아닙니다.")?;
+            store.agent = Agent::connect(session, site).ok();
+        }
+        Ok(store)
     }
 
     // Only the selected root may be absolute. Every child component is checked with lstat.
@@ -266,7 +258,13 @@ impl Store {
 
     // Write a sibling first. Do the last comparison immediately before publishing it.
     pub(super) fn write(&self, path: &str, bytes: &[u8], expected: Option<&str>) -> Result<()> {
-        let full = self.prepare(path)?;
+        let full = if expected.is_some() {
+            // B53. A cached base must never recreate a directory removed by another editor.
+            ensure!(self.kind(path)? == Some(Kind::File), super::Conflict);
+            self.absolute(path)
+        } else {
+            self.prepare(path)?
+        };
         if let Some(sftp) = &self.remote {
             return crate::sftp_file::write_checked(sftp, &full, bytes, expected, 0o644);
         }

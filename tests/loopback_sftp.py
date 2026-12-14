@@ -37,6 +37,7 @@ class Files(paramiko.SFTPServerInterface):
         super().__init__(server)
         self.root = root.resolve()
         self.events = events
+        self.traffic = getattr(server, 'traffic', None)
 
     def local(self, name):
         path = (self.root / name.lstrip("/")).resolve()
@@ -60,6 +61,21 @@ class Files(paramiko.SFTPServerInterface):
         descriptor = os.open(file, flags | getattr(os, "O_BINARY", 0), 0o600)
         writing = bool(flags & (os.O_RDWR | os.O_WRONLY))
         handle = paramiko.SFTPHandle(flags)
+        # B53. Count application bytes independent of SSH framing and rekeying.
+        if self.traffic is not None:
+            read, write = handle.read, handle.write
+
+            def counted_read(offset, length):
+                data = read(offset, length)
+                if isinstance(data, bytes) and data:
+                    self.traffic.append(("read", name, len(data)))
+                return data
+
+            def counted_write(offset, data):
+                self.traffic.append(("write", name, len(data)))
+                return write(offset, data)
+
+            handle.read, handle.write = counted_read, counted_write
         if writing:
             handle.writefile = os.fdopen(descriptor, "wb")
         else:
@@ -102,7 +118,7 @@ class Files(paramiko.SFTPServerInterface):
 
 
 @contextmanager
-def fixture(root, events=None):
+def fixture(root, events=None, *, account=Account):
     key = paramiko.RSAKey.generate(2048)
     stop = threading.Event()
     sessions = []
@@ -118,13 +134,14 @@ def fixture(root, events=None):
                 except socket.timeout:
                     continue
                 connection = paramiko.Transport(sock)
-                # The in-memory fixture does not install a system moduli file.
+                # Pin one shared algorithm for this disposable Paramiko/libssh2 fixture.
+                # This also avoids depending on host moduli or platform-specific defaults.
                 options = connection.get_security_options()
-                options.kex = tuple(k for k in options.kex if "group-exchange" not in k)
+                options.kex = ("diffie-hellman-group14-sha256",)
                 sessions.append(connection)
                 connection.add_server_key(key)
                 connection.set_subsystem_handler("sftp", paramiko.SFTPServer, Files, root=root, events=events)
-                connection.start_server(event=threading.Event(), server=Account())
+                connection.start_server(event=threading.Event(), server=account())
 
         thread = threading.Thread(target=serve, daemon=True)
         thread.start()

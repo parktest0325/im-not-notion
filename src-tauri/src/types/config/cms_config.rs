@@ -110,6 +110,8 @@ pub struct InnkConfig {
 #[serde(default)]
 pub struct CmsConfig {
     pub engine: SiteEngine,
+    // B53. Require an explicit opt-in before executing the site-root helper.
+    pub use_agent: bool,
     pub hugo_config: HugoConfig,
     pub innk_config: InnkConfig,
 }

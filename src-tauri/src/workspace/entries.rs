@@ -4,9 +4,46 @@ use super::{
     store::{join, split, validate, Kind},
     Workspace, WorkspaceProfile,
 };
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 
 impl Workspace {
+    // B48, B53. A visibility toggle moves the existing file, including its cache key.
+    pub fn toggle_hugo_hidden(&self, path: &str, was_hidden: bool) -> Result<()> {
+        let path = path.trim_start_matches('/');
+        self.info.profile.path(path, false)?;
+        let dir = self
+            .hidden_dir
+            .as_deref()
+            .context("Hugo 숨김 폴더 설정을 확인하세요.")?;
+        let public = self.full(path);
+        let hidden = self.full(&join(dir, path));
+        let (from, to) = if was_hidden {
+            (hidden, public)
+        } else {
+            (public, hidden)
+        };
+        ensure!(
+            self.store.kind(&from)? == Some(Kind::File),
+            "글 파일이 없습니다."
+        );
+        self.store.rename(&from, &to)?;
+        self.cache().relocate(&from, &to);
+        Ok(())
+    }
+
+    // A registered Hugo rename or removal can affect both section roots.
+    pub fn update_hugo_cache(&self, path: &str, destination: Option<&str>) {
+        let mut cache = self.cache();
+        for dir in std::iter::once("").chain(self.hidden_dir.as_deref()) {
+            let full = |name: &str| self.full(&join(dir, name.trim_matches('/')));
+            let source = full(path);
+            match destination {
+                Some(dest) => cache.relocate(&source, &full(dest)),
+                None => cache.forget(&source),
+            }
+        }
+    }
+
     fn check_directory(&self, path: &str) -> Result<()> {
         ensure!(!self.info.hugo_tools, "등록된 Hugo 섹션 작업을 사용하세요.");
         self.info.profile.path(path, true)?;
@@ -57,7 +94,9 @@ impl Workspace {
                 }
             }
         }
-        self.store.rename(&self.full(from), &self.full(to))
+        self.store.rename(&self.full(from), &self.full(to))?;
+        self.cache().relocate(&self.full(from), &self.full(to));
+        Ok(())
     }
 
     // Work out the entire deletion first, including private article attachments. Unknown
@@ -119,6 +158,7 @@ impl Workspace {
         };
         for (path, kind) in plan {
             self.store.remove(&path, kind)?;
+            self.cache().forget(&path);
         }
         Ok(())
     }

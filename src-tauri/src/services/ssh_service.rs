@@ -119,6 +119,11 @@ pub fn get_sftp_session() -> Result<SftpHandle> {
 }
 
 // CMS-05. A workspace keeps its own channel on the session selected in server settings.
+pub fn workspace_session() -> Result<Session> {
+    SSH_CLIENT.lock().unwrap_or_else(|p| p.into_inner()).as_ref().cloned()
+        .context("SSH session not initialized")
+}
+
 pub fn workspace_sftp() -> Result<Sftp> {
     let sftp = SSH_CLIENT.lock().unwrap_or_else(|p| p.into_inner())
         .as_ref()

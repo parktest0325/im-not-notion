@@ -7,7 +7,7 @@ use std::io::prelude::*;
 use indexmap::IndexMap;
 
 use typeshare::typeshare;
-use im_not_notion::workspace::Conflict;
+use im_not_notion::workspace::{Conflict, Workspace, WorkspaceDocument};
 
 mod images;
 pub use images::sync_pasted_refs;
@@ -108,9 +108,8 @@ fn path_exists(sftp: &Sftp, hugo_config: &HugoConfig, rel_path: &str) -> bool {
         || sftp.stat(Path::new(&hugo_config.hidden_abs(rel_path))).is_ok()
 }
 
-/// SSH find 출력을 파싱하여 FileSystemNode 트리를 구성.
-/// prefix: find 출력에서 strip할 절대경로 접두사 (예: "/home/user/blog/content/posts")
-fn parse_find_output(output: &str, prefix: &str, root_name: &str, is_hidden: bool) -> FileSystemNode {
+// B53. Both the typed agent response and legacy find feed one tree builder.
+fn section_from_paths(paths: &[(String, bool)], prefix: &str, root_name: &str, is_hidden: bool) -> FileSystemNode {
     let mut root = FileSystemNode {
         name: root_name.to_string(),
         type_: NodeType::Directory,
@@ -118,17 +117,7 @@ fn parse_find_output(output: &str, prefix: &str, root_name: &str, is_hidden: boo
         children: IndexMap::new(),
     };
 
-    for line in output.lines() {
-        let line = line.trim();
-        if line.is_empty() { continue; }
-
-        // find -printf '%y %p' 형식: 타입 문자 + 공백 + 절대경로
-        let (type_char, path) = match line.split_once(' ') {
-            Some((t, p)) if t.len() == 1 => (t.as_bytes()[0], p),
-            _ => continue,
-        };
-
-        // Strip prefix → 상대경로 (예: "/subdir/file.md")
+    for (path, directory) in paths {
         let rel = match path.strip_prefix(prefix) {
             Some(r) if r.starts_with('/') => r,
             _ => continue, // prefix 자체 또는 매칭 안 되는 줄 스킵
@@ -144,9 +133,7 @@ fn parse_find_output(output: &str, prefix: &str, root_name: &str, is_hidden: boo
             let name = part.to_string();
 
             if is_last {
-                // 마지막 컴포넌트: find가 알려준 실제 타입 사용
-                // (기존의 "확장자 유무" 추정은 v1.0 같은 폴더를 파일로 오판했다)
-                let node_type = if type_char == b'd' { NodeType::Directory } else { NodeType::File };
+                let node_type = if *directory { NodeType::Directory } else { NodeType::File };
                 current.children.entry(name.clone()).or_insert_with(|| FileSystemNode {
                     name: name.clone(),
                     type_: node_type,
@@ -352,23 +339,42 @@ fn sftp_section(sftp: &Sftp, path: &str, name: &str, hidden: bool, depth: usize)
     Ok(tree)
 }
 
-/// 파일 트리 구성: SSH find 1회 + grep 1회로 섹션별 트리 반환 (weight 정렬 + hidden 병합)
-pub fn build_file_tree() -> Result<Vec<FileSystemNode>> {
+// B53. Query registered sections once. Only a site without an agent uses find/awk.
+pub fn build_file_tree(workspace: &Workspace) -> Result<Vec<FileSystemNode>> {
     let hugo_config = get_hugo_config()?;
-
-    // 모든 섹션 + hidden 섹션의 파일 목록 + weight를 SSH 1회로 수집
-    let mut all_paths: Vec<String> = hugo_config.content_paths.clone();
-    for section in &hugo_config.content_paths {
-        all_paths.push(format!("{}/{}", hugo_config.hidden_path, section));
+    let mut all_paths = hugo_config.content_paths.clone();
+    if !hugo_config.hidden_path.is_empty() {
+        for section in &hugo_config.content_paths {
+            all_paths.push(format!("{}/{}", hugo_config.hidden_path.trim_matches('/'), section));
+        }
     }
-    let (find_output, weights, dates) = fetch_files_and_weights(&hugo_config.base_path, &all_paths);
-    let fallback = find_output.trim().is_empty().then(get_sftp_session).transpose()?;
+    let content_prefix = hugo_config.content_abs("");
+    let mut paths = Vec::new();
+    let (weights, dates, fallback) = if let Some(entries) = workspace.hugo_sections(&all_paths, FILE_TREE_MAX_DEPTH as u8)? {
+        let mut weights = HashMap::new();
+        let mut dates = HashMap::new();
+        for entry in entries {
+            let key = format!("/{}", entry.path);
+            if let Some(weight) = entry.weight { weights.insert(key.clone(), weight); }
+            if let Some(date) = entry.date { dates.insert(key.clone(), date); }
+            paths.push((format!("{content_prefix}{key}"), entry.directory));
+        }
+        (weights, dates, None)
+    } else {
+        let (output, weights, dates) = fetch_files_and_weights(&hugo_config.base_path, &all_paths);
+        let fallback = output.trim().is_empty().then(get_sftp_session).transpose()?;
+        for line in output.lines() {
+            if let Some((kind @ ("d" | "f"), path)) = line.split_once(' ') {
+                paths.push((path.to_owned(), kind == "d"));
+            }
+        }
+        (weights, dates, fallback)
+    };
     let section_tree = |path: &str, section: &str, hidden: bool| match &fallback {
         Some(sftp) => sftp_section(sftp, path, section, hidden, FILE_TREE_MAX_DEPTH),
-        None => Ok(parse_find_output(&find_output, path, section, hidden)),
+        None => Ok(section_from_paths(&paths, path, section, hidden)),
     };
 
-    let content_prefix = format!("{}/content", hugo_config.base_path);
     let mut sections = Vec::new();
 
     for section in &hugo_config.content_paths {
@@ -382,7 +388,7 @@ pub fn build_file_tree() -> Result<Vec<FileSystemNode>> {
 
         // hidden 트리 파싱 + 병합
         if !hugo_config.hidden_path.is_empty() {
-            let hidden_abs = format!("{}/{}/{}", content_prefix, hugo_config.hidden_path, section);
+            let hidden_abs = format!("{}/{}/{}", content_prefix, hugo_config.hidden_path.trim_matches('/'), section);
             let hidden_tree = section_tree(&hidden_abs, section, true)?;
             if !hidden_tree.children.is_empty() {
                 merge_tree(&mut tree, hidden_tree);
@@ -396,10 +402,10 @@ pub fn build_file_tree() -> Result<Vec<FileSystemNode>> {
 }
 
 /// CMS-07. Called only after a successful manual write in a configured Hugo workspace.
-pub fn after_hugo_save(file_path: &str, data: &str) -> Result<bool> {
+pub fn after_hugo_save(workspace: &Workspace, document: &WorkspaceDocument) -> Result<bool> {
     let (sftp, hugo_config) = sftp_and_config()?;
     // CMS-07. Do not overwrite edits made while copying external images.
-    if let Err(e) = sync_images_on_save(&sftp, &hugo_config, file_path, data) {
+    if let Err(e) = sync_images_on_save(&sftp, &hugo_config, workspace, document) {
         if e.is::<Conflict>() { return Err(e); }
         crate::emit_hook_actions(vec![crate::types::plugin::PluginResult {
             success: false,
@@ -415,7 +421,7 @@ pub fn after_hugo_save(file_path: &str, data: &str) -> Result<bool> {
 
     if let Ok(results) = plugin_service::run_hooks(
         HookEvent::AfterFileSave,
-        serde_json::json!({ "path": file_path }),
+        serde_json::json!({ "path": format!("/{}", document.path) }),
     ) {
         crate::emit_hook_actions(results);
     }
@@ -479,7 +485,8 @@ fn exists(sftp: &Sftp, path: &str) -> Result<bool> {
     }
 }
 
-pub fn move_content(src: &str, dst: &str) -> Result<()> {
+pub fn move_content(workspace: &Workspace, src: &str, dst: &str) -> Result<()> {
+    anyhow::ensure!(workspace.info.hugo_tools, "등록된 Hugo 연결이 필요합니다.");
     let (sftp, config) = sftp_and_config()?;
     let mut candidates = vec![(config.content_abs(src), config.content_abs(dst))];
     if !config.hidden_path.trim_matches('/').is_empty() {
@@ -513,7 +520,7 @@ pub fn move_content(src: &str, dst: &str) -> Result<()> {
             move_file(&sftp, Path::new(from), Path::new(to))?;
             completed += 1;
         }
-        sync_images_on_move(&sftp, &config, src, dst)
+        sync_images_on_move(workspace, &sftp, &config, src, dst)
     })();
     if let Err(error) = moved {
         let mut failed = vec![];
@@ -538,23 +545,6 @@ pub fn move_content(src: &str, dst: &str) -> Result<()> {
     }
 
     Ok(())
-}
-
-/// 숨김 상태 토글 (토글 전 대상 경로 존재 여부 체크)
-pub fn toggle_hidden(path: &str, state: bool) -> Result<()> {
-    let (sftp, hugo_config) = sftp_and_config()?;
-
-    let (src, dst) = if state {
-        (hugo_config.hidden_abs(path), hugo_config.content_abs(path))
-    } else {
-        (hugo_config.content_abs(path), hugo_config.hidden_abs(path))
-    };
-
-    if sftp.stat(Path::new(&dst)).is_ok() {
-        bail!("Destination already exists: {}", dst);
-    }
-
-    move_file(&sftp, Path::new(&src), Path::new(&dst))
 }
 
 // ============================================================

@@ -582,3 +582,34 @@ fn no_page_link_without_a_site_address() {
     let plain = Workspace::open(Store::local(root.path()).unwrap(), Markdown, None).unwrap();
     assert!(plain.create("memo.md", "일지").unwrap().page_url.is_none());
 }
+
+// B53. A new header and a generated ID can belong to the same replacement.
+#[test]
+fn b53_edits_generated_metadata_and_deleted_parent() {
+    let (root, editor) = site();
+    let path = root.path().join("articles/notes");
+    fs::create_dir(&path).unwrap();
+    let file = path.join("entry.md");
+    fs::write(&file, "before").unwrap();
+    let doc = editor.read("notes/entry.md").unwrap();
+    let input = "\u{feff}---\r\ntitle: 변경\r\n---\r\n🚀";
+    let (doc, sent) = editor
+        .save_edits(&doc.path, &doc.revision, vec![(0, 6, input.into())])
+        .unwrap();
+    assert_eq!(sent, inn_agent::revision(input));
+    assert_ne!(sent, doc.revision);
+    assert!(doc.text.starts_with("\u{feff}---\r\nid: "));
+    assert!(doc.text.ends_with("🚀"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), doc.text);
+    assert!(editor
+        .save_edits(&doc.path, &doc.revision, vec![(1, 2, "x".into())])
+        .is_err());
+    fs::remove_file(file).unwrap();
+    fs::remove_dir(&path).unwrap();
+    let end = doc.text.len() as u32;
+    let error = editor
+        .save_edits(&doc.path, &doc.revision, vec![(end, end, "글".into())])
+        .unwrap_err();
+    assert!(error.is::<Conflict>());
+    assert!(!path.exists());
+}

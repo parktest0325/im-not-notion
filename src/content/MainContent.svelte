@@ -5,6 +5,7 @@
   import { Settings2 } from "lucide-svelte";
   import { WorkspaceProfile } from "../types/generated";
   import { session } from "../workspace/session";
+  import { encodeChanges } from "./documentChanges";
   import { bodyStart, imageChange } from "../workspace/frontmatter";
   import { codeFences, dispatchWithFences, fenceLayout, inCodeFence, previewLine, rowOffset } from "./codeFences";
   import { inlineImages, type InlineImage } from "./inlineImages";
@@ -21,7 +22,7 @@
   // CodeMirror
   import { EditorView, keymap, Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
   import type { DecorationSet, ViewUpdate } from "@codemirror/view";
-  import { EditorState, Text, countColumn, Compartment, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
+  import { ChangeSet, EditorState, Text, countColumn, Compartment, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
   import { searchPanelOpen } from "@codemirror/search";
   import { markdown } from "@codemirror/lang-markdown";
   import { yamlFrontmatter } from "@codemirror/lang-yaml";
@@ -42,6 +43,8 @@
   let isContentChanged: boolean = false;
   // 저장 await 중의 타이핑을 감지하기 위한 변경 세대 카운터
   let changeGen: number = 0;
+  // B53. Compose with respect to the last confirmed snapshot, even across autosaves.
+  let pending = ChangeSet.empty(0);
   // 파일 전환 경합 방지: 마지막 로드 요청만 유효
   let loadSeq: number = 0;
   const autoSaveInterval = 1000 * 5;
@@ -78,6 +81,7 @@
 
     // B52. Select the destination before the first layout, even far down the article.
     const doc = Text.of(fileContent.split("\n"));
+    pending = ChangeSet.empty(doc.length);
     const anchor = targetLine < 0 ? bodyStart(fileContent) : doc.line(Math.min(targetLine + 1, doc.lines)).from;
     const state = EditorState.create({
       doc,
@@ -102,6 +106,7 @@
         EditorView.updateListener.of(update => {
           if (update.docChanged || update.selectionSet) updateCursor(update.state);
           if (update.docChanged) {
+            pending = pending.compose(update.changes);
             fileContent = update.state.doc.toString();
             isContentChanged = true;
             changeGen++;
@@ -281,7 +286,6 @@
     addToast("File saved.", "success");
 
     if (unsavedAction === "exit") {
-      await getFileContent(currentFilePath);
       editable = false;
     } else if (unsavedAction === "switch" && unsavedSwitchPath) {
       switchToFile(unsavedSwitchPath, unsavedSwitchCursor ?? undefined);
@@ -371,6 +375,7 @@
         changes: { from: 0, to: view.state.doc.length, insert: fileContent },
       });
     }
+    pending = ChangeSet.empty(fileContent.length);
   }
 
   // --- 프리뷰 이미지 렌더링 (옵시디언처럼 ![..](..) 를 실제 이미지로) ---
@@ -765,10 +770,12 @@
     if (view) fileContent = view.state.doc.toString();
     const genAtSave = changeGen;
     const seq = loadSeq;
-    const input = doc.text.includes("\r\n") ? fileContent.replace(/\n/g, "\r\n") : fileContent;
+    const sent = pending;
+    pending = ChangeSet.empty(sent.newLength);
     $busy = true;
     try {
-      const { document, synced } = await api.save(doc, input, manual);
+      const changes = encodeChanges(doc.text, sent, fileContent);
+      const { document, synced } = await api.save(doc, changes, manual);
       if (seq !== loadSeq) return "save_failed";
       $current = document;
       autoSaveError = "";
@@ -776,7 +783,7 @@
         fileContent = document.text.replace(/\r\n/g, "\n");
         syncEditorContent();
         isContentChanged = false;
-      } else if (input !== document.text) {
+      } else if (changes.input !== document.text) {
         conflictMessage = "저장 중 원문이 바뀌었습니다. 편집본을 복사한 뒤 파일을 다시 읽으세요.";
         stopAutoSave();
       }
@@ -785,6 +792,8 @@
       return synced ? "ok" : "sync_failed";
     } catch (error) {
       if (seq !== loadSeq) return "save_failed";
+      // A failed request leaves both its edits and any later typing unsaved.
+      pending = sent.compose(pending);
       if (conflict(error)) {
         conflictMessage = describe(error);
         stopAutoSave();
@@ -835,6 +844,7 @@
       (async () => {
         try {
           const synced: string = await invoke("sync_pasted_refs", {
+            id: site.id,
             filePath: currentFilePath,
             pastedText,
           });

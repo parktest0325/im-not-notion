@@ -155,7 +155,7 @@
       {/if}
     </div>
   </div>
-  <StatusBar hasDocument={!!$current} dirty={!!$dirty} cursor={$cursor ?? null} {hasCode} bind:codeWrap />
+  <StatusBar site={opened?.site} root={opened?.root} hasDocument={!!$current} dirty={!!$dirty} cursor={$cursor ?? null} {hasCode} bind:codeWrap />
 </div>
 
 <Toast />

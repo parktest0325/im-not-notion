@@ -185,7 +185,7 @@ class Editor:
         self.menu.click()
         self.page.get_by_role("group", name="연결 목록").get_by_role("button", name=name, exact=True).click()
 
-    def register(self, name, port):
+    def register(self, name, port, *, agent=False):
         self.choose("연결 추가")
         for field, value in (("연결 이름", name), ("호스트", "127.0.0.1"), ("포트", str(port)),
                              ("사용자 이름", "editor"), ("비밀번호", "test-only")):
@@ -197,6 +197,11 @@ class Editor:
             self.button("사이트 설정").click()
             self.page.get_by_role("combobox", name="블로그 서버").select_option(label="innk")
             self.field("서버 실행 폴더").fill("/site")
+            option = self.page.get_by_role("checkbox", name="inn-agent로 변경분 저장 및 검색")
+            expect(option).not_to_be_checked()
+            if agent:
+                option.check()
+                expect(self.page.get_by_text("/site/inn-agent", exact=True)).to_be_visible()
             self.button("저장 후 연결").click()
         self.connected(name)
 
@@ -754,6 +759,7 @@ def check_editor(ui, folder, port):
     code.press("Escape")
     expect(body.locator(".preview-body")).to_be_visible()
     ui.register("개발 서버", port)
+    expect(ui.page.locator(".transport")).to_have_text("SFTP")
     ui.find("Remote innk")
     ui.check_site("https://remote.example/blog/remote/")
 

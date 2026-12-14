@@ -59,7 +59,7 @@ fn current<'a>(active: &'a Option<Workspace>, id: &str) -> Result<&'a Workspace>
         .context("작업 폴더가 변경되었습니다. 다시 열어 주세요.")
 }
 
-async fn with_workspace<T: Send + 'static>(
+pub(super) async fn with_workspace<T: Send + 'static>(
     state: Shared<'_>,
     id: String,
     task: impl FnOnce(&Workspace) -> Result<T> + Send + 'static,
@@ -215,7 +215,12 @@ pub async fn workspace_create(
 #[typeshare]
 #[derive(Serialize)]
 pub struct WorkspaceSave {
-    pub document: WorkspaceDocument,
+    pub revision: String,
+    pub hidden: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub page_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
     pub synced: bool,
 }
 
@@ -225,14 +230,15 @@ pub async fn workspace_save(
     id: String,
     path: String,
     revision: String,
-    text: String,
+    edits: Vec<inn_agent::Edit>,
     manual: bool,
 ) -> Response<WorkspaceSave> {
     with_workspace(state, id, move |w| {
-        let mut document = w.save(&path, &revision, text)?;
+        // B53. The webview and workspace both retain the submitted text on success.
+        let (mut document, submitted) = w.save_edits(&path, &revision, edits)?;
         let mut synced = true;
         if manual && w.info.hugo_tools {
-            synced = match after_hugo_save(&format!("/{path}"), &document.text) {
+            synced = match after_hugo_save(w, &document) {
                 Ok(synced) => synced,
                 Err(error) if error.is::<Conflict>() => return Err(error),
                 Err(_) => false,
@@ -242,7 +248,13 @@ pub async fn workspace_save(
                 document = w.read(&path)?;
             }
         }
-        Ok(WorkspaceSave { document, synced })
+        Ok(WorkspaceSave {
+            text: (submitted != document.revision).then_some(document.text),
+            revision: document.revision,
+            hidden: document.hidden,
+            page_url: document.page_url,
+            synced,
+        })
     })
     .await
 }

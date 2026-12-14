@@ -85,7 +85,9 @@ Hugo 프로젝트 (base_path: /home/user/mysite)
 
 ### 2.2 다른 글의 이미지
 
-자신의 첨부 폴더에 있는 이미지는 유지한다. 다른 글의 파일은 `copy_local`로 복사한다. 이름이 같은 파일은 바이트를 비교한다. 내용도 같으면 재사용하고 다르면 UUID와 기존 확장자로 새 파일을 만든다. 원본이 없고 같은 이름의 목적지 파일만 있으면 그 파일을 가리킨다.
+자신의 첨부 폴더에 있는 이미지는 유지한다. 일반 SFTP에서는 다른 글의 파일을 `copy_local`로 복사한다. 이름이 같은 파일은 바이트를 비교한다. 내용도 같으면 재사용하고 다르면 UUID와 기존 확장자로 새 파일을 만든다. 원본이 없고 같은 이름의 목적지 파일만 있으면 그 파일을 가리킨다.
+
+B53 [inn-agent](../../inn-agent/README.md)를 사용하면 `image_spans`가 Markdown 이미지, 참조 정의와 HTML 이미지의 실제 바이트 위치를 찾는다. `sync_refs`가 같은 경로를 모아 [copy_hugo_images](../../src-tauri/src/workspace/agent.rs)에 한 번만 전달한다. 서버의 [copy_one](../../inn-agent/src/images.rs)은 지정된 이미지 폴더 안에서 복사한다. 같은 이름에 다른 내용이면 SHA-256과 원래 확장자로 새 이름을 만든다. 처리하지 못한 링크는 유지한다. 수동 저장 시 `sync_images_on_save`가 바뀐 링크 구간을 `save_edits`로 한 번 더 저장한다. 미리보기 이미지를 표시하는 요청은 별도로 발생할 수 있다. [Windows 앱 검사](../../tests/windows_agent.py)에서 두 본문 저장 사이에 이미지 전송이 없었는지 확인한다.
 
 ### 2.3 외부 URL
 
@@ -111,9 +113,9 @@ Hugo 프로젝트 (base_path: /home/user/mysite)
 
 ### 2.6 실행 흐름
 
-1. `workspace_save`에서 `Workspace::save`가 원본 지문과 숨김 경로를 확인하고 파일을 쓴다.
+1. `workspace_save`에서 `Workspace::save_edits`가 원본 지문과 숨김 경로를 확인하고 파일을 쓴다.
 2. 등록된 Hugo 서버의 수동 저장인 경우에만 `after_hugo_save`가 이미지 참조를 분석하고 복사나 외부 이미지 다운로드로 링크가 바뀌면 본문을 갱신한다.
-3. 동기화가 성공하면 `AfterFileSave` 훅을 시도한다. 파일을 다시 읽은 뒤 최신 문서와 `synced`를 돌려준다.
+3. 동기화가 성공하면 `AfterFileSave` 훅을 시도한다. `Workspace::read`로 최종 버전을 확인한다. 에이전트에서는 해시가 달라졌을 때만 SFTP로 다시 읽는다. 응답에는 `synced`와 최신 지문을 넣고 제출한 내용과 달라졌을 때만 원문을 포함한다.
 4. `synced`가 거짓이면 글은 저장됐지만 이미지 동기화에 실패한 상태다. 글 쓰기 자체가 실패하면 편집본을 유지하고 오류를 표시한다.
 
 ---

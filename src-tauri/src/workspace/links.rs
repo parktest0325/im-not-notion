@@ -132,6 +132,15 @@ fn rewrite(
     result
 }
 
+// B53. Return the exact original byte spans so distant link edits stay independent.
+pub fn image_spans(text: &str) -> impl Iterator<Item = Range<usize>> {
+    let body = text.trim_start_matches('\u{feff}');
+    let bom = text.len() - body.len();
+    destinations(body, Targets::HugoImages)
+        .into_iter()
+        .map(move |(start, end)| start + bom..end + bom)
+}
+
 pub fn rewrite_images(text: &str, replace: impl FnMut(&str) -> Option<String>) -> String {
     rewrite(text, Targets::HugoImages, replace)
 }

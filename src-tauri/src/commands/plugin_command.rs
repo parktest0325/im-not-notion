@@ -1,3 +1,4 @@
+use super::workspace_command::{while_closed, with_workspace, Response, Shared};
 use crate::services::plugin_service;
 use crate::types::plugin::{PluginInfo, PluginResult};
 use crate::utils::IntoInvokeError;
@@ -5,8 +6,19 @@ use serde_json::Value;
 use tauri::ipc::InvokeError;
 
 #[tauri::command]
-pub fn list_plugins(local_path: &str) -> Result<Vec<PluginInfo>, InvokeError> {
-    plugin_service::list_all_plugins(local_path).into_invoke_err()
+pub async fn list_plugins(
+    state: Shared<'_>,
+    id: Option<String>,
+    local_path: String,
+    compare: Option<bool>,
+) -> Response<Vec<PluginInfo>> {
+    // B53. On startup the tree and plugin shortcuts share the same SSH session.
+    // The settings dialog has its own temporary connection while the workspace is closed.
+    let load = move || plugin_service::list_all_plugins(&local_path, compare.unwrap_or(false));
+    match id {
+        Some(id) => with_workspace(state, id, move |_| load()).await,
+        None => while_closed(state, load).await,
+    }
 }
 
 #[tauri::command]
@@ -64,8 +76,8 @@ pub fn unregister_plugin_cron(name: &str, label: &str) -> Result<(), InvokeError
 }
 
 #[tauri::command]
-pub fn list_registered_crons() -> Result<Vec<String>, InvokeError> {
-    plugin_service::list_registered_crons().into_invoke_err()
+pub async fn list_registered_crons(state: Shared<'_>, id: String) -> Response<Vec<String>> {
+    with_workspace(state, id, |_| plugin_service::list_registered_crons()).await
 }
 
 #[tauri::command]

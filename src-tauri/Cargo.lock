@@ -1896,6 +1896,7 @@ dependencies = [
  "flate2",
  "image",
  "indexmap 2.10.0",
+ "inn-agent",
  "once_cell",
  "percent-encoding",
  "phc",
@@ -1989,6 +1990,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a588916bfdfd92e71cacef98a63d9b1f0d74d6599980d11894290e7ddefffcf7"
 dependencies = [
  "cfb",
+]
+
+[[package]]
+name = "inn-agent"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "same-file",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2",
+ "tempfile",
+ "toml 0.9.1",
 ]
 
 [[package]]

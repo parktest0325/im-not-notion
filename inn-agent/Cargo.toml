@@ -1,0 +1,22 @@
+[package]
+name = "inn-agent"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "INN Markdown hash checks, patch application and search over SSH"
+publish = false
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tempfile = "3"
+same-file = "1"
+serde_yaml_ng = "0.10"
+toml = { version = "0.9", features = ["parse", "serde"], default-features = false }
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1

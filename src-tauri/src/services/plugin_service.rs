@@ -82,25 +82,34 @@ fn validate_cron_label(label: &str) -> Result<()> {
 // 조회
 // ============================================================
 
-/// 서버에 설치된 플러그인 목록 (enabled 상태 + 해시 포함)
-fn discover_server_plugins() -> Result<Vec<(PluginManifest, bool, String)>> {
-    let mut channel = get_channel_session()?;
-    // plugin.json 내용 + .disabled 여부 + 디렉토리 해시를 한 번에 조회
-    let cmd = format!(
+// B53. Hook lookup and shortcut discovery only need enabled manifests.
+// Hashing every file in every plugin is useful only for a local sync comparison.
+fn plugin_listing(compare: bool) -> String {
+    let digest = if compare {
+        "hash=$(cd \"$dir\" && find . -type f ! -path '*/.*' | while IFS= read -r f; do printf '%s  %s\\n' \"$(tr -d '\\r' < \"$f\" | sha256sum | head -c 64)\" \"$f\"; done | sort | sha256sum | awk '{print $1}')"
+    } else {
+        "hash=''"
+    };
+    format!(
         "for d in {0}/*/plugin.json; do \
             [ -f \"$d\" ] || continue; \
             dir=$(dirname \"$d\"); \
             name=$(basename \"$dir\"); \
             disabled=\"false\"; \
             [ -f \"$dir/.disabled\" ] && disabled=\"true\"; \
-            hash=$(cd \"$dir\" && find . -type f ! -path '*/.*' | while IFS= read -r f; do printf '%s  %s\\n' \"$(tr -d '\\r' < \"$f\" | sha256sum | head -c 64)\" \"$f\"; done | sort | sha256sum | awk '{{print $1}}'); \
+            {digest}; \
             echo \"---ENTRY---\"; \
             echo \"$disabled\"; \
             echo \"$hash\"; \
             cat \"$d\"; \
         done",
         PLUGIN_DIR
-    );
+    )
+}
+
+fn discover_server_plugins(compare: bool) -> Result<Vec<(PluginManifest, bool, String)>> {
+    let mut channel = get_channel_session()?;
+    let cmd = plugin_listing(compare);
     let output = execute_ssh_command(&mut channel, &cmd)?;
 
     let mut plugins = Vec::new();
@@ -189,9 +198,9 @@ fn compute_local_hash(plugin_dir: &Path) -> String {
 }
 
 /// 로컬 + 서버 플러그인 병합 리스트
-pub fn list_all_plugins(local_path: &str) -> Result<Vec<PluginInfo>> {
+pub fn list_all_plugins(local_path: &str, compare: bool) -> Result<Vec<PluginInfo>> {
     get_hugo_config()?;
-    let server_plugins = discover_server_plugins().unwrap_or_default();
+    let server_plugins = discover_server_plugins(compare && !local_path.is_empty()).unwrap_or_default();
     let local_plugins = discover_local_plugins(local_path).unwrap_or_default();
 
     // 서버 플러그인을 name → (manifest, enabled, hash) 맵으로
@@ -208,9 +217,11 @@ pub fn list_all_plugins(local_path: &str) -> Result<Vec<PluginInfo>> {
     for local_manifest in &local_plugins {
         seen.insert(local_manifest.name.clone());
         if let Some((_, enabled, server_hash)) = server_map.get(&local_manifest.name) {
-            let local_hash = compute_local_hash(
-                &Path::new(local_path).join(&local_manifest.name)
-            );
+            let local_hash = if compare {
+                compute_local_hash(&Path::new(local_path).join(&local_manifest.name))
+            } else {
+                String::new()
+            };
             let synced = !local_hash.is_empty() && !server_hash.is_empty()
                 && local_hash == *server_hash;
             result.push(PluginInfo {
@@ -524,7 +535,7 @@ pub fn execute_plugin(plugin_name: &str, input_json: &str) -> Result<PluginResul
 
 /// Hook 이벤트에 등록된 **enabled** 플러그인만 priority 순으로 실행
 pub fn run_hooks(event: HookEvent, data: Value) -> Result<Vec<PluginResult>> {
-    let server_plugins = discover_server_plugins().unwrap_or_default();
+    let server_plugins = discover_server_plugins(false).unwrap_or_default();
     let hugo_config = get_hugo_config()?;
 
     let mut matched: Vec<(u32, String)> = Vec::new();
@@ -739,3 +750,9 @@ fn extract_tar_gz(data: &[u8], dst: &Path) -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn b53_hook_listing_does_not_hash_plugin_contents() {
+    assert!(!plugin_listing(false).contains("sha256sum"));
+    assert!(plugin_listing(false).contains("plugin.json"));
+    assert!(plugin_listing(true).contains("sha256sum"));
+}

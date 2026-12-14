@@ -1,8 +1,8 @@
-//! B46, CMS-13. Search only documents reachable through this workspace's content tree.
-use super::Workspace;
-use anyhow::Result;
+//! B46, B53. Local and agent search share literal matching and front matter parsing.
+use super::{Workspace, WorkspaceProfile};
+use anyhow::{bail, Result};
+use inn_agent::{search::Filter, Reply, Request};
 use serde::Serialize;
-use serde_json::Value;
 use typeshare::typeshare;
 
 #[typeshare]
@@ -14,84 +14,54 @@ pub struct WorkspaceMatch {
     pub is_hidden: bool,
 }
 
-// Only the first front matter block contributes tags. A body example containing "tags:" does not.
-fn front_tags(text: &str) -> Vec<String> {
-    let value = super::frontmatter::parse(text);
-    let Some(tags) = value.as_ref().and_then(|v| v.get("tags")) else {
-        return vec![];
-    };
-    let values = match tags {
-        Value::Array(values) => values.as_slice(),
-        tag => std::slice::from_ref(tag),
-    };
-    values
-        .iter()
-        .filter_map(|tag| tag.as_str())
-        .map(|s| s.trim().to_lowercase())
-        .collect()
-}
-
 impl Workspace {
     pub fn search(&self, query: &str, tags: &[String], all: bool) -> Result<Vec<WorkspaceMatch>> {
-        let query = query.trim().to_lowercase();
-        let tags: Vec<_> = tags
-            .iter()
-            .map(|s| s.trim().to_lowercase())
-            .filter(|s| !s.is_empty())
-            .collect();
-        let mut results = Vec::new();
-        if query.is_empty() && tags.is_empty() {
-            return Ok(results);
+        let filter = Filter::new(query, tags, all);
+        if filter.empty() {
+            return Ok(Vec::new());
         }
-        let mut pending = vec![String::new()];
-        while let Some(dir) = pending.pop() {
-            for entry in self.list(&dir)? {
-                if entry.directory {
-                    pending.push(entry.path);
-                    continue;
-                }
-                let Some(text) = self.store.existing_text(&self.full(&entry.path))? else {
-                    // A post can disappear between listing its folder and reading it.
-                    continue;
-                };
-                let hidden_path = self
-                    .hidden_dir
-                    .as_deref()
-                    .and_then(|dir| entry.path.strip_prefix(dir)?.strip_prefix('/'));
-                let is_hidden = hidden_path.is_some();
-                let file_path = hidden_path.unwrap_or(&entry.path);
-                if !tags.is_empty() {
-                    let fields = front_tags(&text);
-                    let matches = |tag: &String| fields.iter().any(|field| field.contains(tag));
-                    if !(if all {
-                        tags.iter().all(matches)
-                    } else {
-                        tags.iter().any(matches)
-                    }) {
-                        continue;
-                    }
-                }
-                if query.is_empty() {
-                    // Tag-only queries feed the tree filter and don't need any document text.
-                    results.push(WorkspaceMatch {
-                        file_path: file_path.to_string(),
-                        is_hidden,
-                        line_num: 1,
-                        line_text: String::new(),
-                    });
-                    continue;
-                }
-                for (index, line) in text.lines().enumerate() {
-                    if line.to_lowercase().contains(&query) {
-                        results.push(WorkspaceMatch {
-                            file_path: file_path.to_string(),
-                            is_hidden,
-                            line_num: u32::try_from(index + 1)?,
-                            line_text: line.trim().to_string(),
-                        });
+        let hits = if let Some(agent) = &self.store.agent {
+            let reply = agent.request(Request::Search {
+                directory: self.info.content_dir.clone(),
+                query: query.into(),
+                tags: tags.to_vec(),
+                all,
+                innk: self.info.profile == WorkspaceProfile::Innk,
+            })?;
+            let Reply::Matches { matches } = reply else {
+                bail!("inn-agent 검색 응답이 올바르지 않습니다.");
+            };
+            matches
+        } else {
+            let mut hits = Vec::new();
+            let mut pending = vec![String::new()];
+            while let Some(dir) = pending.pop() {
+                for entry in self.list(&dir)? {
+                    if entry.directory {
+                        pending.push(entry.path);
+                    } else if let Some(text) = self.store.existing_text(&self.full(&entry.path))? {
+                        // A post may disappear between listing the folder and reading it.
+                        filter.collect(&entry.path, &text, &mut hits)?;
                     }
                 }
             }
+            hits
+        };
+        let mut results = Vec::with_capacity(hits.len());
+        for hit in hits {
+            if self.info.profile.path(&hit.path, false).is_err() {
+                continue;
+            }
+            let hidden_path = self
+                .hidden_dir
+                .as_deref()
+                .and_then(|dir| hit.path.strip_prefix(dir)?.strip_prefix('/'));
+            results.push(WorkspaceMatch {
+                is_hidden: hidden_path.is_some(),
+                file_path: hidden_path.unwrap_or(&hit.path).to_owned(),
+                line_num: hit.line,
+                line_text: hit.text,
+            });
         }
         Ok(results)
     }

@@ -11,6 +11,7 @@ edition = "2021"
 tauri-build = { version = "^2", features = [] }
 
 [dependencies]
+inn-agent = { path = "../inn-agent" }
 tauri = { version = "^2", features = [] }
 tauri-plugin-shell = "2.3.0"
 tauri-plugin-dialog = "2"

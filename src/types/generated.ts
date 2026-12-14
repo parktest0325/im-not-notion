@@ -44,6 +44,7 @@ export interface InnkConfig {
 
 export interface CmsConfig {
 	engine: SiteEngine;
+	use_agent: boolean;
 	hugo_config: HugoConfig;
 	innk_config: InnkConfig;
 }
@@ -110,6 +111,7 @@ export interface WorkspaceInfo {
 	server_id?: string;
 	hugo_tools: boolean;
 	remote: boolean;
+	agent: boolean;
 	profile: WorkspaceProfile;
 	content_dir: string;
 	config_file?: string;
@@ -279,7 +281,10 @@ export interface WorkspaceMatch {
 }
 
 export interface WorkspaceSave {
-	document: WorkspaceDocument;
+	revision: string;
+	hidden: boolean;
+	page_url?: string;
+	text?: string;
 	synced: boolean;
 }
 

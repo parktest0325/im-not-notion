@@ -1,5 +1,5 @@
 //! CMS-03/05. A connection resolves an engine in Rust. The menu only sends a connection ID.
-use super::{config_service, ssh_service::workspace_sftp};
+use super::{config_service, ssh_service::workspace_session};
 use crate::local_preview::resolve_folder;
 use crate::types::config::{
     cms_config::{HugoConfig, InnkConfig, SiteEngine},
@@ -54,7 +54,7 @@ pub fn search(
     tags: &[String],
     all: bool,
 ) -> Result<Vec<WorkspaceMatch>> {
-    if workspace.info.hugo_tools {
+    if workspace.info.hugo_tools && !workspace.info.agent {
         if let Ok(results) = super::ssh_service::search_content(query, tags, all) {
             return Ok(results);
         }
@@ -62,10 +62,10 @@ pub fn search(
     workspace.search(query, tags, all)
 }
 
-pub fn open_innk(site: &InnkConfig) -> Result<Workspace> {
+pub fn open_innk(site: &InnkConfig, use_agent: bool) -> Result<Workspace> {
     let path = site.config_path.trim();
     let config = (!path.is_empty()).then_some(path);
-    let store = Store::sftp(workspace_sftp()?, site.base_path.trim())?;
+    let store = Store::ssh(workspace_session()?, site.base_path.trim(), use_agent)?;
     Workspace::open(store, WorkspaceProfile::Innk, config)
 }
 
@@ -108,7 +108,7 @@ fn open_remote(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
     let site = active.cms_config;
     let (mut workspace, root, hugo) = match site.engine {
         SiteEngine::Innk => (
-            open_innk(&site.innk_config)?,
+            open_innk(&site.innk_config, site.use_agent)?,
             site.innk_config.base_path,
             None,
         ),
@@ -118,7 +118,7 @@ fn open_remote(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
                 "연결 관리에서 이 연결을 수정하고 사이트 탭에 블로그 서버와 폴더를 등록하세요."
             );
             let hugo = site.hugo_config;
-            let store = Store::sftp(workspace_sftp()?, &hugo.base_path)?;
+            let store = Store::ssh(workspace_session()?, &hugo.base_path, site.use_agent)?;
             (
                 Workspace::configured_hugo(store, &hugo.hidden_path, &hugo.image_path)?,
                 hugo.base_path.clone(),
@@ -325,9 +325,9 @@ mod tests {
         let sample = format!("![pic]({url}#center)");
         let text = format!("{}{}", post.text, sample);
         legacy.save(&post.path, &post.revision, text)?;
-        let copied = sync_pasted_refs("/blog/second.md", &sample)?;
+        let copied = sync_pasted_refs(&legacy, "/blog/second.md", &sample)?;
         assert!(copied.starts_with("![pic](/blog/second.md/"));
-        move_content("/blog/old name.md", "/blog/new #1.md")?;
+        move_content(&legacy, "/blog/old name.md", "/blog/new #1.md")?;
         let moved = legacy.read("blog/new #1.md")?;
         let new_url = url.replace("old%20name", "new%20%231");
         assert!(moved.text.contains(&format!("({new_url}#center)")));
@@ -335,7 +335,7 @@ mod tests {
             .image(&moved.path, &new_url)?
             .starts_with("data:image/png;"));
         // The test server refuses the second rewrite. The first and both paths must recover.
-        assert!(move_content("/blog/group", "/blog/retry").is_err());
+        assert!(move_content(&legacy, "/blog/group", "/blog/retry").is_err());
         for file in ["a", "blocked"] {
             let restored = legacy.read(&format!("blog/group/{file}.md"))?;
             assert!(restored.text.contains("/blog/group/"));
@@ -349,7 +349,7 @@ mod tests {
         assert_eq!(workspace.read("blog/same.md")?.text, "innk");
         assert!(config_service::get_hugo_config().is_err());
         assert!(crate::services::setup_service::validate_hugo_project("/site").is_err());
-        assert!(crate::services::plugin_service::list_all_plugins("").is_err());
+        assert!(crate::services::plugin_service::list_all_plugins("", false).is_err());
         let opened = serde_json::to_string(&info)?;
         for term in [
             "ssh_config",

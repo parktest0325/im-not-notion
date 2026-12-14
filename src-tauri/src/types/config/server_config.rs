@@ -46,6 +46,9 @@ impl ServerConfig {
             .unwrap_or_else(|| json!({}));
         let cms = &mut value["cms_config"];
         cms["engine"] = serde_json::to_value(self.cms_config.engine)?;
+        if self.cms_config.use_agent || cms.get("use_agent").is_some() {
+            cms["use_agent"] = Value::Bool(self.cms_config.use_agent);
+        }
         let (name, fields) = match self.cms_config.engine {
             SiteEngine::Innk => (
                 "innk_config",
@@ -104,16 +107,22 @@ mod tests {
         let old =
             r#"{"custom":42,"cms_config":{"hugo_config":{"content_path":"old","extra":true}}}"#;
         let mut config: ServerConfig = serde_json::from_str(old).unwrap();
+        // B53. The setting is opt-in and switching it off clears a previous opt-in.
+        assert!(!config.cms_config.use_agent);
+        config.cms_config.use_agent = true;
         config.cms_config.engine = SiteEngine::Innk;
         config.cms_config.innk_config.base_path = "/innk".into();
         let serialized = config.encode(Some(old)).unwrap();
         let value: Value = serde_json::from_str(&serialized).unwrap();
         assert_eq!(value["custom"], 42);
+        assert_eq!(value["cms_config"]["use_agent"], true);
+        config.cms_config.use_agent = false;
         assert_eq!(value["cms_config"]["engine"], "innk");
         assert_eq!(value["cms_config"]["hugo_config"]["content_path"], "old");
         config.cms_config.engine = SiteEngine::Hugo;
         let back: Value = serde_json::from_str(&config.encode(Some(&serialized)).unwrap()).unwrap();
         assert_eq!(back["cms_config"]["innk_config"]["base_path"], "/innk");
+        assert_eq!(back["cms_config"]["use_agent"], false);
         assert_eq!(
             back["cms_config"]["hugo_config"]["content_paths"],
             json!(["old"])

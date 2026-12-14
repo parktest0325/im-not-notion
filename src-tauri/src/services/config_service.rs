@@ -160,7 +160,7 @@ pub fn save_site(server_id: &str, site: ServerConfig) -> Result<AppConfig> {
             hugo.hidden_path = set_hidden_path(hugo.hidden_path.trim(), &hugo.base_path)?;
         }
         SiteEngine::Innk => {
-            crate::services::workspace_service::open_innk(&cms.innk_config)?;
+            crate::services::workspace_service::open_innk(&cms.innk_config, false)?;
         }
     }
     config.cms_config = cms;

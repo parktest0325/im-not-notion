@@ -22,6 +22,7 @@
 - [x] **CMS-17 · B50** [VS Code 스타일 편집기](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b50.md)에서 탐색기와 검색을 전환하고, 편집기 전체에 시스템·밝은 테마·어두운 테마를 적용한다.
 - [x] **CMS-18 · B51** [현재 글 찾기와 바꾸기](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b51.md). 일치 항목 이동과 개수 표시, 대소문자·단어·정규식 옵션, 선택과 바꾸기를 지원한다.
 - [x] **CMS-19 · B52** [현재 코드 블록 편집](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b52.md). 커서가 있는 블록의 구분자만 표시하고 읽기와 편집 사이에 같은 코드 줄을 유지한다.
+- [x] **CMS-20 · B53** [원문 캐시와 변경분 저장](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b53.md). [inn-agent](../inn-agent/README.md)로 해시 확인, 변경 구간 적용, 검색, Hugo 섹션 목록과 서버 내부 이미지 복사를 처리한다. [SSH 전송량](../tests/loopback_agent.py)과 [Windows 앱](../tests/windows_agent.py)을 검증한다.
 
 [사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 

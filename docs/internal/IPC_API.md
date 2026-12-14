@@ -13,7 +13,7 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 | 작업 명령 | 매개변수 | 결과와 처리 |
 | --- | --- | --- |
 | `workspace_sites` | 없음 | `SavedSite[]`. ID, 표시 이름과 최근 성공 여부를 돌려준다. 설정 화면에서만 사용한 임시 SSH 연결을 정리한다. |
-| `workspace_open_server` | `serverId` | B45. 연결 ID로 SSH 로그인 또는 로컬 폴더 탐색을 실행한다. 성공한 ID를 저장한다. `OpenedWorkspace.site.site_url`에는 B48에서 사용할 사이트 주소가 있으면 넣는다. |
+| `workspace_open_server` | `serverId` | B45. 연결 ID로 SSH 로그인 또는 로컬 폴더 탐색을 실행한다. 성공한 ID를 저장한다. `OpenedWorkspace.site.agent`는 실제로 프로토콜 확인에 성공했을 때만 참이다. `OpenedWorkspace.site.site_url`에는 B48에서 사용할 사이트 주소가 있으면 넣는다. |
 | `workspace_search` | `id, query, tags, matchAll` | B46. `WorkspaceMatch[]`에 상대 경로, 줄 번호, 일치한 원문과 Hugo 숨김 여부를 담는다. 빈 문구와 태그가 있으면 파일별로 필터용 경로를 반환한다. |
 | `workspace_mkdir` | `id, path` | B47. 비어 있는 새 폴더를 만든다. |
 | `workspace_move_folder` | `id, path, destination` | B47. 하위 글의 새 경로와 충돌을 검사하고 폴더를 이동한다. |
@@ -22,12 +22,12 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 | `workspace_list` | `id, directory` | `WorkspaceEntry[]`. 루트는 빈 문자열이다. |
 | `workspace_read` | `id, path` | `WorkspaceDocument`. 경로, UTF-8 원문, 지문과 B48의 `hidden`, 선택적 `page_url`을 돌려준다. |
 | `workspace_create` | `id, path, title` | 엔진별 새 글을 저장하고 `WorkspaceDocument`를 돌려준다. |
-| `workspace_save` | `id, path, revision, text, manual` | `WorkspaceSave`. 저장된 문서와 후처리 성공 여부 `synced`를 전달한다. |
+| `workspace_save` | `id, path, revision, edits, manual` | B53. `WorkspaceSave`에 `revision, hidden, page_url?, synced`를 보낸다. 편집본과 저장 결과가 달라졌을 때만 `text`를 보낸다. |
 | `workspace_move` | `id, path, revision, destination` | 새 경로로 이동한 `WorkspaceDocument`를 반환한다. 등록된 Hugo는 기존 트리에서 이동한다. |
 | `workspace_attach` | `id, path, revision, bytes` | 이미지 저장 후 본문에 사용할 링크 문자열을 돌려준다. |
 | `workspace_image` | `id, path, link` | 현재 작업 폴더의 이미지 미리보기용 data URL을 반환한다. |
 
-`id`는 작업 폴더를 열 때마다 바뀐다. 등록한 서버의 `serverId`와 innk 글의 영구 UUID는 각기 별개다. `path`와 `directory`는 콘텐츠 폴더 기준 상대경로다. `revision`은 읽은 원문의 SHA-256 지문이다.
+`id`는 작업 폴더를 열 때마다 바뀐다. 등록한 서버의 `serverId`와 innk 글의 영구 UUID는 각기 별개다. `path`와 `directory`는 콘텐츠 폴더 기준 상대경로다. `revision`은 읽은 원문의 SHA-256 지문이다. B53의 `edits`는 `[시작 바이트, 끝 바이트, 새 문자열]` 배열이다. 모든 범위는 원본 UTF-8에서 끝을 제외하고 BOM·CRLF를 포함해 센다. [원격 프로토콜](../../inn-agent/README.md)은 IPC와 별개로 서버에서 기준 해시와 결과 해시를 확인한다.
 
 | 설정 명령 | 매개변수 | 결과와 처리 |
 | --- | --- | --- |
@@ -42,40 +42,32 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 ## 등록된 Hugo 사이트의 파일 명령 (`file_command.rs`)
 
 ### `get_file_tree`
-- **Parameters**: none
-- **Returns**: `Vec<FileSystemNode>` (tree)
-- **Description**: content_paths + hidden_path를 SFTP로 탐색 후 merge된 트리 반환
-- **Note**: depth limit 5
+
+현재 작업 `id`로 `Vec<FileSystemNode>`를 요청한다. B53에서 `inn-agent`가 연결되면 `tree` 한 번으로 경로와 정렬 키를 받는다. 기본 연결에서는 기존 명령 또는 SFTP로 목록을 읽는다. 등록된 Hugo 섹션과 숨김 폴더를 깊이 5까지 병합한다.
 
 ### `new_content_for_hugo`
-- **Parameters**: `file_path: String`
-- **Returns**: `Result<String, String>`
-- **Description**: Hugo frontmatter가 포함된 새 컨텐츠 파일 생성
+
+`id, filePath`를 받는다. 등록된 Hugo 연결에서 새 파일을 만들고 중복을 피한 실제 경로를 돌려준다.
 
 ### `move_file_or_folder`
-- **Parameters**: `src: String`, `dst: String`
-- **Returns**: `Result<(), String>`
-- **Description**: 파일/폴더 이동 (SFTP rename + 이미지 이동 + 참조 업데이트)
+
+`id, src, dst`를 받는다. 같은 Hugo 작업 안에서 SFTP로 파일·폴더와 이미지를 옮기고 참조를 갱신한다. 성공하면 빈 결과를 반환한다.
 
 ### `remove_file`
-- **Parameters**: `path: String`
-- **Returns**: `Result<(), String>`
-- **Description**: 파일/폴더 삭제 (recursive, 이미지는 고아로 유지)
+
+`id, path`를 받는다. Hugo의 일반·숨김 폴더에서 항목을 제거하고 해당 캐시를 지운다. 이미지는 유지한다.
 
 ### `toggle_hidden_file`
-- **Parameters**: `path: String`, `state: bool`
-- **Returns**: `Result<(), String>`
 
-등록된 SSH Hugo에서 일반 폴더와 숨김 폴더 사이에 글을 옮긴다. 이동 직후 `workspace_read`가 실제 위치에 맞는 `hidden`과 `page_url`을 반환한다. `revision`은 원래 편집본의 값을 유지한다.
+`id, path, state`를 받는다. `state`는 이동 전 숨김 상태다. `Workspace::toggle_hugo_hidden`이 실제 파일과 캐시 키를 함께 옮긴다. 이동 후 `workspace_read`가 실제 경로에 맞는 `hidden`과 `page_url`을 반환한다. 편집기는 원래 `revision`을 유지해 외부 수정을 확인한다.
 
 ### `download_remote_files`
 
 원격 경로와 로컬 경로의 쌍을 `items` 배열로 전달한다. 각 항목의 다운로드 성공 여부를 같은 순서로 반환한다.
 
 ### `sync_pasted_refs`
-- **Parameters**: `file_path: String`, `pasted_text: String`
-- **Returns**: `String` (수정된 텍스트)
-- **Description**: 붙여넣기 텍스트 내 외부 이미지 참조를 내 디렉토리로 복사 + 링크 수정
+
+`id, filePath, pastedText`를 받는다. 등록된 Hugo에서 같은 사이트 이미지 경로를 모아 복사하고 링크를 바꾼 문자열을 반환한다. 외부 URL 다운로드는 기존 편집기 경로를 사용한다.
 
 ---
 
@@ -179,9 +171,8 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 ## Plugin Commands (`plugin_command.rs`)
 
 ### `list_plugins`
-- **Parameters**: `local_path: String`
-- **Returns**: `Vec<PluginInfo>`
-- **Description**: 로컬 + 서버 플러그인 목록 조회 (병합)
+
+`id?, localPath, compare?`로 설치된 플러그인과 로컬 매니페스트를 합친 `Vec<PluginInfo>`를 받는다. 편집기에서 `id`를 넘기면 글 목록과 같은 작업 잠금을 사용한다. 연결 설정 창은 열린 작업이 없을 때만 조회한다. `compare`가 참이고 로컬 경로가 있을 때만 동기화 비교용 해시를 계산한다.
 
 ### `install_plugin`
 - **Parameters**: `local_path: String`, `name: String`
@@ -224,9 +215,8 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 - **Description**: 플러그인 cron 스케줄 해제
 
 ### `list_registered_crons`
-- **Parameters**: none
-- **Returns**: `Vec<String>`
-- **Description**: 등록된 모든 cron 스케줄 조회
+
+현재 Hugo 작업의 `id`로 등록된 예약 작업 목록 `Vec<String>`을 조회한다. 플러그인 창을 열고 활성 플러그인이 있을 때 요청한다.
 
 ### `pull_plugin`
 - **Parameters**: `local_path: String`, `name: String`

@@ -3,6 +3,10 @@
   import { Check, Circle, ChevronsLeftRight, FileCode2, Unplug, WrapText } from "lucide-svelte";
   import { isConnected, activeServerName, lastSavedAt } from "../stores";
 
+  import type { WorkspaceInfo } from "../types/generated";
+
+  export let site: WorkspaceInfo | undefined;
+  export let root: string | undefined;
   export let hasDocument: boolean;
   export let dirty: boolean;
   export let hasCode: boolean;
@@ -19,6 +23,14 @@
     {#if $isConnected}<ChevronsLeftRight size={15}/>{:else}<Unplug size={14}/>{/if}
     <span>{$activeServerName || ($isConnected ? "연결됨" : "연결 안 됨")}</span>
   </span>
+  {#if site?.remote && $isConnected}
+    <!-- B53. Show the negotiated mode, including an SFTP fallback. -->
+    <span class="item transport" title={site.agent
+      ? (root?.trim().replace(/\/+$/, "") ?? "") + "/inn-agent · 변경분 저장 및 검색"
+      : "SFTP로 전체 파일을 저장합니다. 연결 관리의 사이트 탭에서 inn-agent 설정을 확인하세요."}>
+      {site.agent ? "inn-agent" : "SFTP"}
+    </span>
+  {/if}
   {#if hasDocument}
     <span class="item saved" role="status">
       {#if dirty}

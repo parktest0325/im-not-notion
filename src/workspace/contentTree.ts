@@ -83,7 +83,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     loading.set(true);
     try {
       if (sections) {
-        const data = await invoke<FileSystemNode[]>("get_file_tree");
+        const data = await invoke<FileSystemNode[]>("get_file_tree", { id: site.id });
         if (version !== generation) return;
         const valid = new Set<string>();
         walk(data, "/", (node, path) => { if (node.type_ === NodeType.File) valid.add(path); });
@@ -176,7 +176,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     const folder = get(current)?.path === relative(src) ? false : isDirectory(src);
     if (below(dst, src)) throw new Error("자기 폴더 아래로 이동할 수 없습니다.");
     await write(async () => {
-      if (sections) await invoke("move_file_or_folder", { src, dst });
+      if (sections) await invoke("move_file_or_folder", { id: site.id, src, dst });
       else if (folder) await api.moveFolder(relative(src), relative(dst));
       else await api.move(await document(src), relative(dst));
     });
@@ -194,7 +194,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
 
   async function remove(path: string, directory: boolean) {
     await write(async () => {
-      if (sections) await invoke("remove_file", { path });
+      if (sections) await invoke("remove_file", { id: site.id, path });
       else await api.remove(relative(path), directory, directory ? undefined : (await document(path)).revision);
       expanded.update(set => new Set([...set].filter(dir => !below(dir, path))));
     });
@@ -212,10 +212,10 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
 
   return { directoryStructure, expanded, loading, changes, refreshList, expand, expandAll, reveal, canChange,
     write, move, remove, search, dispose,
-    createHugo: (filePath: string) => write(() => invoke<string>("new_content_for_hugo", { filePath })),
+    createHugo: (filePath: string) => write(() => invoke<string>("new_content_for_hugo", { id: site.id, filePath })),
     // B48. A legacy Hugo hide/show moves the backing file without changing its tab path.
     setHidden: (path: string, state: boolean) => write(async () => {
-      await invoke<void>("toggle_hidden_file", { path, state });
+      await invoke<void>("toggle_hidden_file", { id: site.id, path, state });
       const doc = get(current);
       if (doc?.path !== relative(path)) return;
       const moved = { ...doc, hidden: !state, page_url: undefined };
