@@ -40,6 +40,7 @@
 - [x] **CMS-32 · B66** [이모지 미리보기와 시작 탭](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b66.md)을 구현하고 [자동 저장, 선택 영역 복구와 앱 재시작](../tests/windows_inserts.py)을 검사했다.
 - [x] **CMS-33 · B67** [작업 탭과 밝은 화면·어두운 화면](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b67.md) · [탭 전환·PTY 종료](../tests/windows_capabilities.py)
 - [x] **CMS-34 · B68** [연결을 유지하는 원격 사이트 설정](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b68.md) · [inspect_without_detaching](../tests/windows_multisite.py)
+- [x] **CMS-35 · B69** [숨기기 버튼과 글 목록의 공개 상태](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b69.md) · [실제 공개 응답](../tests/windows_visibility.py)
 
 [사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 

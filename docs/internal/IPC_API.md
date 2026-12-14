@@ -16,7 +16,7 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 | `workspace_open_server` | `serverId` | B45. 연결 ID로 SSH 로그인 또는 로컬 폴더 탐색을 실행한다. 성공한 ID를 저장한다. `OpenedWorkspace.site.agent`는 실제로 프로토콜 확인에 성공했을 때만 참이다. `OpenedWorkspace.site.site_url`에는 B48에서 사용할 사이트 주소가 있으면 넣는다. B54의 `site.capabilities`가 지원 도구와 목록 방식을 정한다. |
 | `workspace_search` | `id, query, tags, matchAll` | B46. `WorkspaceMatch[]`에 상대 경로, 줄 번호, 일치한 원문과 Hugo 숨김 여부를 담는다. 빈 문구와 태그가 있으면 파일별로 필터용 경로를 반환한다. |
 | `workspace_close` | `id` | 해당 작업의 터미널을 정리하고 연결을 닫는다. |
-| `workspace_list` | `id, directory` | B47·B54. `FileSystemNode[]`. 일반 폴더의 직계 항목 또는 등록된 Hugo의 전체 섹션 트리다. 루트는 빈 문자열이다. |
+| `workspace_list` | `id, directory` | B47·B54. `FileSystemNode[]`. B69의 `is_hidden`과 `is_draft`를 포함한다. 일반 폴더의 직계 항목 또는 등록된 Hugo의 전체 섹션 트리다. 루트는 빈 문자열이다. |
 | `workspace_read` | `id, path` | `WorkspaceDocument`. 경로, UTF-8 원문, 지문, `hidden`, `page_url?`과 B54의 `fields: PostField[]`를 반환한다. |
 | `workspace_create` | `id, path, directory, title?` | 실제로 생성한 글 또는 폴더의 상대경로를 반환한다. 일반 글에는 제목이 필요하다. |
 | `workspace_move` | `id, path, destination, directory, revision?` | 파일 또는 폴더를 이동한다. 성공하면 반환값이 없다. |

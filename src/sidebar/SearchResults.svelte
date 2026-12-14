@@ -29,6 +29,7 @@
       <ChevronRight size={15} class="chevron"/>
       <MarkdownIcon />
       <span class="filename">{file.name}</span>
+      {#if file.hidden}<span class="badge">숨김</span>{/if}
       {#if file.directory}<span class="dir">{file.directory}</span>{/if}
       <span class="badge">{file.lines.length}</span>
     </button>

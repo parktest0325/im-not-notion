@@ -37,6 +37,74 @@ pub fn parse(text: &str) -> Option<Value> {
     }
 }
 
+// B69. Only the editor asks for these values. They never decide web access.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Publication {
+    #[default]
+    Draft,
+    Public,
+    Private,
+    Unknown,
+}
+
+pub fn publication(input: impl std::io::Read) -> Publication {
+    use std::io::{BufRead, BufReader};
+    let mut lines = BufReader::with_capacity(2048, input.take(256 * 1024)).lines();
+    let Some(Ok(first)) = lines.next() else {
+        return Publication::Unknown;
+    };
+    if first.trim_start_matches('\u{feff}').trim_end() != "---" {
+        return Publication::Unknown;
+    }
+    let mut header = String::new();
+    for line in &mut lines {
+        let Ok(line) = line else {
+            return Publication::Unknown;
+        };
+        if line.trim_end() == "---" {
+            let Ok(value) = serde_yaml_ng::from_str::<Value>(&header) else {
+                return Publication::Unknown;
+            };
+            return match value.get("visibility") {
+                Some(v) => match v.as_str() {
+                    Some("private") => Publication::Private,
+                    Some("public") => Publication::Public,
+                    Some("draft") => Publication::Draft,
+                    _ => Publication::Unknown,
+                },
+                None if value.is_object() => Publication::Draft,
+                None => Publication::Unknown,
+            };
+        }
+        header.push_str(&line);
+        header.push('\n');
+    }
+    Publication::Unknown
+}
+
+#[test]
+fn b69_publication_uses_only_the_first_yaml_header() {
+    use Publication::*;
+    let text = format!(
+        "---\r\ntitle: x\r\nvisibility: 'private' # hidden\r\n---\r\n{}",
+        "x".repeat(200000)
+    );
+    let mut input = std::io::Cursor::new(text.as_bytes());
+    assert_eq!(publication(&mut input), Private);
+    assert!(input.position() <= 2048);
+    assert_eq!(
+        publication(&b"---\ntitle: x\n---\nvisibility: public\n"[..]),
+        Draft
+    );
+    assert_eq!(publication(&b"---\nvisibility: public\n---\n"[..]), Public);
+    assert_eq!(publication(&b"---\nvisibility: private\n"[..]), Unknown);
+    assert_eq!(
+        publication(&b"---\nvisibility: invalid\n---\n"[..]),
+        Unknown
+    );
+}
+
 // B53. Section ordering reads only front matter. A malformed or missing header
 // leaves the entry visible with the same defaults as an unweighted, undated post.
 pub fn ordering(

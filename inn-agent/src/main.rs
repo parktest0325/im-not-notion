@@ -217,6 +217,20 @@ fn execute(root: &Path, request: Request) -> Result<Reply> {
             post,
             sources,
         } => images::copy(root, &directory, &post, sources),
+        Request::Publications { directory } => {
+            // B69. A single call per expanded folder, even for large posts.
+            let mut entries = std::collections::BTreeMap::new();
+            walk(root, &directory, true, Some(1), |path, relative, folder| {
+                if !folder {
+                    let value = File::open(path)
+                        .map(inn_agent::frontmatter::publication)
+                        .unwrap_or(inn_agent::frontmatter::Publication::Unknown);
+                    entries.insert(relative.to_owned(), value);
+                }
+                Ok(())
+            })?;
+            Ok(Reply::Publications { entries })
+        }
         Request::Tree {
             directory,
             sections,

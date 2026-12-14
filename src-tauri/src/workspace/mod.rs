@@ -165,7 +165,10 @@ impl Workspace {
         WorkspaceDocument {
             fields: self.engine.fields(path),
             path: path.into(),
-            hidden: published != path,
+            hidden: published != path
+                || (self.info.capabilities.metadata_visibility
+                    && inn_agent::frontmatter::publication(text.as_bytes())
+                        == inn_agent::frontmatter::Publication::Private),
             page_url: self
                 .engine
                 .page_url(self.info.site_url.as_deref(), published, &text),
@@ -218,6 +221,45 @@ impl Workspace {
         }
         entries.sort_by_cached_key(|entry| (!entry.directory, entry.name.to_lowercase()));
         Ok(entries)
+    }
+
+    // B69. Plain listing and full-text search never pay for a second metadata pass.
+    pub fn editor_entries(
+        &self,
+        directory: &str,
+    ) -> Result<Vec<(WorkspaceEntry, Option<inn_agent::frontmatter::Publication>)>> {
+        let entries = self.list(directory)?;
+        let visibility = self.info.capabilities.metadata_visibility;
+        let values = if visibility && entries.iter().any(|e| !e.directory) {
+            let path = if directory.is_empty() {
+                self.info.content_dir.clone()
+            } else {
+                self.full(directory)
+            };
+            self.store
+                .agent()
+                .and_then(|agent| agent.publications(&path))
+        } else {
+            None
+        };
+        Ok(entries
+            .into_iter()
+            .map(|entry| {
+                let state = if !visibility || entry.directory {
+                    None
+                } else {
+                    Some(
+                        values
+                            .as_ref()
+                            .and_then(|v| v.get(&entry.name))
+                            .copied()
+                            .or_else(|| self.store.publication(&self.full(&entry.path)).ok())
+                            .unwrap_or(inn_agent::frontmatter::Publication::Unknown),
+                    )
+                };
+                (entry, state)
+            })
+            .collect())
     }
 
     pub fn read(&self, path: &str) -> Result<WorkspaceDocument> {

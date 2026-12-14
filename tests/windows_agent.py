@@ -135,7 +135,8 @@ def main():
         hidden_reads = [n for op, path, n in hugo.traffic if op == "read" and path.endswith("/hidden.md")]
         assert sum(hidden_reads) == hidden_size, (hidden_size, hidden_reads)
         print("B53 Hugo hide/show read bytes:", hidden_reads)
-        assert {req["op"] for req, *_ in innk.requests} >= {"patch", "hash", "search"}
+        # B69. The folder state is collected without opening a second copy of long.md.
+        assert {req["op"] for req, *_ in innk.requests} >= {"patch", "hash", "search", "publications"}
         assert {req["op"] for req, *_ in hugo.requests} >= {"tree", "patch", "hash", "search", "copy_images"}
         assert not any(b"grep " in cmd or b"awk " in cmd or b"sha256sum" in cmd for cmd in hugo.commands)
         # A live inline preview may read the image before saving. Check transfers during

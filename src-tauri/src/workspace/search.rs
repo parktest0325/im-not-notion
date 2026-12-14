@@ -55,7 +55,8 @@ impl Workspace {
                 .as_deref()
                 .and_then(|dir| hit.path.strip_prefix(dir)?.strip_prefix('/'));
             results.push(WorkspaceMatch {
-                is_hidden: hidden_path.is_some(),
+                is_hidden: hidden_path.is_some()
+                    || (self.info.capabilities.metadata_visibility && hit.private),
                 file_path: hidden_path.unwrap_or(&hit.path).to_owned(),
                 line_num: hit.line,
                 line_text: hit.text,

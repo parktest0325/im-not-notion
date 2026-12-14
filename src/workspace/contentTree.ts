@@ -1,3 +1,4 @@
+import { publication } from "./frontmatter";
 // B46/B47, CMS-13/14. One sidebar and one set of actions for each opened connection.
 import { get, writable, type Writable } from "svelte/store";
 import { addToast, isConnected, openTabs, relativeFilePath, renameOpenTabs, selectedCursor } from "../stores";
@@ -93,7 +94,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
         if (reset) cache.clear();
         await load("/", version, all);
         if (version !== generation) return;
-        directoryStructure.set([{ name: "", type_: NodeType.Directory, is_hidden: false, children: cache.get("/") ?? [] }]);
+        directoryStructure.set([{ name: "", type_: NodeType.Directory, is_hidden: false, is_draft: false, children: cache.get("/") ?? [] }]);
         expanded.update(value => value);
       }
       isConnected.set(true);
@@ -214,7 +215,23 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     return (await api.search(query, tags, matchAll)).map(m => ({ ...m, file_path: "/" + m.file_path }));
   }
 
+  // B69. Update only the saved item. A full re-list would fetch every expanded folder.
+  const stopPublication = current.subscribe(doc => {
+    if (!site.capabilities.metadata_visibility || !doc) return;
+    const dir = parentPath("/" + doc.path);
+    const item = cache.get(dir)?.find(node => childPath(dir, node.name) === "/" + doc.path);
+    if (!item) return;
+    const hidden = doc.hidden;
+    const draft = publication(doc.text) === "draft";
+    if (item.is_hidden === hidden && item.is_draft === draft) return;
+    item.is_hidden = hidden;
+    item.is_draft = draft;
+    directoryStructure.update(value => value);
+    changes.update(n => n + 1);
+  });
+
   function dispose() {
+    stopPublication();
     closed = true;
     generation++;
     cache.clear();

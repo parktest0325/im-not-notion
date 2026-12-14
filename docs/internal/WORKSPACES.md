@@ -205,3 +205,7 @@ python tests/windows_capabilities.py
 ## CMS-34 · B68 원격 설정 조회
 
 [SettingsPopup](../../src/sidebar/SettingsPopup.svelte)의 `switchEditTab`은 PC의 연결 파일을 쓰지 않는다. 사이트나 단축키 탭에서 설정을 읽고 `saveServer`가 호출된 뒤에 작업 전환을 요청한다. [설정 서비스](../../src-tauri/src/services/config_service/preview.rs)가 조회 시점의 서버 원본과 연결 정보를 저장 시점에도 대조한다. [inspect_without_detaching](../../tests/windows_multisite.py)에서 성공, 잘못된 경로, 취소 후 편집 상태를 검사한다.
+
+## CMS-35 · B69 글 공개 범위
+
+[TopBar](../../src/topbar/TopBar.svelte)의 `toggleHidden`이 `metadata_visibility`와 `hidden_dir` 중 해당 작업에 맞는 동작을 선택한다. [saveVisibility](../../src/content/MainContent.svelte)는 헤더에서 속성만 고치고 `workspace_save`로 리비전과 변경분을 전송한다. 초안과 잘못된 값은 이 동작으로 공개할 수 없다. [editor_entries](../../src-tauri/src/workspace/mod.rs)는 폴더별 `publications` 요청을 지원하지 않는 에이전트에서 본문 앞부분을 읽는다. [실제 앱 검증](../../tests/windows_visibility.py)은 선택 사항인 `--innk` 인자로 서버 저장소를 지정하면 HTTP 응답도 확인한다.

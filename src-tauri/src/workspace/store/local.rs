@@ -64,6 +64,12 @@ impl Storage for LocalStorage {
             .collect()
     }
 
+    fn publication(&self, path: &str) -> Result<inn_agent::frontmatter::Publication> {
+        Ok(inn_agent::frontmatter::publication(fs::File::open(
+            self.root.join(path),
+        )?))
+    }
+
     fn read_file(&self, path: &str) -> Result<Vec<u8>> {
         Ok(fs::read(self.root.join(path))?)
     }

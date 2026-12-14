@@ -11,7 +11,7 @@ const vite = await createServer({
   appType: "custom",
 });
 after(() => vite.close());
-const { fields, header, updateField, valueOf, bodyStart, imageChange } = await vite.ssrLoadModule("/src/workspace/frontmatter.ts");
+const { fields, header, updateField, valueOf, bodyStart, imageChange, publication, togglePublication } = await vite.ssrLoadModule("/src/workspace/frontmatter.ts");
 // B54. Match the field keys sent by the engine integration tests.
 const hugo = ["title", "timestamp", "draft", "tags"];
 const project = ["title", "date", "visibility", "protected", "tags", "description", "id"];
@@ -396,5 +396,16 @@ test("B61 a small or hidden pane never creates a bogus scroll range", () => {
     assert.equal(scrollAt(map, 200), 0);
     assert.equal(thumbTop(map, 1), 0);
     assert.ok(map.length <= h);
+  }
+});
+
+test("B69 hide and unhide only change publication, never implicitly publish drafts", () => {
+  const text = "\uFEFF---\r\nid: abc\r\nvisibility: public # keep\r\nprotected: true\r\n---\r\nvisibility: public\r\n";
+  const hidden = togglePublication(text);
+  assert.equal(hidden, text.replace("public #", '"private" #'));
+  assert.equal(publication(hidden), "private");
+  assert.equal(publication(togglePublication(hidden)), "public");
+  for (const header of ["", "visibility: draft\n", "visibility: invalid\n", "visibility: null\n"]) {
+    assert.throws(() => togglePublication("---\ntitle: A\n" + header + "---\nbody\n"));
   }
 });

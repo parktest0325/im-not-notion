@@ -3,7 +3,7 @@
   import { Settings2 } from "lucide-svelte";
   import { session } from "../workspace/session";
   import { encodeChanges } from "./documentChanges";
-  import { bodyStart, imageChange } from "../workspace/frontmatter";
+  import { bodyStart, imageChange, togglePublication } from "../workspace/frontmatter";
   import { codeFences, dispatchWithFences, fenceLayout, previewLine, rowOffset } from "./codeFences";
   import { inlineImages, imageMarkdown, type InlineImage, type ImageFields } from "./inlineImages";
   import { imageView, imageAlignment } from "./inlineImageView";
@@ -218,15 +218,37 @@
   $: $dirty = isContentChanged;
 
   function applyProperties(next: string) {
-    if (!view) return;
     // Replace only the changed range so Ctrl+Z and the cursor remain useful.
-    const old = view.state.doc.toString();
+    const old = view?.state.doc.toString() ?? fileContent;
     if (old === next) return;
     let start = 0, end = 0;
     const common = Math.min(old.length, next.length);
     while (start < common && old[start] === next[start]) start++;
     while (end < common - start && old[old.length-end-1] === next[next.length-end-1]) end++;
-    view.dispatch({ changes: { from: start, to: old.length-end, insert: next.slice(start, next.length-end) } });
+    const change = { from: start, to: old.length-end, insert: next.slice(start, next.length-end) };
+    if (view) view.dispatch({ changes: change });
+    else {
+      pending = pending.compose(ChangeSet.of(change, old.length));
+      fileContent = next;
+      isContentChanged = true;
+      changeGen++;
+    }
+  }
+
+  // B69. Reuse the revision check, byte diff, ID validation and save errors of normal edits.
+  async function saveVisibility() {
+    if (!$current || $busy || conflictMessage || isContentChanged) return false;
+    const before = fileContent;
+    applyProperties(togglePublication(before));
+    const generation = changeGen;
+    if (await saveContent(true) !== "save_failed") return true;
+    // A failed unhide must never be retried by the autosave timer without a new action.
+    if (changeGen === generation) {
+      applyProperties(before);
+      pending = ChangeSet.empty(before.length);
+      isContentChanged = false;
+    }
+    return false;
   }
 
   function decide(next: Decision) {
@@ -833,7 +855,7 @@
 {/if}
 
 <!-- B49. The only document action in the tab strip is the properties panel. -->
-<TopBar confirmClose={() => confirmLeave(true)}>
+<TopBar {saveVisibility} confirmClose={() => confirmLeave(true)}>
   {#if $current && $current.fields.length}
     <button class="editor-icon" aria-label="글 속성" title="글 속성" aria-pressed={$properties}
       on:click={toggleProperties}><Settings2 size={15}/></button>

@@ -115,7 +115,11 @@
                     <MarkdownIcon />
                 {/if}
                 <span class="filename">{node.name}</span>
-                {#if node.is_hidden}<EyeOff size={13}/>{/if}
+                {#if node.is_hidden}
+                    <span class="publication" title="목록에서 숨긴 글"><EyeOff size={13}/>숨김</span>
+                {:else if node.is_draft}
+                    <span class="publication" title="아직 게시하지 않은 글">초안</span>
+                {/if}
             </button>
         {/if}
     </div>
@@ -157,6 +161,10 @@
     .node-name { flex:1; min-width:0; gap:6px; text-align:left; }
     .node-name :global(svg) { flex:none; }
     .folder { color:var(--folder-icon); }
+    .publication {
+        display:inline-flex; align-items:center; gap:3px; flex-shrink:0;
+        font-size:11px; font-style:normal; opacity:.88; padding-right:4px;
+    }
     .filename { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     input { min-width:0; flex:1; padding:0 4px; height:22px; }
     .menu-target, .drag-over-target > .tree-row {

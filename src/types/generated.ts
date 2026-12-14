@@ -84,6 +84,7 @@ export interface FileSystemNode {
 	name: string;
 	type_: NodeType;
 	is_hidden: boolean;
+	is_draft?: boolean;
 	children: FileSystemNode[];
 }
 
@@ -111,6 +112,7 @@ export enum ImageSyntax {
 export interface WorkspaceCapabilities {
 	section_index?: string;
 	hidden_dir?: string;
+	metadata_visibility: boolean;
 	sync_images: boolean;
 	image_syntax: ImageSyntax;
 	plugins: boolean;

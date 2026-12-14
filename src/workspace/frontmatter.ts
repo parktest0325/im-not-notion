@@ -158,3 +158,20 @@ export function updateField(doc: Header, field: Field, input: string | boolean):
   if (!header(result)) throw uneditable;
   return result;
 }
+
+// B69. A missing visibility is a draft in innk. Never promote it with the shortcut.
+export function publication(text: string) {
+  const doc = header(text);
+  if (!doc) return null;
+  const value: unknown = doc.map.has("visibility") ? doc.map.get("visibility") : "draft";
+  return value === "public" || value === "private" || value === "draft" ? value : null;
+}
+
+export function togglePublication(text: string) {
+  const doc = header(text);
+  const state: unknown = doc?.map.get("visibility");
+  if (!doc || (state !== "public" && state !== "private")) {
+    throw new Error("초안의 공개 범위는 글 속성에서 선택하세요.");
+  }
+  return updateField(doc, inputs[PostField.Visibility]!, state === "private" ? "public" : "private");
+}

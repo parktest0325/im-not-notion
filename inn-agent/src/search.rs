@@ -8,6 +8,9 @@ pub struct Hit {
     pub path: String,
     pub line: u32,
     pub text: String,
+    // B69. Optional for earlier agents and for ordinary files.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub private: bool,
 }
 
 pub struct Filter {
@@ -61,10 +64,18 @@ impl Filter {
                 return Ok(());
             }
         }
+        let publication = std::cell::OnceCell::new();
+        let private = || {
+            *publication.get_or_init(|| {
+                crate::frontmatter::publication(text.as_bytes())
+                    == crate::frontmatter::Publication::Private
+            })
+        };
         if self.query.is_empty() {
             if !self.tags.is_empty() {
                 hits.push(Hit {
                     path: path.into(),
+                    private: private(),
                     line: 1,
                     text: String::new(),
                 });
@@ -75,6 +86,7 @@ impl Filter {
             if line.to_lowercase().contains(&self.query) {
                 hits.push(Hit {
                     path: path.into(),
+                    private: private(),
                     line: u32::try_from(index + 1)?,
                     text: line.trim().into(),
                 });

@@ -45,6 +45,7 @@ trait Storage: Send {
     fn stat(&self, path: &str) -> Result<Option<Kind>>;
     fn entries(&self, path: &str) -> Result<Vec<(Option<String>, Kind)>>;
     fn read_file(&self, path: &str) -> Result<Vec<u8>>;
+    fn publication(&self, path: &str) -> Result<inn_agent::frontmatter::Publication>;
     fn publish(&self, path: &str, bytes: &[u8], expected: Option<&str>) -> Result<()>;
     fn mkdir(&self, path: &str) -> Result<()>;
     fn remove(&self, path: &str, kind: Kind) -> Result<()>;
@@ -138,6 +139,15 @@ impl Store {
             entries.push((name, kind));
         }
         Ok(entries)
+    }
+
+    // B69. Use the same link and path checks as reading a post.
+    pub(super) fn publication(&self, path: &str) -> Result<inn_agent::frontmatter::Publication> {
+        ensure!(
+            self.kind(path)? == Some(Kind::File),
+            "파일을 찾지 못했습니다."
+        );
+        self.storage.publication(path)
     }
 
     pub(super) fn read(&self, path: &str) -> Result<String> {

@@ -660,6 +660,7 @@ fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::
         innk.info.capabilities,
         WorkspaceCapabilities {
             plugins: true,
+            metadata_visibility: true,
             image_syntax: ImageSyntax::Attributes,
             ..Default::default()
         }
@@ -786,5 +787,28 @@ fn b58_hugo_bundle_and_collision_rollback() -> anyhow::Result<()> {
     let moved = editor.move_post(&saved.path, &saved.revision, "guide/index.md")?;
     assert_eq!(moved.text, text.replace("/book/", "/guide/"));
     assert_eq!(fs::read(folder.join("static/guide/index.md/b.png"))?, IMG);
+    Ok(())
+}
+
+#[test]
+fn b69_saved_visibility_drives_the_tree_and_search_without_moving_the_post() -> anyhow::Result<()> {
+    use inn_agent::frontmatter::Publication;
+    let (root, editor) = site();
+    let first = editor.create("note.md", "Test")?;
+    assert_eq!(editor.editor_entries("")?[0].1, Some(Publication::Draft));
+    let text = first.text.replace("visibility: draft", "visibility: private # keep") + "needle\n";
+    let hidden = editor.save(&first.path, &first.revision, text.clone())?;
+    assert_eq!(hidden.text, text);
+    assert!(hidden.hidden);
+    assert_eq!(editor.editor_entries("")?[0].1, Some(Publication::Private));
+    assert!(editor.search("needle", &[], false)?[0].is_hidden);
+    let public = text.replace("private", "public");
+    assert!(editor.save(&first.path, &first.revision, public.clone()).is_err());
+    assert_eq!(fs::read_to_string(root.path().join("articles/note.md"))?, text);
+    let visible = editor.save(&first.path, &hidden.revision, public)?;
+    assert_eq!(visible.path, hidden.path);
+    assert!(!visible.hidden);
+    assert_eq!(editor.editor_entries("")?[0].1, Some(Publication::Public));
+    assert!(!editor.search("needle", &[], false)?[0].is_hidden);
     Ok(())
 }

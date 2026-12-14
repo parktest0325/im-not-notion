@@ -59,6 +59,10 @@ pub enum Request {
         post: String,
         sources: Vec<String>,
     },
+    // B69. Only direct Markdown children, no article text.
+    Publications {
+        directory: String,
+    },
     Tree {
         directory: String,
         sections: Vec<String>,
@@ -76,11 +80,24 @@ pub enum Request {
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Reply {
-    Ready { protocol: u32 },
-    Revision { revision: String },
-    Matches { matches: Vec<search::Hit> },
-    Tree { entries: Vec<TreeEntry> },
-    Copied { names: Vec<Option<String>> },
+    Ready {
+        protocol: u32,
+    },
+    Revision {
+        revision: String,
+    },
+    Matches {
+        matches: Vec<search::Hit>,
+    },
+    Tree {
+        entries: Vec<TreeEntry>,
+    },
+    Publications {
+        entries: std::collections::BTreeMap<String, frontmatter::Publication>,
+    },
+    Copied {
+        names: Vec<Option<String>>,
+    },
     Conflict,
     Invalid,
     Failed,

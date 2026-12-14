@@ -37,16 +37,17 @@ impl ContentTree for Folders<'_> {
     fn list(&self, directory: &str) -> Result<Vec<FileSystemNode>> {
         Ok(self
             .workspace
-            .list(directory)?
+            .editor_entries(directory)?
             .into_iter()
-            .map(|entry| FileSystemNode {
+            .map(|(entry, state)| FileSystemNode {
                 name: entry.name,
                 type_: if entry.directory {
                     NodeType::Directory
                 } else {
                     NodeType::File
                 },
-                is_hidden: false,
+                is_hidden: state == Some(inn_agent::frontmatter::Publication::Private),
+                is_draft: state == Some(inn_agent::frontmatter::Publication::Draft),
                 children: Default::default(),
             })
             .collect())

@@ -183,6 +183,8 @@ pub struct WorkspaceCapabilities {
     pub section_index: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hidden_dir: Option<String>,
+    // B69. The hide button updates a YAML field in this engine.
+    pub metadata_visibility: bool,
     pub sync_images: bool,
     pub image_syntax: ImageSyntax,
     pub plugins: bool,

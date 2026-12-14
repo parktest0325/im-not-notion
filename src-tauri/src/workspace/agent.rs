@@ -70,6 +70,19 @@ impl Agent {
         Ok(output)
     }
 
+    // B69. An older agent can still use SFTP to read the individual headers.
+    pub fn publications(
+        &self,
+        directory: &str,
+    ) -> Option<std::collections::BTreeMap<String, inn_agent::frontmatter::Publication>> {
+        match self.request(Request::Publications {
+            directory: directory.into(),
+        }) {
+            Ok(Reply::Publications { entries }) => Some(entries),
+            _ => None,
+        }
+    }
+
     pub fn hash(&self, path: &str) -> Result<String> {
         let Reply::Revision { revision } = self.request(Request::Hash { path: path.into() })?
         else {

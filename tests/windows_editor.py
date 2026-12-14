@@ -613,14 +613,14 @@ def check_editor(ui, folder, port):
     panel = ui.page.locator("aside[aria-label='글 속성']")
     initial_top = body.bounding_box()["y"]
     expect(ui.page.locator(".document-actions")).to_have_count(0)
-    expect(top.locator(".actions button")).to_have_count(2)  # properties and site link
+    expect(top.locator(".actions button")).to_have_count(3)  # B69. properties, visibility and site link
     expect(props).to_have_attribute("aria-pressed", "false")
     props.click()
     expect(panel).to_be_visible()
     expect(props).to_have_attribute("aria-pressed", "true")
     title = panel.get_by_label("제목", exact=True)
     expect(title).to_have_value("한글")
-    expect(top.locator(".actions button")).to_have_count(2)
+    expect(top.locator(".actions button")).to_have_count(3)
     expect(top.locator('input[type="file"]')).to_have_count(0)
     for action in ("편집", "저장", "이미지", "이미지 추가"):
         expect(ui.button(action)).to_have_count(0)

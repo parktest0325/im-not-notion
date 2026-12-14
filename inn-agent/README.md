@@ -24,6 +24,7 @@ INN은 기존 SSH 연결에서 블로그의 절대경로로 `inn-agent --stdio`�
 | `hash` | `path` | `revision`과 현재 SHA-256 |
 | `patch` | `path, base, target, edits` | `revision`과 검증한 새 SHA-256 |
 | `search` | `directory, query, tags, all, innk` | `matches`에 상대경로, 줄 번호, 일치한 줄 |
+| `publications` | `directory` | B69. 직계 Markdown 파일명과 `public`, `private`, `draft`, `unknown` 상태를 반환합니다. 지원하지 않는 버전에서는 SFTP로 헤더를 읽습니다. |
 | `tree` | `directory, sections, depth` | `tree`에 Hugo 파일·폴더 경로와 정렬용 `weight, date` |
 | `copy_images` | `directory, post, sources` | `copied`에 원본 순서대로 복사된 이름 또는 `null` |
 

@@ -4,14 +4,19 @@
   import { relativeFilePath, fullFilePath, addToast, isEditingContent } from "../stores";
   import { open } from "@tauri-apps/plugin-shell";
   import TabBar from "./TabBar.svelte";
-  import { relative } from "../workspace/api";
+  import { relative, describe } from "../workspace/api";
+  import { publication } from "../workspace/frontmatter";
   import { session } from "../workspace/session";
   export let confirmClose: () => Promise<boolean>;
+  export let saveVisibility: () => Promise<boolean>;
   const { site, tree, current, busy, tabs: { active: tool } } = session();
-  const { hidden_dir: hiddenDir, section_index: index } = site.capabilities;
+  const { hidden_dir: hiddenDir, section_index: index, metadata_visibility: byField } = site.capabilities;
 
   // B48. During a tab switch neither the last document nor the homepage is the target.
   $: active = $current?.path === relative($relativeFilePath) ? $current : null;
+  // B69. The action reflects the persisted version, including edits via the properties panel.
+  $: state = byField && active ? publication(active.text) : null;
+  $: blocked = byField && state !== "public" && state !== "private";
   $: target = $relativeFilePath ? active?.page_url : site.site_url;
   $: fullFilePath.set((active?.hidden && hiddenDir ? "/" + hiddenDir : "") + $relativeFilePath);
 
@@ -28,12 +33,15 @@
     if (!active || !tree.canChange()) return;
     const wasHidden = active.hidden;
     try {
-      await tree.setHidden($relativeFilePath, wasHidden);
-      await tree.refreshList();
+      if (byField) {
+        if (blocked || !await saveVisibility()) return;
+      } else {
+        await tree.setHidden($relativeFilePath, wasHidden);
+        await tree.refreshList();
+      }
       addToast(wasHidden ? "글 숨김을 해제했습니다." : "글을 숨겼습니다.", "success");
     } catch (error) {
-      console.error("Failed to toggle hidden status:", error);
-      addToast("숨김 상태를 변경하지 못했습니다. 파일을 다시 확인해 주세요.");
+      addToast(describe(error));
     }
   }
 </script>
@@ -43,15 +51,18 @@
   {#if !$tool}
   <div class="actions">
     <slot />
-    {#if hiddenDir && active && (!index || !active.path.endsWith("/" + index))}
+    {#if (hiddenDir || byField) && active && (!index || !active.path.endsWith("/" + index))}
       <button
         on:click={toggleHidden}
-        disabled={$busy}
+        disabled={$busy || blocked}
+        title={blocked ? "글 속성에서 공개 범위를 선택하세요." : byField
+          ? active.hidden ? "목록·검색·RSS에 공개" : "목록·검색·RSS에서 숨김 · 주소로 접근 가능"
+          : undefined}
         class="vis-btn"
         class:btn-visible={!active.hidden}
         class:btn-hidden={active.hidden}
       >
-        {active.hidden ? "숨김 해제" : "숨기기"}
+        {blocked ? state === "draft" ? "초안" : "공개 범위 확인" : active.hidden ? "숨김 해제" : "숨기기"}
       </button>
     {/if}
     {#if site.site_url}

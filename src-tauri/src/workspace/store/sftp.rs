@@ -69,6 +69,12 @@ impl Storage for SftpStorage {
             .collect())
     }
 
+    fn publication(&self, path: &str) -> Result<inn_agent::frontmatter::Publication> {
+        Ok(inn_agent::frontmatter::publication(
+            self.sftp.open(self.absolute(path))?,
+        ))
+    }
+
     fn read_file(&self, path: &str) -> Result<Vec<u8>> {
         let mut data = Vec::new();
         self.sftp
