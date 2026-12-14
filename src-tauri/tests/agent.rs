@@ -43,7 +43,8 @@ fn b53_agent_workspace() -> anyhow::Result<()> {
     let basic = open("/site", false)?;
     assert_eq!(site.info.capabilities, basic.info.capabilities);
     assert!(site.info.capabilities.terminal && site.info.capabilities.file_explorer);
-    assert!(!site.info.capabilities.plugins && !site.info.capabilities.server_restart);
+    assert!(site.info.capabilities.plugins && !site.info.capabilities.server_restart);
+    assert!(!site.info.capabilities.cron);
     drop(basic);
     assert_eq!(session.timeout(), 5000);
     let doc = site.read("한글/long.md")?;

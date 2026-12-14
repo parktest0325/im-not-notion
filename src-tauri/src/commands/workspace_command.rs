@@ -1,10 +1,12 @@
 //! CMS-04, CMS-05. Keep blocking SFTP and disk I/O off the webview thread.
 use crate::services::{
     config_service,
-    file_service::{after_manual_save, FileSystemNode},
+    file_service::{after_manual_save, FileSystemNode, PostSave},
+    plugin_service::after_event,
     tree_service::{self, ContentTree},
     workspace_service::{self, OpenedWorkspace, SavedSite},
 };
+use crate::types::plugin::HookEvent;
 use anyhow::{Context, Result};
 use im_not_notion::workspace::{Conflict, Workspace, WorkspaceDocument, WorkspaceMatch};
 use serde::Serialize;
@@ -83,7 +85,7 @@ pub(super) enum ServerTool {
 }
 
 impl ServerTool {
-    fn check(self, workspace: &Workspace) -> Result<()> {
+    pub(super) fn check(self, workspace: &Workspace) -> Result<()> {
         let caps = &workspace.info.capabilities;
         let supported = match self {
             Self::Terminal => caps.terminal,
@@ -180,9 +182,12 @@ pub async fn workspace_close(state: Shared<'_>, id: String) -> Response<()> {
 async fn with_tree<T: Send + 'static>(
     state: Shared<'_>,
     id: String,
-    task: impl FnOnce(&dyn ContentTree) -> Result<T> + Send + 'static,
+    task: impl FnOnce(&Workspace, &dyn ContentTree) -> Result<T> + Send + 'static,
 ) -> Response<T> {
-    with_workspace(state, id, move |w| tree_service::with_tree(w, task)).await
+    with_workspace(state, id, move |w| {
+        tree_service::with_tree(w, |tree| task(w, tree))
+    })
+    .await
 }
 
 #[command]
@@ -191,7 +196,7 @@ pub async fn workspace_list(
     id: String,
     directory: String,
 ) -> Response<Vec<FileSystemNode>> {
-    with_tree(state, id, move |tree| tree.list(&directory)).await
+    with_tree(state, id, move |_, tree| tree.list(&directory)).await
 }
 
 // B46, CMS-13. Search has the same workspace ID check as file reads.
@@ -219,8 +224,14 @@ pub async fn workspace_move(
     directory: bool,
     revision: Option<String>,
 ) -> Response<()> {
-    with_tree(state, id, move |tree| {
-        tree.move_entry(&path, &destination, directory, revision.as_deref())
+    with_tree(state, id, move |w, tree| {
+        tree.move_entry(&path, &destination, directory, revision.as_deref())?;
+        after_event(
+            w,
+            HookEvent::AfterFileMove,
+            serde_json::json!({"src":format!("/{path}"), "dst":format!("/{destination}")}),
+        );
+        Ok(())
     })
     .await
 }
@@ -233,8 +244,14 @@ pub async fn workspace_remove(
     directory: bool,
     revision: Option<String>,
 ) -> Response<()> {
-    with_tree(state, id, move |tree| {
-        tree.remove(&path, directory, revision.as_deref())
+    with_tree(state, id, move |w, tree| {
+        tree.remove(&path, directory, revision.as_deref())?;
+        after_event(
+            w,
+            HookEvent::AfterFileDelete,
+            serde_json::json!({"path": format!("/{path}")}),
+        );
+        Ok(())
     })
     .await
 }
@@ -256,8 +273,14 @@ pub async fn workspace_create(
     directory: bool,
     title: Option<String>,
 ) -> Response<String> {
-    with_tree(state, id, move |tree| {
-        tree.create(&path, directory, title.as_deref())
+    with_tree(state, id, move |w, tree| {
+        let created = tree.create(&path, directory, title.as_deref())?;
+        after_event(
+            w,
+            HookEvent::AfterFileCreate,
+            serde_json::json!({"path":format!("/{created}")}),
+        );
+        Ok(created)
     })
     .await
 }
@@ -288,14 +311,11 @@ pub async fn workspace_save(
         let (mut document, submitted) = w.save_edits(&path, &revision, edits)?;
         let mut synced = true;
         if manual && (w.info.capabilities.sync_images || w.info.capabilities.plugins) {
-            synced = match after_manual_save(w, &document) {
-                Ok(synced) => synced,
+            match after_manual_save(w, &document) {
+                Ok(PostSave::Unchanged) => (),
+                Ok(PostSave::Reload) => document = w.read(&path)?,
                 Err(error) if error.is::<Conflict>() => return Err(error),
-                Err(_) => false,
-            };
-            if synced {
-                // The existing Hugo sync may update image references.
-                document = w.read(&path)?;
+                Ok(PostSave::Incomplete) | Err(_) => synced = false,
             }
         }
         Ok(WorkspaceSave {

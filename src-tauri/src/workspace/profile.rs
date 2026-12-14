@@ -175,6 +175,8 @@ pub struct WorkspaceCapabilities {
     pub sync_images: bool,
     pub image_sizes: bool,
     pub plugins: bool,
+    // B55. Only an opened SSH connection can confirm scheduling support.
+    pub cron: bool,
     pub server_restart: bool,
     pub terminal: bool,
     pub file_explorer: bool,

@@ -10,7 +10,9 @@ Hugo와 innk에서 탭 오른쪽의 **글 속성**을 누르면 제목과 날짜
 
 [코드 블록 편집](./docs/guide/WORKSPACES.md#코드-블록-편집) 중에는 커서가 있는 블록의 시작과 끝 표시만 보입니다. 다른 블록은 코드만 표시합니다.
 
-SSH로 연결하면 터미널과 원격 파일 탐색기를 사용할 수 있습니다. 서버 계정에서 해당 작업을 허용해야 합니다. 기존 플러그인과 Hugo 재시작은 SSH로 등록한 Hugo에서 지원합니다. [연결별 동작](./docs/internal/WORKSPACES.md)을 참고하세요.
+SSH로 연결하면 터미널과 원격 파일 탐색기를 사용할 수 있습니다. 서버 계정에서 해당 작업을 허용해야 합니다. 등록한 SSH Hugo는 재시작도 지원합니다. [연결별 동작](./docs/internal/WORKSPACES.md)을 참고하세요.
+
+[플러그인](./docs/guide/PLUGINS.md)은 SSH로 연결한 Hugo와 innk에서 사용할 수 있습니다. 설치한 작업 중 현재 사이트가 지원하는 항목만 표시합니다. innk에서는 이미지 링크 검사와 백업이 가능합니다. 수동 실행과 자동 훅은 편집기에서, 예약은 서버 계정의 cron에서 시작합니다. 예약에는 `crontab`, `flock`과 Python 3.8 이상이 필요합니다.
 
 큰 글을 SSH로 자주 수정한다면 [inn-agent](./inn-agent/README.md)를 블로그 실행 폴더에 두고 **연결 관리 → 사이트 → inn-agent로 변경분 저장 및 검색**을 켜세요. 상태바에 `inn-agent`가 나타나면 같은 글을 다시 열 때 SHA-256을 확인하고 저장할 때 변경 구간만 보냅니다. 기본값은 일반 SFTP입니다.
 
@@ -28,7 +30,7 @@ Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](htt
 | [GETTING_STARTED.md](./docs/guide/GETTING_STARTED.md) | 빌드, 설치, 실행 방법 |
 | [WORKSPACES.md](./docs/guide/WORKSPACES.md) | 서버별 사이트 연결, 초안, 글 속성, 이미지, 이동, 충돌 복구 |
 | [SERVER_SETUP.md](./docs/guide/SERVER_SETUP.md) | 기존 Hugo 서버 구성 예시 |
-| [PLUGINS.md](./docs/guide/PLUGINS.md) | Hugo 플러그인 사용 가이드 (autopush, autosquash, backup, image-link) |
+| [PLUGINS.md](./docs/guide/PLUGINS.md) | Hugo·innk 플러그인 설치, 수동 실행과 예약 |
 
 ### Internal — 내부 동작 가이드
 

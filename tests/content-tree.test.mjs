@@ -224,3 +224,20 @@ test("B54 closing while a terminal connects finishes before reopening, even afte
     else globalThis.window = original;
   }
 });
+
+test("B55 schedules carry only the active workspace, plugin name and fixed ID", async () => {
+  const { serverTools } = await vite.ssrLoadModule("/src/workspace/serverTools.ts");
+  const original = globalThis.window;
+  try {
+    const calls = [];
+    globalThis.window = { __TAURI_INTERNALS__: { invoke: async (name, args) => calls.push([name, args]) } };
+    const plugins = serverTools("workspace").plugins;
+    await plugins.register("blog-backup", "weekly-backup");
+    await plugins.unregister("blog-backup", "weekly-backup");
+    const request = {id:"workspace", name:"blog-backup", triggerId:"weekly-backup"};
+    assert.deepEqual(calls, [["register_plugin_cron",request], ["unregister_plugin_cron",request]]);
+  } finally {
+    if (original === undefined) delete globalThis.window;
+    else globalThis.window = original;
+  }
+});

@@ -123,6 +123,9 @@ fn open_remote(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
         }
     };
     workspace.info.server_id = Some(server_id.into());
+    // B55. Probe once per connection. A missing shell or cron cannot break SFTP editing.
+    workspace.info.capabilities.cron =
+        workspace.info.capabilities.plugins && super::plugin_service::cron_available();
     let opened = OpenedWorkspace {
         site: workspace.info.clone(),
         root,
@@ -362,7 +365,7 @@ mod tests {
         assert_eq!(info.site.profile, WorkspaceProfile::Innk);
         let caps = &info.site.capabilities;
         assert!(caps.terminal && caps.file_explorer && caps.image_sizes);
-        assert!(!caps.plugins && !caps.server_restart && !caps.sync_images);
+        assert!(caps.plugins && !caps.cron && !caps.server_restart && !caps.sync_images);
         assert!(caps.section_index.is_none() && caps.hidden_dir.is_none());
         assert_eq!(workspace.read("blog/same.md")?.text, "innk");
         with_tree(&workspace, |tree| {
@@ -376,7 +379,8 @@ mod tests {
         })?;
         assert!(config_service::get_hugo_config().is_err());
         assert!(crate::services::setup_service::validate_hugo_project("/site").is_err());
-        assert!(crate::services::plugin_service::list_all_plugins("", false).is_err());
+        let site = crate::services::plugin_service::PluginSite::opened(&workspace)?;
+        assert_eq!(site.context.content_dir, "content");
         let opened = serde_json::to_string(&info)?;
         for term in [
             "ssh_config",

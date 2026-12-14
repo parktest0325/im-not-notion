@@ -1,9 +1,26 @@
-use super::workspace_command::{while_closed, with_tool, Response, ServerTool, Shared};
+use super::workspace_command::{while_closed, with_workspace, Response, ServerTool, Shared};
 use crate::services::plugin_service;
+use crate::services::{
+    config_service,
+    plugin_service::{CronScheduler, PluginSite},
+};
 use crate::types::plugin::{PluginInfo, PluginResult};
 use crate::utils::IntoInvokeError;
 use serde_json::Value;
 use tauri::ipc::InvokeError;
+
+// B55. Resolve the engine and site root only while the initiating workspace is current.
+async fn with_plugins<T: Send + 'static>(
+    state: Shared<'_>,
+    id: String,
+    task: impl FnOnce(&PluginSite) -> anyhow::Result<T> + Send + 'static,
+) -> Response<T> {
+    with_workspace(state, id, move |w| {
+        ServerTool::Plugins.check(w)?;
+        task(&PluginSite::opened(w)?)
+    })
+    .await
+}
 
 #[tauri::command]
 pub async fn list_plugins(
@@ -14,10 +31,18 @@ pub async fn list_plugins(
 ) -> Response<Vec<PluginInfo>> {
     // B53. On startup the tree and plugin shortcuts share the same SSH session.
     // The settings dialog has its own temporary connection while the workspace is closed.
-    let load = move || plugin_service::list_all_plugins(&local_path, compare.unwrap_or(false));
+    let load = move |site: &PluginSite| {
+        plugin_service::list_all_plugins(site, &local_path, compare.unwrap_or(false))
+    };
     match id {
-        Some(id) => with_tool(state, id, ServerTool::Plugins, load).await,
-        None => while_closed(state, load).await,
+        Some(id) => with_plugins(state, id, load).await,
+        None => {
+            while_closed(state, move || {
+                let site = PluginSite::from_settings(config_service::get_app_config()?.cms_config)?;
+                load(&site)
+            })
+            .await
+        }
     }
 }
 
@@ -28,32 +53,32 @@ pub async fn install_plugin(
     local_path: String,
     name: String,
 ) -> Response<()> {
-    with_tool(state, id, ServerTool::Plugins, move || {
-        plugin_service::install_plugin(&local_path, &name)
+    with_plugins(state, id, move |site| {
+        plugin_service::install_plugin(site, &local_path, &name)
     })
     .await
 }
 
 #[tauri::command]
 pub async fn uninstall_plugin(state: Shared<'_>, id: String, name: String) -> Response<()> {
-    with_tool(state, id, ServerTool::Plugins, move || {
-        plugin_service::uninstall_plugin(&name)
+    with_plugins(state, id, move |site| {
+        plugin_service::uninstall_plugin(site, &name)
     })
     .await
 }
 
 #[tauri::command]
 pub async fn enable_plugin(state: Shared<'_>, id: String, name: String) -> Response<()> {
-    with_tool(state, id, ServerTool::Plugins, move || {
-        plugin_service::enable_plugin(&name)
+    with_plugins(state, id, move |site| {
+        plugin_service::enable_plugin(site, &name)
     })
     .await
 }
 
 #[tauri::command]
 pub async fn disable_plugin(state: Shared<'_>, id: String, name: String) -> Response<()> {
-    with_tool(state, id, ServerTool::Plugins, move || {
-        plugin_service::disable_plugin(&name)
+    with_plugins(state, id, move |site| {
+        plugin_service::disable_plugin(site, &name)
     })
     .await
 }
@@ -65,8 +90,8 @@ pub async fn run_plugin(
     name: String,
     input: String,
 ) -> Response<PluginResult> {
-    with_tool(state, id, ServerTool::Plugins, move || {
-        plugin_service::execute_plugin(&name, &input)
+    with_plugins(state, id, move |site| {
+        plugin_service::execute_plugin(site, &name, &input)
     })
     .await
 }
@@ -83,12 +108,10 @@ pub async fn register_plugin_cron(
     state: Shared<'_>,
     id: String,
     name: String,
-    schedule: String,
-    entry: String,
-    label: String,
+    trigger_id: String,
 ) -> Response<()> {
-    with_tool(state, id, ServerTool::Plugins, move || {
-        plugin_service::register_cron(&name, &schedule, &entry, &label)
+    with_plugins(state, id, move |site| {
+        CronScheduler(site).toggle(&name, &trigger_id, true)
     })
     .await
 }
@@ -98,23 +121,17 @@ pub async fn unregister_plugin_cron(
     state: Shared<'_>,
     id: String,
     name: String,
-    label: String,
+    trigger_id: String,
 ) -> Response<()> {
-    with_tool(state, id, ServerTool::Plugins, move || {
-        plugin_service::unregister_single_cron(&name, &label)
+    with_plugins(state, id, move |site| {
+        CronScheduler(site).toggle(&name, &trigger_id, false)
     })
     .await
 }
 
 #[tauri::command]
 pub async fn list_registered_crons(state: Shared<'_>, id: String) -> Response<Vec<String>> {
-    with_tool(
-        state,
-        id,
-        ServerTool::Plugins,
-        plugin_service::list_registered_crons,
-    )
-    .await
+    with_plugins(state, id, |site| CronScheduler(site).list()).await
 }
 
 #[tauri::command]
@@ -124,8 +141,8 @@ pub async fn pull_plugin(
     local_path: String,
     name: String,
 ) -> Response<()> {
-    with_tool(state, id, ServerTool::Plugins, move || {
-        plugin_service::pull_plugin(&local_path, &name)
+    with_plugins(state, id, move |site| {
+        plugin_service::pull_plugin(site, &local_path, &name)
     })
     .await
 }

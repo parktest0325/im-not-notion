@@ -55,9 +55,9 @@ export function serverTools(id: string) {
       run: (name: string, input: string) => call<PluginResult>("run_plugin", { name, input }),
       pull: (localPath: string, name: string) => call("pull_plugin", { localPath, name }),
       crons: () => call<string[]>("list_registered_crons"),
-      register: (name: string, schedule: string, entry: string, label: string) =>
-        call("register_plugin_cron", { name, schedule, entry, label }),
-      unregister: (name: string, label: string) => call("unregister_plugin_cron", { name, label }),
+      // B55. Read the schedule and entry from the installed manifest.
+      register: (name: string, triggerId: string) => call("register_plugin_cron", { name, triggerId }),
+      unregister: (name: string, triggerId: string) => call("unregister_plugin_cron", { name, triggerId }),
       download: (items: [string, string][]) =>
         call<({ Ok: null } | { Err: string })[]>("download_remote_files", { items }),
     },

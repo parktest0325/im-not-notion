@@ -92,9 +92,13 @@
 2. [Store](../../src-tauri/src/workspace/store.rs)는 경로와 파일 종류, 생성·교체 조건을 공통으로 확인한다. `Storage`의 [LocalStorage](../../src-tauri/src/workspace/store/local.rs)와 [SftpStorage](../../src-tauri/src/workspace/store/sftp.rs)가 실제 파일 작업을 수행한다. `Store::confirmed`와 `Store::update`는 B53의 선택적 에이전트가 있을 때 해시와 패치를 사용한다. 에이전트가 없어도 동일한 글 규칙이 적용된다.
 3. `Layout::capabilities`가 엔진 설정과 실제 접속 방식을 합친다. [세션](../../src/workspace/session.ts)은 `site.capabilities`와 작업 ID를 공유한다. [속성 양식](../../src/workspace/frontmatter.ts)은 `workspace_read`가 반환한 `fields`에서 표시 순서와 입력 방식을 정한다. Hugo의 `timestamp`와 innk의 `date`는 원문의 같은 `date` 키를 쓴다. innk 프로젝트는 카테고리·시리즈 필드를 받지 않는다. 일반 Markdown에는 양식이 없다.
 4. [workspaceApi](../../src/workspace/api.ts)는 목록·생성·이동·삭제를 같은 명령으로 요청한다. [with_tree](../../src-tauri/src/services/tree_service.rs)는 `section_index`를 기준으로 `Folders` 또는 `Sections`를 선택한다. 폴더 생성과 글 생성의 차이는 `directory`로 전달한다. 반환받은 실제 경로를 기준으로 트리와 탭을 갱신한다.
-5. [serverTools](../../src/workspace/serverTools.ts)는 작업 ID를 보관한다. [with_tool](../../src-tauri/src/commands/workspace_command.rs)이 현재 ID와 기능을 작업 잠금 안에서 확인한다. SSH의 터미널·원격 탐색기와 등록된 Hugo의 플러그인·재시작은 각각 독립된 플래그다. 플러그인의 질문에는 질문 ID로 별도 응답한다. 터미널을 닫고 다시 열 때 시작·종료 순서를 유지하고 [이전 창의 이벤트](../../src/sidebar/TerminalPopup.svelte)를 무시한다. [PTY 서비스](../../src-tauri/src/services/pty_service.rs)는 입력과 종료 대상의 작업 ID를 대조한다. 연결을 닫으면 해당 터미널과 SSH 세션을 정리하고 [재시작 상태 확인](../../src/sidebar/RebootPopup.svelte)의 타이머도 취소한다.
+5. [serverTools](../../src/workspace/serverTools.ts)는 작업 ID를 보관한다. [with_tool](../../src-tauri/src/commands/workspace_command.rs)이 현재 ID와 기능을 작업 잠금 안에서 확인한다. SSH의 터미널·원격 탐색기·플러그인·예약과 등록된 Hugo의 재시작은 각각 독립된 플래그다. 플러그인의 질문에는 질문 ID로 별도 응답한다. 터미널을 닫고 다시 열 때 시작·종료 순서를 유지하고 [이전 창의 이벤트](../../src/sidebar/TerminalPopup.svelte)를 무시한다. [PTY 서비스](../../src-tauri/src/services/pty_service.rs)는 입력과 종료 대상의 작업 ID를 대조한다. 연결을 닫으면 해당 터미널과 SSH 세션을 정리하고 [재시작 상태 확인](../../src/sidebar/RebootPopup.svelte)의 타이머도 취소한다.
 
 설정 파일과 에이전트 프로토콜은 그대로 사용한다. 내부 IPC 인자와 반환 형식이 바뀌었으므로 WebView와 Rust 실행 파일은 함께 빌드한다. [트리 명령 테스트](../../src-tauri/src/services/tree_service.rs), [엔진 계약 테스트](../../src-tauri/tests/workspace.rs), [지연 응답과 터미널 테스트](../../tests/content-tree.test.mjs)가 이 경계를 검증한다.
+
+## CMS-22 · B55 플러그인과 예약
+
+[PluginSite::opened](../../src-tauri/src/services/plugin_service/site.rs)가 사이트 정보와 설치 위치를 정한다. [with_plugins](../../src-tauri/src/commands/plugin_command.rs)는 작업 잠금 안에서 현재 연결을 검사한다. 기존 Hugo용 스크립트는 `engines`에 innk를 추가한 경우에만 innk에 보인다. [실행 순서와 예외 처리](PLUGIN.md)에 따라 서버 계정의 예약과 수동·파일 훅을 분리한다. [Linux 예약 테스트](../../tests/plugin_scheduler.py)와 [Windows 앱 테스트](../../tests/windows_plugins.py)로 검증한다.
 
 ## 설정과 세션
 

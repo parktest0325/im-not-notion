@@ -142,9 +142,9 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 
 [탐색기 명령](../../src-tauri/src/commands/transfer_command.rs)과 [화면](../../src/sidebar/FileExplorerPopup.svelte)에서 전송 대상과 충돌 처리 방식을 확인할 수 있다.
 
-## B54 · 등록된 Hugo의 플러그인
+## B54, B55 · SSH Hugo와 innk의 플러그인
 
-[플러그인 명령](../../src-tauri/src/commands/plugin_command.rs) 중 서버 작업은 현재 작업을 확인한다. `list_plugins`는 설정 창에서 작업을 열기 전에만 `id`를 생략할 수 있다.
+[플러그인 명령](../../src-tauri/src/commands/plugin_command.rs) 중 서버 작업은 현재 작업을 확인한다. `list_plugins`는 설정 창에서 작업을 열기 전에만 `id`를 생략할 수 있다. [실행 규칙](PLUGIN.md)에 따라 `capabilities.plugins`와 `capabilities.cron`을 독립적으로 확인한다.
 
 | 명령 | 매개변수 | 결과와 처리 |
 | --- | --- | --- |
@@ -153,16 +153,16 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 | `uninstall_plugin` / `enable_plugin` / `disable_plugin` | `id, name` | 제거하거나 `.disabled` 마커를 변경한다. |
 | `run_plugin` | `id, name, input` | SSH로 실행하고 `plugin:progress`와 `plugin:prompt`를 발행한 뒤 `PluginResult`를 반환한다. |
 | `respond_to_plugin_prompt` | `id, value` | 여기의 `id`는 질문 ID다. 실행 중인 작업이 응답을 기다리므로 작업 잠금을 다시 얻지 않고 해당 채널로 전달한다. |
-| `register_plugin_cron` | `id, name, schedule, entry, label` | 서버에 예약 작업을 등록한다. |
-| `unregister_plugin_cron` | `id, name, label` | 예약 작업을 해제한다. |
-| `list_registered_crons` | `id` | 등록 목록을 문자열 배열로 반환한다. |
+| `register_plugin_cron` | `id, name, triggerId` | 설치본에서 실행 경로·일정을 찾아 서버에 등록한다. |
+| `unregister_plugin_cron` | `id, name, triggerId` | 현재 사이트의 한 작업만 해제한다. |
+| `list_registered_crons` | `id` | `name:triggerId` 문자열 배열을 반환한다. 구형 Hugo는 `legacy:name:label`을 함께 인식한다. |
 | `open_plugin_in_editor` | `localPath, name` | PC의 편집기에서 로컬 디렉터리를 연다. |
 
 ## Tauri Events (Rust → Frontend)
 
 | 이벤트 이름 | Payload 타입 | 발신처 | 용도 |
 |---|---|---|---|
-| `plugin-hook-action` | `PluginAction` | `emit_hook_actions` (file_service hooks) | hook 플러그인 결과의 후속 action을 frontend에서 처리 |
+| `plugin-hook-action` | `PluginAction` | `emit_hook_actions` (저장·생성·이동·삭제 훅) | hook 플러그인 결과의 후속 action을 frontend에서 처리 |
 | `plugin:progress` | `PluginProgress` | `plugin_service::handle_progress` | 실행 중인 플러그인의 진행률 표시 |
 | `plugin:prompt` | `PluginPrompt` | `plugin_service::handle_prompt` | 사용자 응답이 필요한 플러그인 모달 표시 |
 | `transfer:progress` | `TransferProgress` | `transfer_service::emit_progress` | 파일 업로드/다운로드 진행률 |

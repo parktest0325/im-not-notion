@@ -402,8 +402,11 @@ pub fn build_file_tree(workspace: &Workspace) -> Result<Vec<FileSystemNode>> {
     Ok(sections)
 }
 
+// B55. Only reload a post if a post-save action could have changed it.
+pub enum PostSave { Unchanged, Reload, Incomplete }
+
 /// B54. Image synchronization and hooks can be enabled independently.
-pub fn after_manual_save(workspace: &Workspace, document: &WorkspaceDocument) -> Result<bool> {
+pub fn after_manual_save(workspace: &Workspace, document: &WorkspaceDocument) -> Result<PostSave> {
     if workspace.info.capabilities.sync_images {
         let (sftp, hugo_config) = sftp_and_config()?;
         // CMS-07. Do not overwrite edits made while copying external images.
@@ -418,18 +421,12 @@ pub fn after_manual_save(workspace: &Workspace, document: &WorkspaceDocument) ->
                     toast_type: "warning".to_string(),
                 }],
             }]);
-            return Ok(false);
+            return Ok(PostSave::Incomplete);
         }
     }
-    if workspace.info.capabilities.plugins {
-        if let Ok(results) = plugin_service::run_hooks(
-            HookEvent::AfterFileSave,
-            serde_json::json!({ "path": format!("/{}", document.path) }),
-        ) {
-            crate::emit_hook_actions(results);
-        }
-    }
-    Ok(true)
+    let ran = plugin_service::after_event(workspace, HookEvent::AfterFileSave,
+        serde_json::json!({ "path": format!("/{}", document.path) }));
+    Ok(if ran || workspace.info.capabilities.sync_images { PostSave::Reload } else { PostSave::Unchanged })
 }
 
 /// Hugo 새 콘텐츠 생성 (중복 이름 자동 처리)
@@ -453,12 +450,6 @@ pub fn create_content(file_path: &str) -> Result<String> {
         ),
     )?;
 
-    if let Ok(results) = plugin_service::run_hooks(
-        HookEvent::AfterFileCreate,
-        serde_json::json!({ "path": &unique_path }),
-    ) {
-        crate::emit_hook_actions(results);
-    }
 
     Ok(unique_path)
 }
@@ -470,12 +461,6 @@ pub fn remove_content(path: &str) -> Result<()> {
     let targets = [hugo_config.content_abs(path), hugo_config.hidden_abs(path)];
     try_both(targets, |p| rmrf_file(&mut sftp, Path::new(&p)))?;
 
-    if let Ok(results) = plugin_service::run_hooks(
-        HookEvent::AfterFileDelete,
-        serde_json::json!({ "path": path }),
-    ) {
-        crate::emit_hook_actions(results);
-    }
 
     Ok(())
 }
@@ -540,13 +525,6 @@ pub fn move_content(workspace: &Workspace, src: &str, dst: &str) -> Result<()> {
     }
     drop(sftp);
 
-    // === Hook ===
-    if let Ok(results) = plugin_service::run_hooks(
-        HookEvent::AfterFileMove,
-        serde_json::json!({ "src": src, "dst": dst }),
-    ) {
-        crate::emit_hook_actions(results);
-    }
 
     Ok(())
 }
@@ -658,7 +636,8 @@ pub fn move_file(sftp: &Sftp, src: &Path, dst: &Path) -> Result<()> {
 
 // 재귀적으로 모든 하위 파일(폴더) 삭제
 pub fn rmrf_file(sftp: &mut ssh2::Sftp, remote: &Path) -> Result<()> {
-    let meta = sftp.stat(remote)?;
+    // B55. Removing a plugin directory must never traverse a linked directory.
+    let meta = sftp.lstat(remote)?;
     if meta.is_dir() {
         // 재귀
         for entry in sftp.readdir(remote)? {

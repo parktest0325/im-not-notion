@@ -12,7 +12,8 @@
 - [x] **CMS-01~03** 기존 Hugo 설정을 호환하고 서버에 저장한 엔진으로 작성 규칙과 디렉터리를 결정한다.
 - [x] **CMS-04~05** 마지막 서버 연결, 로컬 TOML 판별, 작업 전환과 SFTP 글 관리를 구현한다.
 - [x] **CMS-06~08** 공통 편집기와 속성 양식, 지문 비교와 충돌 처리, 이미지 첨부와 이동을 검증한다.
-- [ ] **CMS-09~10** 플러그인별 지원 엔진을 검토하고, 기존 Hugo 전용 파일 작업의 중복을 확인한다.
+- [x] **CMS-09** 플러그인별 지원 엔진을 확인해 호환되는 작업만 연결한다.
+- [ ] **CMS-10** 구형 Hugo 사이트에서만 쓰는 섹션·숨김·이미지 처리를 실제 사이트 복사본에서 검토한다.
 - [x] **CMS-11 · B44** [Windows 테스트 패키지](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b44.md)에 두 예제 서버와 편집기를 포함한다.
 - [x] **CMS-12 · B45** [연결 메뉴와 자동 로그인](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b45.md)으로 SSH와 폴더를 등록·관리한다.
 - [x] **CMS-13 · B46** [본문 검색·태그 필터](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b46.md)로 일치한 줄로 이동한다.
@@ -24,6 +25,8 @@
 - [x] **CMS-19 · B52** [현재 코드 블록 편집](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b52.md). 커서가 있는 블록의 구분자만 표시하고 읽기와 편집 사이에 같은 코드 줄을 유지한다.
 - [x] **CMS-20 · B53** [원문 캐시와 변경분 저장](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b53.md). [inn-agent](../inn-agent/README.md)로 해시 확인, 변경 구간 적용, 검색, Hugo 섹션 목록과 서버 내부 이미지 복사를 처리한다. [SSH 전송량](../tests/loopback_agent.py)과 [Windows 앱](../tests/windows_agent.py)을 검증한다.
 - [x] **CMS-21 · B54** [엔진과 저장소, 연결별 도구 분리](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b54.md). [구현](internal/WORKSPACES.md)과 [명령](internal/IPC_API.md)을 기록하고 [Windows 연결 전환](../tests/windows_capabilities.py)으로 메뉴와 글 속성, 터미널 재실행을 확인한다.
+
+- [x] **CMS-22 · B55** [플러그인과 서버 예약](internal/PLUGIN.md). 엔진별 설치·훅·실행, 고정 예약 ID와 [실제 앱 테스트](../tests/windows_plugins.py)를 추가했다.
 
 [사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 

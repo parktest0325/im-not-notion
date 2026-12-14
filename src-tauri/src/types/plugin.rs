@@ -1,3 +1,4 @@
+use super::config::cms_config::SiteEngine;
 use serde::{Deserialize, Serialize};
 use typeshare::typeshare;
 
@@ -9,7 +10,14 @@ pub struct PluginManifest {
     pub description: String,
     pub version: String,
     pub entry: String,
+    // B55. Existing manifests predate engine selection and belong to Hugo.
+    #[serde(default = "legacy_engines")]
+    pub engines: Vec<SiteEngine>,
     pub triggers: Vec<Trigger>,
+}
+
+fn legacy_engines() -> Vec<SiteEngine> {
+    vec![SiteEngine::Hugo]
 }
 
 #[typeshare]
@@ -31,6 +39,8 @@ pub enum Trigger {
     },
     #[serde(rename = "cron")]
     Cron {
+        #[serde(default)]
+        id: Option<String>,
         schedule: String,
         label: String,
         #[serde(default)]
@@ -54,6 +64,8 @@ pub struct InputField {
     pub name: String,
     #[serde(rename = "type")]
     pub field_type: String,
+    #[serde(default)]
+    pub engines: Option<Vec<SiteEngine>>,
     pub label: String,
     pub default: Option<String>,
 }

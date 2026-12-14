@@ -1,6 +1,6 @@
 # Plugin Guide
 
-> im-not-notion 기본 제공 플러그인 사용 가이드
+> B55 · [플러그인 저장소](https://git.dongkim.dev/blog/im-not-notion-plugins/-/blob/main/README.md) · [실행 구조](../internal/PLUGIN.md)
 
 ---
 
@@ -8,7 +8,21 @@
 
 ### 설치 / 관리
 
-플러그인은 앱 Sidebar의 Plugin Panel에서 관리합니다.
+1. SSH로 연결한 Hugo 또는 innk 사이트에서 **플러그인**을 엽니다. PC에 받은 플러그인 저장소의 루트 경로를 입력하고 **Scan**을 누릅니다.
+2. 원하는 플러그인에 **Install**을 누릅니다. 서버에 설치된 스크립트는 해당 서버 계정의 권한으로 동작합니다. 신뢰할 수 있는 코드인지 확인하세요.
+3. 수동 실행 버튼을 누르거나 원하는 예약만 켭니다. 설치만으로 예약이 생기지는 않습니다. 연결 이름이 바뀌거나 INN을 꺼도 서버에 등록한 예약은 유지됩니다.
+
+| 사이트 | 제공되는 작업 |
+| --- | --- |
+| SSH로 연결한 Hugo | 기존 Hugo 작업 9종 |
+| SSH로 연결한 innk | `blog-backup`과 `verify-image-link` |
+| 로컬 Hugo·innk·Markdown | 서버 플러그인 설치와 실행은 지원하지 않음 |
+
+`inn-agent` 사용 여부와 관계없이 동작합니다. SSH 셸과 각 스크립트의 실행 환경이 필요합니다. 예약에는 서버 계정의 crontab 사용 권한, 실행 중인 cron 서비스, `flock`과 Python 3.8 이상의 `fcntl`이 필요합니다. 예약 기능을 사용할 수 없어도 수동 실행과 훅은 이용할 수 있습니다.
+
+업로드와 내려받기는 대상 폴더의 일반 파일을 교체합니다. 이름이 점으로 시작하는 숨김 파일과 폴더는 PC와 서버에서 각각 보존합니다. Python 캐시인 `__pycache__`는 동기화하지 않습니다.
+
+예약 시간은 서버의 cron 설정을 따릅니다. 등록·해제할 때는 플러그인에 표시된 일정과 사이트를 확인하세요. 시간이 바뀌는 업데이트는 해당 스위치를 끄고 설치한 뒤 다시 켭니다. 비활성화하거나 제거하면 해당 플러그인의 예약을 함께 해제합니다. 표를 읽지 못하면 오류가 표시됩니다. 서버 도구와 계정 권한을 복구한 뒤 패널을 다시 열어 확인하세요.
 
 | 동작 | 방법 |
 |------|------|
@@ -32,7 +46,7 @@
 └── wayback/
 ```
 
-각 폴더에 `plugin.json` + `main.py`.
+위는 기존 Hugo 설치 위치입니다. innk는 `~/.inn_plugins/sites.d/<사이트 ID>/<플러그인>/`에 따로 설치합니다. 각 폴더에는 `plugin.json`과 실행 파일이 있습니다. 활성화한 예약의 설명과 실행기는 `~/.inn_plugins/jobs.d/<사이트 ID>/`에 있습니다.
 
 ### 사전 요구사항
 
@@ -40,7 +54,7 @@
 |----------|------------|
 | git-autopush | git |
 | git-autosquash | git |
-| blog-backup | tar |
+| blog-backup | Hugo는 tar, innk는 Python 3.11 이상 또는 tomli와 sqlite3 |
 | verify-image-link | python3 |
 | fix-image-link | python3, requests (외부 URL 다운로드 시) |
 | deploy-theme | git |
@@ -162,7 +176,7 @@ git push --force-with-lease origin HEAD
 
 ## 4. blog-backup — 블로그 백업
 
-Hugo 사이트를 tar.gz로 압축 백업합니다.
+Hugo는 사이트를 통째로 압축합니다. innk는 실행 폴더 아래의 설정 파일, 글과 첨부, 선택한 테마, 설정에 지정한 SQLite DB를 저장합니다. DB는 SQLite 백업 API로 복사하고 무결성을 확인합니다. 백업에는 비공개 글과 설정이 포함되므로 외부에 공개하지 마세요. 서버의 환경 변수와 외부 경로는 별도로 관리합니다.
 
 ### 트리거
 
@@ -175,11 +189,13 @@ Hugo 사이트를 tar.gz로 압축 백업합니다.
 
 | 옵션 | 기본값 | 설명 |
 |------|--------|------|
-| Include .git directory | true | .git 폴더 포함 여부 |
-| Include themes directory | true | themes 폴더 포함 여부 |
+| Include .git directory | true | Hugo에서만 .git 폴더 포함 여부 선택 |
+| Include themes directory | true | Hugo의 themes 폴더 또는 innk의 활성 테마 포함 여부 |
 | Keep recent N backups | 5 | 최근 N개만 유지 (0 = 전부 유지) |
 
 ### 백업 위치
+
+innk는 `~/inn_backups/innk/<사이트 ID>/`에서 사이트별로 관리합니다. **Download Backups**로 기존 파일을 선택할 수 있습니다. 예약 실행은 테마를 포함하고 최근 5개를 유지합니다. 아래는 Hugo의 기존 위치입니다.
 
 ```
 ~/inn_backups/
@@ -196,7 +212,9 @@ Hugo 사이트를 tar.gz로 압축 백업합니다.
 
 ## 5. verify-image-link — 이미지 링크 검증
 
-전체 게시글과 이미지를 스캔하여 문제를 **리포트**합니다 (수정 없음).
+글과 이미지 파일을 읽어 결과를 표시합니다. 원문은 수정하지 않습니다.
+
+innk는 `글이름.assets/`, `index.md` 옆 파일과 `images/`를 검사합니다. `ok`, `missing`, `unsupported`, `external`로 구분합니다. 외부 HTTPS 주소를 열지 않으며 코드 예시와 일반적인 참조형 링크를 구분합니다. 아래의 다섯 가지 분류와 자동 수정 플러그인은 Hugo용입니다.
 
 ### 트리거
 

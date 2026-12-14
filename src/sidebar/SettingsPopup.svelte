@@ -216,7 +216,7 @@
     } catch (_) {}
   }
 
-  $: if (view === "edit" && editTab === "shortcuts" && !editingServer?.local && config.cms_config.engine === SiteEngine.Hugo) {
+  $: if (view === "edit" && editTab === "shortcuts" && !editingServer?.local) {
     loadPluginShortcuts();
   }
 

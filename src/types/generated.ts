@@ -96,6 +96,7 @@ export interface FsEntry {
 export interface InputField {
 	name: string;
 	type: string;
+	engines?: SiteEngine[];
 	label: string;
 	default?: string;
 }
@@ -106,6 +107,7 @@ export interface WorkspaceCapabilities {
 	sync_images: boolean;
 	image_sizes: boolean;
 	plugins: boolean;
+	cron: boolean;
 	server_restart: boolean;
 	terminal: boolean;
 	file_explorer: boolean;
@@ -148,6 +150,7 @@ export type Trigger =
 	priority?: number;
 }}
 	| { type: "cron", content: {
+	id?: string;
 	schedule: string;
 	label: string;
 	priority?: number;
@@ -159,6 +162,7 @@ export interface PluginManifest {
 	description: string;
 	version: string;
 	entry: string;
+	engines: SiteEngine[];
 	triggers: Trigger[];
 }
 

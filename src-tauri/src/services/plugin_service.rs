@@ -1,32 +1,62 @@
-use std::path::Path;
-use std::io::{prelude::*, BufReader};
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock, mpsc};
-use std::time::Duration;
-use sha2::{Sha256, Digest};
-use anyhow::{Result, Context, anyhow, bail};
+use crate::services::ssh_service::{
+    execute_ssh_command_checked, get_channel_session, get_server_home_path, get_sftp_session,
+};
+use crate::utils::shell::quote;
+use anyhow::{anyhow, bail, ensure, Context, Result};
+use im_not_notion::workspace::Workspace;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use ssh2::Channel;
+use std::collections::HashMap;
+use std::io::{prelude::*, BufReader};
+use std::path::Path;
+use std::sync::{mpsc, Mutex, OnceLock};
+use std::time::Duration;
 use tauri::Emitter;
-use crate::services::ssh_service::{get_channel_session, get_sftp_session, execute_ssh_command, execute_ssh_command_checked, get_server_home_path};
-use crate::services::config_service::get_hugo_config;
+mod scheduler;
+mod site;
 use crate::services::file_service::{mkdir_recursive, rmrf_file};
 use crate::types::plugin::*;
+pub use scheduler::{cron_available, CronScheduler};
+use site::parse_manifest;
+pub(crate) use site::PluginSite;
 
-const PLUGIN_DIR: &str = "$HOME/.inn_plugins";
-
-/// ~ 를 실제 홈 경로로 치환
-fn resolve_plugin_dir() -> Result<String> {
-    get_hugo_config()?;
+fn resolve_plugin_dir(site: &PluginSite) -> Result<String> {
     let home = get_server_home_path()?;
-    Ok(format!("{}/.inn_plugins", home))
+    ensure!(
+        home.starts_with('/') && !home.contains(['\n', '\r']),
+        "플러그인 홈을 확인하세요."
+    );
+    Ok(format!(
+        "{}/{}",
+        home.trim_end_matches('/'),
+        site.directory()
+    ))
+}
+
+// B55. Only the installed manifest may authorize an action.
+fn installed(site: &PluginSite, name: &str, enabled: bool) -> Result<PluginManifest> {
+    validate_plugin_name(name)?;
+    let dir = format!("\"$HOME/{}/{}\"", site.directory(), name);
+    let guard = if enabled {
+        format!("test ! -e {dir}/.disabled && ")
+    } else {
+        String::new()
+    };
+    let mut channel = get_channel_session()?;
+    let raw = execute_ssh_command_checked(&mut channel, &format!("{guard}cat {dir}/plugin.json"))
+        .context("설치된 플러그인의 활성 상태와 설정을 확인하세요.")?;
+    let manifest = parse_manifest(name, &raw)?;
+    site.require(&manifest)?;
+    Ok(manifest)
 }
 
 /// 플러그인 이름 검증: 셸 명령/로컬·원격 경로에 그대로 삽입되므로
 /// 알파벳/숫자로 시작하는 [A-Za-z0-9_-]만 허용 (`..`, 따옴표, 공백 차단)
 fn validate_plugin_name(name: &str) -> Result<()> {
     let mut chars = name.chars();
-    let valid = matches!(chars.next(), Some(c) if c.is_ascii_alphanumeric())
+    let valid = name.len() <= 128
+        && matches!(chars.next(), Some(c) if c.is_ascii_alphanumeric())
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
     if !valid {
         bail!("Invalid plugin name: {:?}", name);
@@ -39,8 +69,11 @@ fn validate_plugin_entry(entry: &str) -> Result<()> {
     let valid = !entry.is_empty()
         && !entry.starts_with('/')
         && entry.split('/').all(|c| {
-            !c.is_empty() && c != ".." && c != "."
-                && c.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '.' || ch == '-' || ch == '_')
+            !c.is_empty()
+                && c != ".."
+                && c != "."
+                && c.chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '.' || ch == '-' || ch == '_')
         });
     if !valid {
         bail!("Invalid plugin entry: {:?}", entry);
@@ -48,50 +81,16 @@ fn validate_plugin_entry(entry: &str) -> Result<()> {
     Ok(())
 }
 
-/// cron 표현식 검증: `@daily` 형태 또는 5필드([0-9A-Za-z*/,-])만 허용
-fn validate_cron_schedule(schedule: &str) -> Result<()> {
-    let s = schedule.trim();
-    if let Some(keyword) = s.strip_prefix('@') {
-        if !keyword.is_empty() && keyword.chars().all(|c| c.is_ascii_alphanumeric()) {
-            return Ok(());
-        }
-        bail!("Invalid cron schedule: {:?}", schedule);
-    }
-    let fields: Vec<&str> = s.split_whitespace().collect();
-    let valid = fields.len() == 5
-        && fields.iter().all(|f| {
-            f.chars().all(|c| c.is_ascii_alphanumeric() || "*/,-".contains(c))
-        });
-    if !valid {
-        bail!("Invalid cron schedule: {:?}", schedule);
-    }
-    Ok(())
-}
-
-/// cron 라벨 검증: 마커/grep 패턴에 들어가므로 [A-Za-z0-9_-]만 허용
-fn validate_cron_label(label: &str) -> Result<()> {
-    let valid = !label.is_empty()
-        && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    if !valid {
-        bail!("Invalid cron label: {:?}", label);
-    }
-    Ok(())
-}
-
-// ============================================================
-// 조회
-// ============================================================
-
 // B53. Hook lookup and shortcut discovery only need enabled manifests.
 // Hashing every file in every plugin is useful only for a local sync comparison.
-fn plugin_listing(compare: bool) -> String {
+fn plugin_listing(dir: &str, compare: bool) -> String {
     let digest = if compare {
-        "hash=$(cd \"$dir\" && find . -type f ! -path '*/.*' | while IFS= read -r f; do printf '%s  %s\\n' \"$(tr -d '\\r' < \"$f\" | sha256sum | head -c 64)\" \"$f\"; done | sort | sha256sum | awk '{print $1}')"
+        "hash=$(cd \"$dir\" && find . -type f ! -path '*/.*' ! -path '*/__pycache__/*' | while IFS= read -r f; do printf '%s  %s\\n' \"$(tr -d '\\r' < \"$f\" | sha256sum | head -c 64)\" \"$f\"; done | sort | sha256sum | awk '{print $1}')"
     } else {
         "hash=''"
     };
     format!(
-        "for d in {0}/*/plugin.json; do \
+        "for d in \"$HOME/{0}\"/*/plugin.json; do \
             [ -f \"$d\" ] || continue; \
             dir=$(dirname \"$d\"); \
             name=$(basename \"$dir\"); \
@@ -99,32 +98,43 @@ fn plugin_listing(compare: bool) -> String {
             [ -f \"$dir/.disabled\" ] && disabled=\"true\"; \
             {digest}; \
             echo \"---ENTRY---\"; \
+            echo \"$name\"; \
             echo \"$disabled\"; \
             echo \"$hash\"; \
             cat \"$d\"; \
         done",
-        PLUGIN_DIR
+        dir
     )
 }
 
-fn discover_server_plugins(compare: bool) -> Result<Vec<(PluginManifest, bool, String)>> {
+fn discover_server_plugins(
+    site: &PluginSite,
+    compare: bool,
+) -> Result<Vec<(PluginManifest, bool, String)>> {
     let mut channel = get_channel_session()?;
-    let cmd = plugin_listing(compare);
-    let output = execute_ssh_command(&mut channel, &cmd)?;
+    let cmd = plugin_listing(&site.directory(), compare);
+    let output = execute_ssh_command_checked(&mut channel, &cmd)?;
 
     let mut plugins = Vec::new();
     for chunk in output.split("---ENTRY---") {
         let trimmed = chunk.trim();
-        if trimmed.is_empty() { continue; }
+        if trimmed.is_empty() {
+            continue;
+        }
 
-        // 첫 줄: disabled, 둘째 줄: hash, 나머지: plugin.json
-        let mut lines = trimmed.splitn(3, '\n');
+        let mut lines = trimmed.splitn(4, '\n');
+        let name = lines.next().unwrap_or("").trim();
         let disabled_str = lines.next().unwrap_or("false").trim();
         let hash_str = lines.next().unwrap_or("").trim().to_string();
         let json_str = lines.next().unwrap_or("").trim();
 
-        if json_str.is_empty() { continue; }
-        if let Ok(manifest) = serde_json::from_str::<PluginManifest>(json_str) {
+        if json_str.is_empty() {
+            continue;
+        }
+        if let Ok(manifest) = parse_manifest(name, json_str) {
+            if !site.supports(&manifest) {
+                continue;
+            }
             let enabled = disabled_str != "true";
             plugins.push((manifest, enabled, hash_str));
         }
@@ -133,7 +143,7 @@ fn discover_server_plugins(compare: bool) -> Result<Vec<(PluginManifest, bool, S
 }
 
 /// 로컬 플러그인 디렉토리에서 manifest 목록 읽기
-fn discover_local_plugins(local_path: &str) -> Result<Vec<PluginManifest>> {
+fn discover_local_plugins(site: &PluginSite, local_path: &str) -> Result<Vec<PluginManifest>> {
     let local = Path::new(local_path);
     if !local.is_dir() {
         return Ok(Vec::new());
@@ -142,16 +152,24 @@ fn discover_local_plugins(local_path: &str) -> Result<Vec<PluginManifest>> {
     let mut plugins = Vec::new();
     for entry in std::fs::read_dir(local)? {
         let entry = entry?;
-        if !entry.file_type()?.is_dir() { continue; }
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
         let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') { continue; }
+        if name.starts_with('.') || name == "__pycache__" {
+            continue;
+        }
 
         let json_path = entry.path().join("plugin.json");
-        if !json_path.exists() { continue; }
+        if !json_path.exists() {
+            continue;
+        }
 
         if let Ok(data) = std::fs::read_to_string(&json_path) {
-            if let Ok(manifest) = serde_json::from_str::<PluginManifest>(&data) {
-                plugins.push(manifest);
+            if let Ok(manifest) = parse_manifest(&name, &data) {
+                if site.supports(&manifest) {
+                    plugins.push(manifest);
+                }
             }
         }
     }
@@ -164,20 +182,30 @@ fn compute_local_hash(plugin_dir: &Path) -> String {
     let mut entries: Vec<(String, String)> = Vec::new(); // (hash, relative_path)
 
     fn walk(dir: &Path, base: &Path, out: &mut Vec<(String, String)>) {
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
         for entry in rd.flatten() {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') { continue; } // skip hidden
+            if name.starts_with('.') || name == "__pycache__" {
+                continue;
+            } // skip hidden
+            if path.is_symlink() {
+                continue;
+            }
             if path.is_dir() {
                 walk(&path, base, out);
             } else if path.is_file() {
-                let Ok(raw) = std::fs::read(&path) else { continue };
+                let Ok(raw) = std::fs::read(&path) else {
+                    continue;
+                };
                 // Strip \r to normalize CRLF→LF (matches server tr -d '\r')
                 let normalized: Vec<u8> = raw.into_iter().filter(|&b| b != b'\r').collect();
                 let hash = format!("{:x}", Sha256::digest(&normalized));
                 // Relative path with forward slashes (matches server `find .`)
-                let rel = path.strip_prefix(base)
+                let rel = path
+                    .strip_prefix(base)
                     .map(|p| format!("./{}", p.to_string_lossy().replace('\\', "/")))
                     .unwrap_or_default();
                 out.push((hash, rel));
@@ -186,10 +214,13 @@ fn compute_local_hash(plugin_dir: &Path) -> String {
     }
 
     walk(plugin_dir, plugin_dir, &mut entries);
-    if entries.is_empty() { return String::new(); }
+    if entries.is_empty() {
+        return String::new();
+    }
 
     // Format like sha256sum output: "hash  filename\n", sort, then hash the whole thing
-    let mut lines: Vec<String> = entries.into_iter()
+    let mut lines: Vec<String> = entries
+        .into_iter()
         .map(|(h, p)| format!("{}  {}", h, p))
         .collect();
     lines.sort();
@@ -198,10 +229,13 @@ fn compute_local_hash(plugin_dir: &Path) -> String {
 }
 
 /// 로컬 + 서버 플러그인 병합 리스트
-pub fn list_all_plugins(local_path: &str, compare: bool) -> Result<Vec<PluginInfo>> {
-    get_hugo_config()?;
-    let server_plugins = discover_server_plugins(compare && !local_path.is_empty()).unwrap_or_default();
-    let local_plugins = discover_local_plugins(local_path).unwrap_or_default();
+pub fn list_all_plugins(
+    site: &PluginSite,
+    local_path: &str,
+    compare: bool,
+) -> Result<Vec<PluginInfo>> {
+    let server_plugins = discover_server_plugins(site, compare && !local_path.is_empty())?;
+    let local_plugins = discover_local_plugins(site, local_path)?;
 
     // 서버 플러그인을 name → (manifest, enabled, hash) 맵으로
     let mut server_map: HashMap<String, (PluginManifest, bool, String)> = HashMap::new();
@@ -216,16 +250,16 @@ pub fn list_all_plugins(local_path: &str, compare: bool) -> Result<Vec<PluginInf
     // 로컬 플러그인 우선 순회
     for local_manifest in &local_plugins {
         seen.insert(local_manifest.name.clone());
-        if let Some((_, enabled, server_hash)) = server_map.get(&local_manifest.name) {
+        if let Some((remote, enabled, server_hash)) = server_map.get(&local_manifest.name) {
             let local_hash = if compare {
                 compute_local_hash(&Path::new(local_path).join(&local_manifest.name))
             } else {
                 String::new()
             };
-            let synced = !local_hash.is_empty() && !server_hash.is_empty()
-                && local_hash == *server_hash;
+            let synced =
+                !local_hash.is_empty() && !server_hash.is_empty() && local_hash == *server_hash;
             result.push(PluginInfo {
-                manifest: local_manifest.clone(),
+                manifest: remote.clone(),
                 local: true,
                 installed: true,
                 enabled: *enabled,
@@ -255,6 +289,9 @@ pub fn list_all_plugins(local_path: &str, compare: bool) -> Result<Vec<PluginInf
         }
     }
 
+    for item in &mut result {
+        site.visible_fields(&mut item.manifest);
+    }
     Ok(result)
 }
 
@@ -262,61 +299,117 @@ pub fn list_all_plugins(local_path: &str, compare: bool) -> Result<Vec<PluginInf
 // Install / Uninstall
 // ============================================================
 
-/// 로컬 플러그인 하나를 서버에 설치 (tar 압축 → 단일 업로드 → 서버 해제)
-pub fn install_plugin(local_path: &str, plugin_name: &str) -> Result<()> {
-    validate_plugin_name(plugin_name)?;
-    let sftp = get_sftp_session()?;
-    let remote_base = resolve_plugin_dir()?;
+// B55. Fully validate a replacement before moving aside the installed copy.
+fn check_folder(site: &PluginSite, name: &str, dir: &Path) -> Result<PluginManifest> {
+    ensure!(
+        dir.symlink_metadata()?.is_dir(),
+        "플러그인 폴더를 확인하세요."
+    );
+    let manifest = parse_manifest(name, &std::fs::read_to_string(dir.join("plugin.json"))?)?;
+    site.require(&manifest)?;
+    let entry = dir.join(&manifest.entry);
+    ensure!(
+        entry.symlink_metadata()?.is_file()
+            && entry.canonicalize()?.starts_with(dir.canonicalize()?),
+        "플러그인 실행 파일을 확인하세요."
+    );
+    Ok(manifest)
+}
 
-    let local_dir = Path::new(local_path).join(plugin_name);
-    if !local_dir.is_dir() {
-        anyhow::bail!("Plugin not found locally: {}", plugin_name);
-    }
-
-    // 1. 로컬에서 tar.gz 생성
-    let tar_data = create_tar_gz(&local_dir)?;
-
-    // 2. 서버에 tar.gz 업로드
-    let remote_tar = format!("{}/{}.tar.gz", remote_base, plugin_name);
-    mkdir_recursive(&sftp, Path::new(&remote_base))?;
-    let mut remote_file = sftp.create(Path::new(&remote_tar))?;
-    remote_file.write_all(&tar_data)?;
-
-    // 3. 서버에서 기존 폴더 삭제 → 압축 해제 → tar.gz 삭제
-    let remote_dir = format!("{}/{}", remote_base, plugin_name);
-    let mut channel = get_channel_session()?;
-    execute_ssh_command_checked(
-        &mut channel,
-        &format!(
-            "rm -rf '{}' && mkdir -p '{}' && tar -xzf '{}' -C '{}' && rm -f '{}' && find '{}' -type f \\( -name '*.py' -o -name '*.sh' -o -name '*.json' \\) -exec sed -i 's/\\r$//' {{}} +",
-            remote_dir, remote_dir, remote_tar, remote_dir, remote_tar, remote_dir
-        ),
-    )?;
-
-    // 4. 실행 권한 부여
-    let json_path = local_dir.join("plugin.json");
-    if let Ok(data) = std::fs::read_to_string(&json_path) {
-        if let Ok(manifest) = serde_json::from_str::<PluginManifest>(&data) {
-            let mut ch = get_channel_session()?;
-            let _ = execute_ssh_command(
-                &mut ch,
-                &format!("chmod +x {}/{}", remote_dir, manifest.entry),
+fn exists(sftp: &ssh2::Sftp, path: &str) -> Result<bool> {
+    match sftp.lstat(Path::new(path)) {
+        Ok(meta) => {
+            ensure!(
+                meta.is_dir() || meta.is_file(),
+                "플러그인 경로를 확인하세요."
             );
+            Ok(true)
         }
+        Err(e) if e.code() == ssh2::ErrorCode::SFTP(2) => Ok(false),
+        Err(e) => Err(e.into()),
     }
+}
 
-    Ok(())
+pub fn install_plugin(site: &PluginSite, local_path: &str, plugin_name: &str) -> Result<()> {
+    validate_plugin_name(plugin_name)?;
+    ensure!(!local_path.is_empty(), "플러그인 폴더를 지정하세요.");
+    let local = Path::new(local_path).join(plugin_name);
+    let manifest = check_folder(site, plugin_name, &local)?;
+    let tar_data = create_tar_gz(&local)?;
+    let mut sftp = get_sftp_session()?;
+    let root = resolve_plugin_dir(site)?;
+    let dest = format!("{root}/{plugin_name}");
+    let temp = format!("{root}/.stage-{}", uuid::Uuid::new_v4());
+    let stage = format!("{temp}/new");
+    let old = format!("{temp}/previous");
+    let archive = format!("{temp}/install.tar.gz");
+    mkdir_recursive(&sftp, Path::new(&root))?;
+    sftp.mkdir(Path::new(&temp), 0o700)?;
+    let result = (|| -> Result<()> {
+        let replacing = exists(&sftp, &dest)?;
+        if replacing {
+            let previous = installed(site, plugin_name, false)?;
+            CronScheduler(site).check_replacement(&previous, &manifest)?;
+        }
+        sftp.create(Path::new(&archive))?.write_all(&tar_data)?;
+        sftp.mkdir(Path::new(&stage), 0o700)?;
+        let mut channel = get_channel_session()?;
+        execute_ssh_command_checked(&mut channel, &format!(
+            "tar -xzf {} -C {} && find {} -type f \\( -name '*.py' -o -name '*.sh' -o -name '*.json' \\) -exec sed -i 's/\\r$//' {{}} + && chmod +x {}",
+            quote(&archive),quote(&stage),quote(&stage),quote(&format!("{stage}/{}",manifest.entry))
+        ))?;
+        if replacing {
+            // Keep the remote .disabled marker and private settings on that host.
+            let mut copy = get_channel_session()?;
+            let script = include_str!("plugin_service/preserve.sh").replace("\r\n", "\n");
+            execute_ssh_command_checked(
+                &mut copy,
+                &format!(
+                    "sh -c {} sh {} {}",
+                    quote(&script),
+                    quote(&dest),
+                    quote(&stage)
+                ),
+            )
+            .context("서버의 숨김 파일을 보존하지 못했습니다. 기존 설치를 유지합니다.")?;
+            sftp.rename(
+                Path::new(&dest),
+                Path::new(&old),
+                Some(ssh2::RenameFlags::empty()),
+            )?;
+        }
+        if let Err(error) = sftp.rename(
+            Path::new(&stage),
+            Path::new(&dest),
+            Some(ssh2::RenameFlags::empty()),
+        ) {
+            if replacing {
+                sftp.rename(
+                    Path::new(&old),
+                    Path::new(&dest),
+                    Some(ssh2::RenameFlags::empty()),
+                )
+                .with_context(|| format!("이전 플러그인은 {old}에 있습니다."))?;
+            }
+            return Err(error.into());
+        }
+        Ok(())
+    })();
+    // Never clean up a backup if the server rejected a rollback.
+    if result.is_ok() || matches!(exists(&sftp, &old), Ok(false)) {
+        rmrf_file(&mut sftp, Path::new(&temp))?;
+    }
+    result
 }
 
 /// 서버에서 플러그인 삭제
-pub fn uninstall_plugin(plugin_name: &str) -> Result<()> {
-    validate_plugin_name(plugin_name)?;
+pub fn uninstall_plugin(site: &PluginSite, plugin_name: &str) -> Result<()> {
+    let manifest = installed(site, plugin_name, false)?;
+    CronScheduler(site).remove_all(&manifest)?;
     let mut sftp = get_sftp_session()?;
-    let remote_dir = format!("{}/{}", resolve_plugin_dir()?, plugin_name);
+    let remote_dir = format!("{}/{}", resolve_plugin_dir(site)?, plugin_name);
     rmrf_file(&mut sftp, Path::new(&remote_dir))?;
 
-    // cron도 함께 제거
-    let _ = unregister_cron(plugin_name);
     Ok(())
 }
 
@@ -325,25 +418,33 @@ pub fn uninstall_plugin(plugin_name: &str) -> Result<()> {
 // ============================================================
 
 /// 플러그인 활성화 (.disabled 마커 제거)
-pub fn enable_plugin(plugin_name: &str) -> Result<()> {
-    validate_plugin_name(plugin_name)?;
+pub fn enable_plugin(site: &PluginSite, plugin_name: &str) -> Result<()> {
+    let manifest = installed(site, plugin_name, false)?;
     let sftp = get_sftp_session()?;
-    let marker = format!("{}/{}/.disabled", resolve_plugin_dir()?, plugin_name);
+    let marker = format!("{}/{}/.disabled", resolve_plugin_dir(site)?, plugin_name);
+    if exists(&sftp, &marker)? {
+        // Retry a previously failed cleanup before allowing a stale job to start again.
+        CronScheduler(site).remove_all(&manifest)?;
+    }
     // 파일이 있으면 삭제, 없으면 무시
-    let _ = sftp.unlink(Path::new(&marker));
+    match sftp.unlink(Path::new(&marker)) {
+        Ok(()) => {}
+        Err(e) if e.code() == ssh2::ErrorCode::SFTP(2) => {}
+        Err(e) => return Err(e.into()),
+    }
     Ok(())
 }
 
 /// 플러그인 비활성화 (.disabled 마커 생성)
-pub fn disable_plugin(plugin_name: &str) -> Result<()> {
-    validate_plugin_name(plugin_name)?;
+pub fn disable_plugin(site: &PluginSite, plugin_name: &str) -> Result<()> {
+    let manifest = installed(site, plugin_name, false)?;
     let sftp = get_sftp_session()?;
-    let marker = format!("{}/{}/.disabled", resolve_plugin_dir()?, plugin_name);
+    let marker = format!("{}/{}/.disabled", resolve_plugin_dir(site)?, plugin_name);
     let mut file = sftp.create(Path::new(&marker))?;
     file.write_all(b"")?;
 
     // cron도 함께 해제
-    let _ = unregister_cron(plugin_name);
+    CronScheduler(site).remove_all(&manifest)?;
     Ok(())
 }
 
@@ -370,7 +471,9 @@ fn pending_prompts() -> &'static Mutex<HashMap<String, mpsc::Sender<Value>>> {
 pub fn respond_to_prompt(id: &str, value: Value) -> Result<()> {
     let tx = pending_prompts().lock().unwrap().remove(id);
     match tx {
-        Some(tx) => tx.send(value).map_err(|_| anyhow!("prompt receiver dropped")),
+        Some(tx) => tx
+            .send(value)
+            .map_err(|_| anyhow!("prompt receiver dropped")),
         None => bail!("no pending prompt with id {}", id),
     }
 }
@@ -387,49 +490,82 @@ fn handle_progress(plugin: &str, msg: &Value) {
         phase: msg.get("phase").and_then(|v| v.as_str()).map(String::from),
         current: msg.get("current").and_then(|v| v.as_f64()),
         total: msg.get("total").and_then(|v| v.as_f64()),
-        message: msg.get("message").and_then(|v| v.as_str()).map(String::from),
+        message: msg
+            .get("message")
+            .and_then(|v| v.as_str())
+            .map(String::from),
     };
     emit_to_frontend("plugin:progress", &progress);
 }
 
 fn parse_prompt(plugin: &str, msg: &Value) -> Result<PluginPrompt> {
-    let id = msg.get("id").and_then(|v| v.as_str())
-        .ok_or_else(|| anyhow!("prompt missing id"))?.to_string();
-    let kind_str = msg.get("kind").and_then(|v| v.as_str()).unwrap_or("confirm");
+    let id = msg
+        .get("id")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| anyhow!("prompt missing id"))?
+        .to_string();
+    let kind_str = msg
+        .get("kind")
+        .and_then(|v| v.as_str())
+        .unwrap_or("confirm");
     let kind = match kind_str {
         "confirm" => PromptKind::Confirm,
         "select" => PromptKind::Select,
         "input" => PromptKind::Input,
         other => bail!("unknown prompt kind: {}", other),
     };
-    let items: Vec<PromptItem> = msg.get("items")
+    let items: Vec<PromptItem> = msg
+        .get("items")
         .and_then(|v| v.as_array())
-        .map(|arr| arr.iter().filter_map(|x| {
-            let value = x.get("value").and_then(|v| v.as_str())?.to_string();
-            let label = x.get("label").and_then(|v| v.as_str())
-                .unwrap_or(&value).to_string();
-            let description = x.get("description").and_then(|v| v.as_str()).map(String::from);
-            Some(PromptItem { value, label, description })
-        }).collect())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| {
+                    let value = x.get("value").and_then(|v| v.as_str())?.to_string();
+                    let label = x
+                        .get("label")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or(&value)
+                        .to_string();
+                    let description = x
+                        .get("description")
+                        .and_then(|v| v.as_str())
+                        .map(String::from);
+                    Some(PromptItem {
+                        value,
+                        label,
+                        description,
+                    })
+                })
+                .collect()
+        })
         .unwrap_or_default();
 
     Ok(PluginPrompt {
         plugin: plugin.to_string(),
         id,
         kind,
-        title: msg.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-        message: msg.get("message").and_then(|v| v.as_str()).map(String::from),
+        title: msg
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        message: msg
+            .get("message")
+            .and_then(|v| v.as_str())
+            .map(String::from),
         items,
-        multiple: msg.get("multiple").and_then(|v| v.as_bool()).unwrap_or(false),
-        default_value: msg.get("default").and_then(|v| v.as_str()).map(String::from),
+        multiple: msg
+            .get("multiple")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        default_value: msg
+            .get("default")
+            .and_then(|v| v.as_str())
+            .map(String::from),
     })
 }
 
-fn handle_prompt(
-    plugin: &str,
-    msg: &Value,
-    reader: &mut BufReader<Channel>,
-) -> Result<()> {
+fn handle_prompt(plugin: &str, msg: &Value, reader: &mut BufReader<Channel>) -> Result<()> {
     let prompt = parse_prompt(plugin, msg)?;
     let id = prompt.id.clone();
 
@@ -459,19 +595,31 @@ fn handle_prompt(
 }
 
 /// NDJSON 세션 — initial_input 송신 → 메시지 루프 → result 반환
-fn run_ndjson_session(plugin_name: &str, initial_input: Value) -> Result<PluginResult> {
-    // manifest에서 entry 읽기
-    let mut ch = get_channel_session()?;
-    let manifest_str = execute_ssh_command(
-        &mut ch,
-        &format!("cat {}/{}/plugin.json", PLUGIN_DIR, plugin_name),
-    )?;
-    let manifest: PluginManifest = serde_json::from_str(&manifest_str)
-        .context("Failed to parse plugin.json")?;
-
-    // 새 채널에서 plugin 실행
+fn run_ndjson_session(
+    site: &PluginSite,
+    manifest: &PluginManifest,
+    initial_input: Value,
+) -> Result<PluginResult> {
+    let plugin_name = &manifest.name;
+    let manual = initial_input["trigger"] == "manual";
+    let dir = site.directory();
+    let locks = format!(".inn_plugins/jobs.d/{}", site.context.site_id);
     let mut channel = get_channel_session()?;
-    let cmd = format!("{}/{}/{}", PLUGIN_DIR, plugin_name, manifest.entry);
+    let program = if manifest.entry.ends_with(".py") {
+        format!("python3 -B -u ./{}", manifest.entry)
+    } else {
+        format!("./{}", manifest.entry)
+    };
+    // Cron and UI actions share one OS lock. On a host without flock the workspace
+    // lock still serializes INN, and cron registration is unavailable.
+    let cmd = format!(
+        "cd \"$HOME/{dir}/{plugin_name}\" && test ! -e .disabled || exit 1; \
+        if command -v flock >/dev/null; then \
+            mkdir -p \"$HOME/{locks}\" || exit 1; \
+            exec 9>\"$HOME/{locks}/{plugin_name}.lock\"; \
+            flock -n 9 || {{ echo '{{\"success\":false,\"error\":\"이미 실행 중인 작업입니다.\"}}'; exit 1; }}; \
+        fi; exec {program}"
+    );
     channel.exec(&cmd)?;
 
     // 첫 입력 송신 (NDJSON 한 줄)
@@ -485,9 +633,13 @@ fn run_ndjson_session(plugin_name: &str, initial_input: Value) -> Result<PluginR
     loop {
         buf.clear();
         let n = reader.read_line(&mut buf)?;
-        if n == 0 { break; }
+        if n == 0 {
+            break;
+        }
         let trimmed = buf.trim();
-        if trimmed.is_empty() { continue; }
+        if trimmed.is_empty() {
+            continue;
+        }
 
         let msg: Value = match serde_json::from_str(trimmed) {
             Ok(v) => v,
@@ -496,16 +648,22 @@ fn run_ndjson_session(plugin_name: &str, initial_input: Value) -> Result<PluginR
 
         match msg.get("type").and_then(|v| v.as_str()) {
             Some("progress") => handle_progress(plugin_name, &msg),
-            Some("prompt") => handle_prompt(plugin_name, &msg, &mut reader)?,
+            Some("prompt") if manual => handle_prompt(plugin_name, &msg, &mut reader)?,
+            Some("prompt") => bail!("자동 작업에서는 입력을 요청할 수 없습니다."),
             Some("result") => {
                 let mut clean = msg.clone();
-                if let Value::Object(ref mut o) = clean { o.remove("type"); }
+                if let Value::Object(ref mut o) = clean {
+                    o.remove("type");
+                }
                 return serde_json::from_value::<PluginResult>(clean)
                     .context("Failed to parse plugin result");
-            },
+            }
             Some(other) => {
-                eprintln!("plugin '{}' sent unknown message type '{}'", plugin_name, other);
-            },
+                eprintln!(
+                    "plugin '{}' sent unknown message type '{}'",
+                    plugin_name, other
+                );
+            }
             None => {
                 // type 필드 누락: success/error 있으면 result로 관용 처리 (마이그레이션 보호망)
                 if msg.get("success").is_some() {
@@ -518,161 +676,103 @@ fn run_ndjson_session(plugin_name: &str, initial_input: Value) -> Result<PluginR
     bail!("plugin '{}' exited without emitting result", plugin_name)
 }
 
-/// Manual 플러그인 실행
-pub fn execute_plugin(plugin_name: &str, input_json: &str) -> Result<PluginResult> {
-    validate_plugin_name(plugin_name)?;
-    let hugo_config = get_hugo_config()?;
-    let mut input: Value = serde_json::from_str(input_json).unwrap_or(json!({}));
+// B55. A webview may supply manual input fields, never a different trigger or context.
+pub fn execute_plugin(site: &PluginSite, name: &str, input_json: &str) -> Result<PluginResult> {
+    let manifest = installed(site, name, true)?;
+    ensure!(
+        manifest
+            .triggers
+            .iter()
+            .any(|t| matches!(t, Trigger::Manual { .. })),
+        "수동 실행을 지원하지 않습니다."
+    );
+    let mut input: Value = serde_json::from_str(input_json)?;
+    ensure!(input.is_object(), "플러그인 입력을 확인하세요.");
     input["type"] = json!("input");
-    input["context"] = json!({
-        "base_path": hugo_config.base_path,
-        "content_paths": hugo_config.content_paths,
-        "image_path": hugo_config.image_path,
-        "hidden_path": hugo_config.hidden_path,
-    });
-    run_ndjson_session(plugin_name, input)
+    input["trigger"] = json!("manual");
+    input["context"] = json!(site.context);
+    run_ndjson_session(site, &manifest, input)
 }
 
-/// Hook 이벤트에 등록된 **enabled** 플러그인만 priority 순으로 실행
-pub fn run_hooks(event: HookEvent, data: Value) -> Result<Vec<PluginResult>> {
-    let server_plugins = discover_server_plugins(false).unwrap_or_default();
-    let hugo_config = get_hugo_config()?;
-
-    let mut matched: Vec<(u32, String)> = Vec::new();
-    for (plugin, enabled, _hash) in &server_plugins {
-        if !enabled { continue; }
-        for trigger in &plugin.triggers {
-            if let Trigger::Hook { event: hook_event, priority } = trigger {
-                if hook_event == &event {
-                    matched.push((priority.unwrap_or(50), plugin.name.clone()));
-                }
+// Called only after a successful mutation. A failed hook must not roll back a saved post.
+// The return value indicates whether a plugin could have changed its contents.
+pub fn after_event(workspace: &Workspace, event: HookEvent, data: Value) -> bool {
+    if !workspace.info.capabilities.plugins {
+        return false;
+    }
+    match run_hooks(workspace, event, data) {
+        Ok(results) => {
+            let ran = !results.is_empty();
+            if ran {
+                crate::emit_hook_actions(results);
             }
+            ran
+        }
+        Err(error) => {
+            eprintln!("Plugin hook lookup failed: {error}");
+            false
         }
     }
-    matched.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+}
 
-    let mut results = Vec::new();
-    for (_, name) in &matched {
-        let input = json!({
-            "type": "input",
-            "trigger": "hook",
-            "event": format!("{:?}", event),
-            "data": data,
-            "context": {
-                "base_path": hugo_config.base_path,
-                "content_paths": hugo_config.content_paths,
-                "image_path": hugo_config.image_path,
-                "hidden_path": hugo_config.hidden_path,
-            }
-        });
-        match run_ndjson_session(name, input) {
-            Ok(result) => results.push(result),
-            Err(e) => eprintln!("Hook plugin {} failed: {}", name, e),
+fn run_hooks(workspace: &Workspace, event: HookEvent, data: Value) -> Result<Vec<PluginResult>> {
+    let site = PluginSite::opened(workspace)?;
+    let mut matched = Vec::new();
+    for (manifest, enabled, _) in discover_server_plugins(&site, false)? {
+        if !enabled {
+            continue;
         }
+        if let Some(priority) = manifest
+            .triggers
+            .iter()
+            .filter_map(|trigger| match trigger {
+                Trigger::Hook {
+                    event: hook,
+                    priority,
+                } if hook == &event => Some(priority.unwrap_or(50)),
+                _ => None,
+            })
+            .min()
+        {
+            matched.push((priority, manifest.name));
+        }
+    }
+    matched.sort();
+    let mut results = Vec::new();
+    for (_, name) in matched {
+        let execute = || -> Result<PluginResult> {
+            let manifest = installed(&site, &name, true)?;
+            ensure!(
+                manifest
+                    .triggers
+                    .iter()
+                    .any(|t| matches!(t, Trigger::Hook {event: hook, ..} if *hook == event)),
+                "등록된 훅이 변경되었습니다."
+            );
+            let input = json!({"type":"input", "trigger":"hook", "event":event, "data":data, "context":site.context});
+            run_ndjson_session(&site, &manifest, input)
+        };
+        // The edit is already committed. Report a failed hook separately and still run later hooks.
+        let mut result = execute().unwrap_or_else(|error| PluginResult {
+            success: false,
+            message: None,
+            error: Some(error.to_string()),
+            actions: Vec::new(),
+        });
+        if !result.success && result.actions.is_empty() {
+            let reason = result
+                .error
+                .as_deref()
+                .or(result.message.as_deref())
+                .unwrap_or("실행 실패");
+            result.actions.push(PluginAction::Toast {
+                message: format!("{name} 훅 실패 · {reason}"),
+                toast_type: "warning".into(),
+            });
+        }
+        results.push(result);
     }
     Ok(results)
-}
-
-// ============================================================
-// Cron
-// ============================================================
-
-/// crontab 사용 가능 여부 확인
-fn check_crontab_available() -> Result<()> {
-    get_hugo_config()?;
-    let mut channel = get_channel_session()?;
-    let output = execute_ssh_command(&mut channel, "which crontab 2>/dev/null && echo OK")?;
-    if !output.contains("OK") {
-        bail!("crontab is not installed on the server");
-    }
-    Ok(())
-}
-
-pub fn register_cron(plugin_name: &str, schedule: &str, entry: &str, label: &str) -> Result<()> {
-    validate_plugin_name(plugin_name)?;
-    validate_cron_schedule(schedule)?;
-    validate_plugin_entry(entry)?;
-    validate_cron_label(label)?;
-    check_crontab_available()?;
-    let mut channel = get_channel_session()?;
-
-    // entry 확장자에 따라 인터프리터 전체 경로 탐색
-    let run_cmd = if entry.ends_with(".py") {
-        let python_path = execute_ssh_command(
-            &mut channel, "which python3 2>/dev/null || which python 2>/dev/null"
-        )?.trim().to_string();
-        if python_path.is_empty() {
-            bail!("python3 not found on the server");
-        }
-        // get_channel_session은 매번 새 채널 필요
-        channel = get_channel_session()?;
-        format!("{} {}", python_path, entry)
-    } else {
-        format!("./{}", entry)
-    };
-
-    let marker = format!("inn-plugin:{}:{}", plugin_name, label);
-    let job = format!(
-        "{} cd {}/{} && {} # {}",
-        schedule, PLUGIN_DIR, plugin_name, run_cmd, marker
-    );
-    // 마커는 라인 끝에 있으므로 `$` 앵커로 정확히 매칭 (label이 다른 label의
-    // prefix일 때 무관한 항목까지 지워지는 것 방지; name/label은 검증됨)
-    let cmd = format!(
-        "(crontab -l 2>/dev/null | grep -v '{marker}$'; echo '{job}') | crontab -",
-        marker = marker, job = job
-    );
-    execute_ssh_command_checked(&mut channel, &cmd)?;
-    Ok(())
-}
-
-/// 특정 라벨의 cron 제거 (개별 Off)
-pub fn unregister_single_cron(plugin_name: &str, label: &str) -> Result<()> {
-    validate_plugin_name(plugin_name)?;
-    validate_cron_label(label)?;
-    check_crontab_available()?;
-    let mut channel = get_channel_session()?;
-    let marker = format!("inn-plugin:{}:{}", plugin_name, label);
-    let cmd = format!(
-        "crontab -l 2>/dev/null | grep -v '{}$' | crontab -",
-        marker
-    );
-    execute_ssh_command_checked(&mut channel, &cmd)?;
-    Ok(())
-}
-
-/// 등록된 cron 목록 조회 → "pluginName:label" 형태 반환
-pub fn list_registered_crons() -> Result<Vec<String>> {
-    get_hugo_config()?;
-    let mut channel = get_channel_session()?;
-    let output = execute_ssh_command(&mut channel, "crontab -l 2>/dev/null")?;
-    let mut result = Vec::new();
-    for line in output.lines() {
-        // 마커 형식: # inn-plugin:{name}:{label}
-        if let Some(pos) = line.find("inn-plugin:") {
-            let marker = line[pos + "inn-plugin:".len()..].trim();
-            if !marker.is_empty() {
-                result.push(marker.to_string());
-            }
-        }
-    }
-    Ok(result)
-}
-
-/// 플러그인의 모든 cron 제거 (disable/uninstall 용)
-pub fn unregister_cron(plugin_name: &str) -> Result<()> {
-    get_hugo_config()?;
-    validate_plugin_name(plugin_name)?;
-    let mut channel = get_channel_session()?;
-    // `:` 종결자로 플러그인 이름 경계를 고정 — `foo` 해제가 `foo-bar`의
-    // cron까지 지우지 않도록 한다
-    let marker = format!("inn-plugin:{}:", plugin_name);
-    let cmd = format!(
-        "crontab -l 2>/dev/null | grep -v '{}' | crontab -",
-        marker
-    );
-    execute_ssh_command_checked(&mut channel, &cmd)?;
-    Ok(())
 }
 
 // ============================================================
@@ -680,42 +780,94 @@ pub fn unregister_cron(plugin_name: &str) -> Result<()> {
 // ============================================================
 
 /// 서버에서 플러그인 전체를 로컬로 다운로드 (서버에서 tar → 단일 다운로드 → 로컬 해제)
-pub fn pull_plugin(local_path: &str, plugin_name: &str) -> Result<()> {
-    validate_plugin_name(plugin_name)?;
+pub fn pull_plugin(site: &PluginSite, local_path: &str, plugin_name: &str) -> Result<()> {
+    installed(site, plugin_name, false)?;
+    ensure!(!local_path.is_empty(), "플러그인 폴더를 지정하세요.");
     let sftp = get_sftp_session()?;
-    let remote_base = resolve_plugin_dir()?;
+    let remote_base = resolve_plugin_dir(site)?;
     let remote_dir = format!("{}/{}", remote_base, plugin_name);
-    let remote_tar = format!("{}/{}.tar.gz", remote_base, plugin_name);
-
-    // 1. 서버에서 tar.gz 생성
+    let remote_tar = format!("{remote_base}/.pull-{}.tar.gz", uuid::Uuid::new_v4());
     let mut channel = get_channel_session()?;
-    execute_ssh_command_checked(
-        &mut channel,
-        &format!("tar -czf '{}' -C '{}' .", remote_tar, remote_dir),
-    )?;
-
-    // 2. tar.gz 다운로드
-    let mut remote_file = sftp.open(Path::new(&remote_tar))
-        .context(format!("Failed to open remote tar: {}", remote_tar))?;
-    let mut tar_data = Vec::new();
-    remote_file.read_to_end(&mut tar_data)?;
-
-    // 3. 서버 tar.gz 삭제
+    let mut data = Vec::new();
+    let result = (|| -> Result<()> {
+        execute_ssh_command_checked(
+            &mut channel,
+            &format!(
+                "umask 077 && tar -czf {} -C {} --exclude='*/.*' --exclude='*/__pycache__' .",
+                quote(&remote_tar),
+                quote(&remote_dir)
+            ),
+        )?;
+        sftp.open(Path::new(&remote_tar))?.read_to_end(&mut data)?;
+        Ok(())
+    })();
     let _ = sftp.unlink(Path::new(&remote_tar));
-
-    // 4. 로컬 폴더 삭제 → tar.gz 해제
-    let local_dir = Path::new(local_path).join(plugin_name);
-    if local_dir.is_dir() {
-        std::fs::remove_dir_all(&local_dir)?;
+    result?;
+    let parent = Path::new(local_path);
+    let temp = tempfile::tempdir_in(parent)?;
+    let stage = temp.path().join("new");
+    extract_tar_gz(&data, &stage)?;
+    check_folder(site, plugin_name, &stage)?;
+    let old = temp.path().join("previous");
+    let dest = parent.join(plugin_name);
+    if dest.try_exists()? {
+        ensure!(
+            dest.symlink_metadata()?.is_dir(),
+            "로컬 플러그인 폴더를 확인하세요."
+        );
+        preserve_local(&dest, &stage)
+            .context("PC의 숨김 파일을 보존하지 못했습니다. 기존 폴더를 유지합니다.")?;
+        std::fs::rename(&dest, &old)?;
     }
-    extract_tar_gz(&tar_data, &local_dir)?;
-
+    if let Err(error) = std::fs::rename(&stage, &dest) {
+        if old.exists() && std::fs::rename(&old, &dest).is_err() {
+            let _ = temp.keep();
+            bail!("이전 플러그인은 {}에 있습니다.", old.display());
+        }
+        return Err(error.into());
+    }
     Ok(())
 }
 
 // ============================================================
 // SFTP 업로드/다운로드 헬퍼
 // ============================================================
+
+// B55. Excluded data belongs to the specific checkout, e.g. nested .git folders.
+// Copy before swapping to keep the original untouched if any file is locked.
+fn hidden_path(path: &Path) -> bool {
+    path.components().any(|part| {
+        matches!(part,
+            std::path::Component::Normal(name) if name.to_string_lossy().starts_with('.')
+        )
+    })
+}
+
+fn preserve_local(previous: &Path, stage: &Path) -> Result<()> {
+    for item in walkdir::WalkDir::new(previous)
+        .into_iter()
+        .filter_entry(|entry| entry.file_name() != "__pycache__")
+    {
+        let entry = item?;
+        let relative = entry.path().strip_prefix(previous)?;
+        ensure!(
+            !entry.path_is_symlink(),
+            "연결된 파일을 덮어쓸 수 없습니다."
+        );
+        if !hidden_path(relative) {
+            continue;
+        }
+        let dest = stage.join(relative);
+        if entry.file_type().is_dir() {
+            std::fs::create_dir_all(&dest)?;
+        } else {
+            ensure!(entry.file_type().is_file(), "일반 파일을 확인하세요.");
+            std::fs::create_dir_all(dest.parent().context("상위 폴더를 확인하세요.")?)?;
+            std::fs::copy(entry.path(), dest)?;
+        }
+    }
+    Ok(())
+}
 
 /// 로컬 디렉토리를 tar.gz 바이트로 압축
 fn create_tar_gz(dir: &Path) -> Result<Vec<u8>> {
@@ -725,11 +877,13 @@ fn create_tar_gz(dir: &Path) -> Result<Vec<u8>> {
 
     // 디렉토리 내부 파일만 추가 (.으로 시작하는 것 제외)
     for entry in walkdir::WalkDir::new(dir).into_iter().filter_entry(|e| {
-        !e.file_name().to_string_lossy().starts_with('.')
+        !e.file_name().to_string_lossy().starts_with('.') && e.file_name() != "__pycache__"
     }) {
         let entry = entry?;
         let rel_path = entry.path().strip_prefix(dir)?;
-        if rel_path.as_os_str().is_empty() { continue; }
+        if rel_path.as_os_str().is_empty() {
+            continue;
+        }
         if entry.file_type().is_file() {
             tar.append_path_with_name(entry.path(), rel_path)?;
         } else if entry.file_type().is_dir() {
@@ -746,13 +900,52 @@ fn extract_tar_gz(data: &[u8], dst: &Path) -> Result<()> {
     std::fs::create_dir_all(dst)?;
     let dec = flate2::read::GzDecoder::new(data);
     let mut archive = tar::Archive::new(dec);
-    archive.unpack(dst)?;
+    for entry in archive.entries()? {
+        let mut file = entry?;
+        let kind = file.header().entry_type();
+        ensure!(
+            kind.is_file() || kind.is_dir(),
+            "링크나 특수 파일을 가져올 수 없습니다."
+        );
+        let path = file.path()?;
+        if hidden_path(&path) || path.iter().any(|part| part == "__pycache__") {
+            continue;
+        }
+        ensure!(file.unpack_in(dst)?, "잘못된 압축 파일 경로입니다.");
+    }
     Ok(())
 }
 
 #[test]
 fn b53_hook_listing_does_not_hash_plugin_contents() {
-    assert!(!plugin_listing(false).contains("sha256sum"));
-    assert!(plugin_listing(false).contains("plugin.json"));
-    assert!(plugin_listing(true).contains("sha256sum"));
+    assert!(!plugin_listing(".inn_plugins", false).contains("sha256sum"));
+    assert!(plugin_listing(".inn_plugins", false).contains("plugin.json"));
+    assert!(plugin_listing(".inn_plugins", true).contains("sha256sum"));
+}
+
+#[test]
+fn b55_sync_preserves_excluded_files_only_on_their_own_host() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let original = temp.path().join("local");
+    let stage = temp.path().join("stage");
+    std::fs::create_dir_all(original.join("sub/.meta"))?;
+    std::fs::write(original.join(".local"), "local")?;
+    std::fs::write(original.join("sub/.meta/keep"), "keep")?;
+    std::fs::write(original.join("main.py"), "managed")?;
+    extract_tar_gz(&create_tar_gz(&original)?, &stage)?;
+    assert!(!stage.join(".local").exists());
+    assert!(!stage.join("sub/.meta").exists());
+    std::fs::write(stage.join("main.py"), "new")?;
+    preserve_local(&original, &stage)?;
+    assert_eq!(std::fs::read_to_string(stage.join(".local"))?, "local");
+    assert_eq!(
+        std::fs::read_to_string(stage.join("sub/.meta/keep"))?,
+        "keep"
+    );
+    assert_eq!(std::fs::read_to_string(stage.join("main.py"))?, "new");
+    assert_eq!(
+        std::fs::read_to_string(original.join("main.py"))?,
+        "managed"
+    );
+    Ok(())
 }

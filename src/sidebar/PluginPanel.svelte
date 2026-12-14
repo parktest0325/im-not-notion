@@ -20,7 +20,7 @@
 
   let plugins: PluginInfo[] = [];
   let isLoading = true;
-  const { pluginPath, tree: { refreshList }, tools: { plugins: pluginApi } } = session();
+  const { site, pluginPath, tree: { refreshList }, tools: { plugins: pluginApi } } = session();
   let localPath = pluginPath;
   let searchQuery = "";
 
@@ -51,10 +51,16 @@
   let unlistenProgress: UnlistenFn | null = null;
   let unlistenPrompt: UnlistenFn | null = null;
 
-  // Cron 등록 상태: "pluginName:label" → true
-  let cronEnabled: Set<string> = new Set();
+  // B55. A failed lookup must not display every job as disabled.
+  let cronEnabled = new Set<string>();
+  let pendingCron = false;
+  let cronError = "";
+  let loadError = "";
+  let generation = 0;
 
-  function cronKey(name: string, label: string) { return `${name}:${label}`; }
+  function scheduled(keys: Set<string>, name: string, id: string, label: string) {
+    return keys.has(name + ":" + id) || keys.has("legacy:" + name + ":" + label);
+  }
 
   // 현재 등록된 플러그인 shortcut action ids (cleanup용)
   let registeredActionIds: string[] = [];
@@ -153,11 +159,14 @@
   }
 
   async function loadPlugins() {
+    const version = ++generation;
     isLoading = true;
+    loadError = "";
+    cronError = "";
     try {
       // B53. Startup only needs shortcuts. Compare plugin files when the panel opens.
       const raw: PluginInfo[] = await pluginApi.list(localPath, show);
-      if (disposed) return;
+      if (disposed || generation !== version) return;
       plugins = raw.sort((a, b) => {
         // server(installed) first, local-only second, then alphabetical
         const rank = (p: PluginInfo) => p.installed ? 0 : 1;
@@ -167,22 +176,22 @@
       });
       registerPluginShortcuts();
 
-      // Cron 등록 상태 조회 (installed 플러그인이 있을 때만)
-      if (show && plugins.some(p => p.installed && p.enabled)) {
+      if (show && site.capabilities.cron && plugins.some(p =>
+          p.installed && p.enabled && p.manifest.triggers.some(t => t.type === "cron"))) {
         try {
-          const crons: string[] = await pluginApi.crons();
-          cronEnabled = new Set(crons);
-        } catch (_) {
-          cronEnabled = new Set();
+          const registered = await pluginApi.crons();
+          if (!disposed && generation === version) cronEnabled = new Set(registered);
+        } catch (error) {
+          if (!disposed && generation === version) cronError = String(error);
         }
-      } else {
-        cronEnabled = new Set();
       }
     } catch (error) {
-      console.error("Failed to load plugins:", error);
+      if (disposed || generation !== version) return;
+      loadError = String(error);
       plugins = [];
+      registerPluginShortcuts();
     } finally {
-      isLoading = false;
+      if (generation === version) isLoading = false;
     }
   }
 
@@ -229,6 +238,8 @@
       }
       await loadPlugins();
     } catch (error) {
+      // The disabled marker may already be in place when scheduler cleanup fails.
+      if (!disposed) await loadPlugins();
       console.error("Toggle failed:", error);
       addToast(`Toggle failed: ${error}`);
     }
@@ -272,22 +283,23 @@
     showInputPopup = true;
   }
 
-  async function toggleCron(name: string, schedule: string, entry: string, label: string, enable: boolean) {
+  async function toggleCron(name: string, id: string, enable: boolean) {
+    if (pendingCron || !site.capabilities.cron || cronError) return;
+    pendingCron = true;
     try {
-      if (enable) {
-        await pluginApi.register(name, schedule, entry, label);
-        cronEnabled.add(cronKey(name, label));
-        cronEnabled = cronEnabled;
-        addToast(`Cron "${label}" enabled.`, "success");
-      } else {
-        await pluginApi.unregister(name, label);
-        cronEnabled.delete(cronKey(name, label));
-        cronEnabled = cronEnabled;
-        addToast(`Cron "${label}" disabled.`, "info");
+      if (enable) await pluginApi.register(name, id);
+      else await pluginApi.unregister(name, id);
+      if (!disposed) {
+        const registered = await pluginApi.crons();
+        if (!disposed) cronEnabled = new Set(registered);
       }
     } catch (error) {
-      console.error("Cron toggle failed:", error);
-      addToast(`Cron failed: ${error}`);
+      if (!disposed) {
+        addToast("예약 변경 실패 · " + error);
+        await loadPlugins();
+      }
+    } finally {
+      pendingCron = false;
     }
   }
 
@@ -341,6 +353,13 @@
       on:click={() => { saveLocalPath(); loadPlugins(); }}
     >Scan</button>
   </div>
+
+  {#if loadError}<p role="alert">{loadError}</p>{/if}
+  {#if cronError}
+    <p role="alert">예약 상태를 읽을 수 없습니다. {cronError}</p>
+  {:else if !site.capabilities.cron}
+    <p class="text-xs opacity-80">예약 실행에는 서버의 crontab, flock, Python 3.8 이상이 필요합니다. 수동 실행은 별도로 사용할 수 있습니다.</p>
+  {/if}
 
   <!-- 플러그인 검색 -->
   {#if plugins.length > 0}
@@ -466,19 +485,15 @@
                     on:click={() => openManualInput(p, trigger.content.input)}
                   >{trigger.content.label}</button>
                 {:else if trigger.type === "cron"}
+                  {@const key = trigger.content.id ?? trigger.content.label}
+                  {@const enabled = scheduled(cronEnabled, p.manifest.name, key, trigger.content.label)}
                   <div class="flex items-center justify-between text-xs">
                     <span class="opacity-60">{trigger.content.label} ({trigger.content.schedule})</span>
-                    <button
-                      class="toggle-btn"
-                      class:toggle-on={cronEnabled.has(cronKey(p.manifest.name, trigger.content.label))}
-                      title={cronEnabled.has(cronKey(p.manifest.name, trigger.content.label)) ? "Disable cron" : "Enable cron"}
-                      on:click={() => toggleCron(
-                        p.manifest.name,
-                        trigger.content.schedule,
-                        p.manifest.entry,
-                        trigger.content.label,
-                        !cronEnabled.has(cronKey(p.manifest.name, trigger.content.label))
-                      )}
+                    <button class="toggle-btn" role="switch" aria-label={trigger.content.label}
+                      aria-checked={enabled} class:toggle-on={enabled}
+                      disabled={!site.capabilities.cron || pendingCron || !!cronError}
+                      title={enabled ? "예약 해제" : "예약 등록"}
+                      on:click={() => toggleCron(p.manifest.name, key, !enabled)}
                     ><span class="toggle-dot"></span></button>
                   </div>
                 {:else if trigger.type === "hook"}
