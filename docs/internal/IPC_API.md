@@ -145,12 +145,12 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 
 ## B54, B55, B57 · 로컬과 SSH Hugo·innk의 플러그인
 
-[플러그인 명령](../../src-tauri/src/commands/plugin_command.rs) 중 서버 작업은 현재 작업을 확인한다. `list_plugins`는 설정 창에서 작업을 열기 전에만 `id`를 생략할 수 있다. [실행 규칙](PLUGIN.md)에 따라 `capabilities.plugins`와 `capabilities.cron`을 독립적으로 확인한다.
+[플러그인 명령](../../src-tauri/src/commands/plugin_command.rs) 중 서버 작업은 현재 작업을 확인한다. `list_plugins`는 설정 창의 별도 연결에서 단축키를 읽을 때만 `id`를 생략할 수 있다. [실행 규칙](PLUGIN.md)에 따라 `capabilities.plugins`와 `capabilities.cron`을 독립적으로 확인한다.
 
 | 명령 | 매개변수 | 결과와 처리 |
 | --- | --- | --- |
 | `list_plugins` | `id?, localPath, compare?` | `PluginInfo[]`. 비교를 요청하고 로컬 경로가 있을 때만 해시를 계산한다. |
-| `install_plugin` / `pull_plugin` | `id, localPath, name` | 현재 사이트에 설치하거나 지정한 원본 폴더로 가져온다. |
+| `install_plugin` / `pull_plugin` | `id, localPath, name, syncKey` | B71. 확인한 비교 키를 다시 대조한 뒤 현재 사이트에 설치하거나 지정한 원본 폴더로 가져온다. |
 | `uninstall_plugin` / `enable_plugin` / `disable_plugin` | `id, name` | 제거하거나 `.disabled` 마커를 변경한다. |
 | `run_plugin` | `id, name, input` | 현재 연결의 로컬 Python 또는 SSH로 수동 실행하고 `plugin:progress`와 `plugin:prompt`를 발행한 뒤 `PluginResult`를 반환한다. |
 | `respond_to_plugin_prompt` | `id, value` | 여기의 `id`는 질문 ID다. 실행 중인 작업이 응답을 기다리므로 작업 잠금을 다시 얻지 않고 해당 채널로 전달한다. |

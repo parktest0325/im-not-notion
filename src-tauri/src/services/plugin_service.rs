@@ -5,7 +5,6 @@ use crate::utils::shell::quote;
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use im_not_notion::workspace::Workspace;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::{prelude::*, BufReader};
 use std::path::Path;
@@ -14,6 +13,9 @@ use std::time::Duration;
 use tauri::Emitter;
 mod local;
 mod scheduler;
+mod sync;
+use sync::compute_local_hash;
+pub(crate) use sync::synchronize;
 mod site;
 use crate::services::file_service::{mkdir_recursive, rmrf_file};
 use crate::types::plugin::*;
@@ -89,9 +91,13 @@ fn validate_plugin_entry(entry: &str) -> Result<()> {
 // Hashing every file in every plugin is useful only for a local sync comparison.
 fn plugin_listing(dir: &str, compare: bool) -> String {
     let digest = if compare {
-        "hash=$(cd \"$dir\" && find . -type f ! -path '*/.*' ! -path '*/__pycache__/*' | while IFS= read -r f; do printf '%s  %s\\n' \"$(tr -d '\\r' < \"$f\" | sha256sum | head -c 64)\" \"$f\"; done | sort | sha256sum | awk '{print $1}')"
+        let script = include_str!("plugin_service/digest.py").replace("\r\n", "\n");
+        format!(
+            "hash=$(python3 -I -c {} \"$dir\" 2>/dev/null) || hash=''",
+            quote(&script)
+        )
     } else {
-        "hash=''"
+        "hash=''".to_string()
     };
     format!(
         "for d in \"$HOME/{0}\"/*/plugin.json; do \
@@ -131,7 +137,8 @@ pub fn settings_plugins() -> Result<Vec<PluginInfo>> {
                 enabled,
                 local: false,
                 installed: true,
-                synced: true,
+                synced: false,
+                sync_key: None,
             }
         })
         .collect())
@@ -209,58 +216,6 @@ fn discover_local_plugins(site: &PluginSite, local_path: &str) -> Result<Vec<Plu
     Ok(plugins)
 }
 
-/// 로컬 플러그인 디렉토리의 해시 계산 (pure Rust, \r 정규화)
-/// 서버 해시와 동일한 로직: 각 파일의 sha256(\r 제거) + 상대경로 → 정렬 → 전체 sha256
-fn compute_local_hash(plugin_dir: &Path) -> String {
-    let mut entries: Vec<(String, String)> = Vec::new(); // (hash, relative_path)
-
-    fn walk(dir: &Path, base: &Path, out: &mut Vec<(String, String)>) {
-        let Ok(rd) = std::fs::read_dir(dir) else {
-            return;
-        };
-        for entry in rd.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') || name == "__pycache__" {
-                continue;
-            } // skip hidden
-            if path.is_symlink() {
-                continue;
-            }
-            if path.is_dir() {
-                walk(&path, base, out);
-            } else if path.is_file() {
-                let Ok(raw) = std::fs::read(&path) else {
-                    continue;
-                };
-                // Strip \r to normalize CRLF→LF (matches server tr -d '\r')
-                let normalized: Vec<u8> = raw.into_iter().filter(|&b| b != b'\r').collect();
-                let hash = format!("{:x}", Sha256::digest(&normalized));
-                // Relative path with forward slashes (matches server `find .`)
-                let rel = path
-                    .strip_prefix(base)
-                    .map(|p| format!("./{}", p.to_string_lossy().replace('\\', "/")))
-                    .unwrap_or_default();
-                out.push((hash, rel));
-            }
-        }
-    }
-
-    walk(plugin_dir, plugin_dir, &mut entries);
-    if entries.is_empty() {
-        return String::new();
-    }
-
-    // Format like sha256sum output: "hash  filename\n", sort, then hash the whole thing
-    let mut lines: Vec<String> = entries
-        .into_iter()
-        .map(|(h, p)| format!("{}  {}", h, p))
-        .collect();
-    lines.sort();
-    let combined = lines.join("\n") + "\n";
-    format!("{:x}", Sha256::digest(combined.as_bytes()))
-}
-
 /// 로컬 + 서버 플러그인 병합 리스트
 pub fn list_all_plugins(
     site: &PluginSite,
@@ -282,46 +237,45 @@ pub fn list_all_plugins(
 
     let mut result: Vec<PluginInfo> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let has_local_path = !local_path.is_empty();
-
-    // 로컬 플러그인 우선 순회
-    for local_manifest in &local_plugins {
-        seen.insert(local_manifest.name.clone());
-        if let Some((remote, enabled, server_hash)) = server_map.get(&local_manifest.name) {
-            let local_hash = if compare {
-                compute_local_hash(&Path::new(local_path).join(&local_manifest.name))
-            } else {
-                String::new()
-            };
-            let synced =
-                !local_hash.is_empty() && !server_hash.is_empty() && local_hash == *server_hash;
-            result.push(PluginInfo {
-                manifest: remote.clone(),
-                local: true,
-                installed: true,
-                enabled: *enabled,
-                synced,
-            });
+    // B71. Compute keys only for an explicit comparison. Opening the editor still
+    // loads shortcuts without reading plugin contents.
+    for manifest in &local_plugins {
+        let name = &manifest.name;
+        seen.insert(name.clone());
+        let source = if compare {
+            compute_local_hash(&Path::new(local_path).join(name)).unwrap_or_default()
         } else {
-            result.push(PluginInfo {
-                manifest: local_manifest.clone(),
-                local: true,
-                installed: false,
-                enabled: false,
-                synced: false,
-            });
-        }
+            String::new()
+        };
+        let installed = server_map.get(name);
+        let target = installed.map(|(_, _, hash)| hash.as_str());
+        let sync_key = if compare {
+            sync::key(Some(&source), target)
+        } else {
+            None
+        };
+        result.push(PluginInfo {
+            manifest: installed.map(|(m, _, _)| m).unwrap_or(manifest).clone(),
+            local: true,
+            installed: installed.is_some(),
+            enabled: installed.is_some_and(|(_, enabled, _)| *enabled),
+            synced: sync_key.is_some() && target == Some(source.as_str()),
+            sync_key,
+        });
     }
-
-    // 서버에만 있는 플러그인
-    for (name, (manifest, enabled, _)) in &server_map {
+    for (name, (manifest, enabled, hash)) in &server_map {
         if !seen.contains(name) {
             result.push(PluginInfo {
                 manifest: manifest.clone(),
                 local: false,
                 installed: true,
                 enabled: *enabled,
-                synced: !has_local_path, // localPath 미설정이면 비교 불가 → true 취급
+                synced: false,
+                sync_key: if compare {
+                    sync::key(None, Some(hash))
+                } else {
+                    None
+                },
             });
         }
     }
@@ -953,6 +907,10 @@ fn create_tar_gz(dir: &Path) -> Result<Vec<u8>> {
         if rel_path.as_os_str().is_empty() {
             continue;
         }
+        ensure!(
+            !entry.path_is_symlink() && (entry.file_type().is_dir() || entry.file_type().is_file()),
+            "링크나 특수 파일은 배포할 수 없습니다."
+        );
         if entry.file_type().is_file() {
             tar.append_path_with_name(entry.path(), rel_path)?;
         } else if entry.file_type().is_dir() {
@@ -987,9 +945,9 @@ fn extract_tar_gz(data: &[u8], dst: &Path) -> Result<()> {
 
 #[test]
 fn b53_hook_listing_does_not_hash_plugin_contents() {
-    assert!(!plugin_listing(".inn_plugins", false).contains("sha256sum"));
+    assert!(!plugin_listing(".inn_plugins", false).contains("hashlib.sha256"));
     assert!(plugin_listing(".inn_plugins", false).contains("plugin.json"));
-    assert!(plugin_listing(".inn_plugins", true).contains("sha256sum"));
+    assert!(plugin_listing(".inn_plugins", true).contains("hashlib.sha256"));
 }
 
 #[test]

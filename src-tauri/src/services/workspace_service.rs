@@ -137,7 +137,7 @@ fn open_remote(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
         root,
         shortcuts: active.shortcuts,
         plugin_local_path: if workspace.info.capabilities.plugins {
-            active.plugin_local_path
+            super::plugin_service::source_path(active.plugin_local_path)?
         } else {
             String::new()
         },

@@ -42,6 +42,7 @@
 - [x] **CMS-34 · B68** [연결을 유지하는 원격 사이트 설정](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b68.md) · [inspect_without_detaching](../tests/windows_multisite.py)
 - [x] **CMS-35 · B69** [숨기기 버튼과 글 목록의 공개 상태](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b69.md) · [실제 공개 응답](../tests/windows_visibility.py)
 - [x] **CMS-36 · B70** [선택한 블로그 서버만 재시작하기](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b70.md) · [INN 버튼](../tests/windows_restart.py)
+- [x] **CMS-37 · B71** [플러그인 원본과 설치본 동기화](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b71.md) · [변경 중단·양방향 복사](../tests/windows_plugins.py)
 
 [사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 

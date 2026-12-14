@@ -82,6 +82,9 @@ pub struct PluginInfo {
     pub installed: bool,
     pub enabled: bool,
     pub synced: bool,
+    /// B71. Present only when the compared files were all readable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sync_key: Option<String>,
 }
 
 /// 스크립트 stdout JSON 파싱 결과

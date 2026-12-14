@@ -43,9 +43,10 @@ pub async fn install_plugin(
     id: String,
     local_path: String,
     name: String,
+    sync_key: String,
 ) -> Response<()> {
     with_plugins(state, id, move |site| {
-        plugin_service::install_plugin(site, &local_path, &name)
+        plugin_service::synchronize(site, &local_path, &name, &sync_key, true)
     })
     .await
 }
@@ -131,9 +132,10 @@ pub async fn pull_plugin(
     id: String,
     local_path: String,
     name: String,
+    sync_key: String,
 ) -> Response<()> {
     with_plugins(state, id, move |site| {
-        plugin_service::pull_plugin(site, &local_path, &name)
+        plugin_service::synchronize(site, &local_path, &name, &sync_key, false)
     })
     .await
 }

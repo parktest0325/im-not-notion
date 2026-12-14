@@ -84,7 +84,7 @@ impl LocalPlugins {
             let path = dir.join(&manifest.name);
             let enabled = !path.join(".disabled").try_exists()?;
             let hash = if compare {
-                compute_local_hash(&path)
+                compute_local_hash(&path).unwrap_or_default()
             } else {
                 String::new()
             };

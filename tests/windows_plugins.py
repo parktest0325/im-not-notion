@@ -1,5 +1,7 @@
 """B55, CMS-22. Real WebView and SSH, synthetic plugin responses. No shell or crontab."""
 import json
+import importlib.util
+from pathlib import Path
 import os
 import shlex
 import tarfile
@@ -9,6 +11,12 @@ from playwright.sync_api import expect, sync_playwright
 
 from loopback_sftp import Account, fixture
 from windows_editor import BINARY, editor, seed, test_workspace
+
+# B71. Run only our checked-in digest, never a command received by the SSH fixture.
+script = Path(__file__).resolve().parents[1] / "src-tauri/src/services/plugin_service/digest.py"
+spec = importlib.util.spec_from_file_location("plugin_digest", script)
+hashes = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hashes)
 
 PLUGIN = {
     "name": "clock-demo", "version": "1", "entry": "main.py", "description": "Fixture",
@@ -75,7 +83,8 @@ class Server:
                     if server.site_id and server.uploaded().is_dir():
                         plugin = server.uploaded()
                         disabled = b"true" if (plugin / ".disabled").exists() else b"false"
-                        reply += (b"---ENTRY---\nupload-demo\n" + disabled + b"\n\n"
+                        digest = hashes.digest(plugin).encode() if b"hashlib.sha256" in command else b""
+                        reply += (b"---ENTRY---\nupload-demo\n" + disabled + b"\n" + digest + b"\n"
                                   + (plugin / "plugin.json").read_bytes())
                 elif command.startswith(b"sh -c ") and b"Preserve files ignored" in command:
                     _, _, _, _, src, dst = shlex.split(command.decode())
@@ -169,13 +178,25 @@ def install_cycle(ui, server):
     target = server.uploaded()
     expect(card.get_by_title("사용 중지", exact=True)).to_be_visible()
     assert (target / "main.py").read_bytes() == b"# v1\n"
+    expect(card.locator(".sync-status")).to_have_text("일치")
     (target / ".remote-file").write_bytes(b"server only")
     card.get_by_title("사용 중지", exact=True).click()
     expect(card.get_by_title("사용 설정", exact=True)).to_be_visible()
     (directory / "plugin.json").write_bytes(encode(dict(spec, version="2")))
     (directory / "main.py").write_bytes(b"# v2\n")
+    # B71. A later remote change cancels the confirmed transfer before replacement.
     card.get_by_title("서버에 업로드").click()
+    prompt = ui.page.get_by_role("dialog", name="서버에 업로드")
+    expect(prompt.get_by_role("button", name="취소")).to_be_focused()
+    (target / "main.py").write_bytes(b"# remote v1.1\n")
+    prompt.get_by_role("button", name="업데이트", exact=True).click()
+    expect(ui.page.locator(".plugin-pane [role=alert]").filter(has_text="비교 후 파일이 바뀌었습니다")).to_be_visible()
+    assert (target / "main.py").read_bytes() == b"# remote v1.1\n"
+    expect(card.locator(".sync-status")).to_have_text("변경 있음")
+    card.get_by_title("서버에 업로드").click()
+    prompt.get_by_role("button", name="업데이트", exact=True).click()
     expect(card).to_contain_text("v2")
+    expect(card.locator(".sync-status")).to_have_text("일치")
     expect(card.get_by_title("사용 설정", exact=True)).to_be_visible()
     assert (target / ".disabled").exists() and (target / "main.py").read_bytes() == b"# v2\n"
     card.get_by_title("사용 설정", exact=True).click()
@@ -183,6 +204,9 @@ def install_cycle(ui, server):
     assert not (target / ".disabled").exists()
     (target / "main.py").write_bytes(b"# v3\n")
     card.get_by_title("서버에서 다운로드").click()
+    reverse = ui.page.get_by_role("dialog", name="원본에 복사")
+    reverse.get_by_role("button", name="복사", exact=True).click()
+    expect(card.locator(".sync-status")).to_have_text("일치")
     expect(ui.page.get_by_text("upload-demo 복사 완료", exact=True)).to_be_visible()
     assert (directory / "main.py").read_bytes() == b"# v3\n"
     assert (directory / ".local-file").read_bytes() == b"not for upload"

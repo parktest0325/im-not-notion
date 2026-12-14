@@ -184,6 +184,8 @@ export interface PluginInfo {
 	installed: boolean;
 	enabled: boolean;
 	synced: boolean;
+	/** B71. Present only when the compared files were all readable. */
+	sync_key?: string;
 }
 
 /** 플러그인 실행 중 진행률 이벤트 (`plugin:progress`). */

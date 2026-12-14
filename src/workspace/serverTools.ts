@@ -48,12 +48,12 @@ export function serverTools(id: string) {
     },
     plugins: {
       list: (localPath: string, compare: boolean) => call<PluginInfo[]>("list_plugins", { localPath, compare }),
-      install: (localPath: string, name: string) => call("install_plugin", { localPath, name }),
+      install: (localPath: string, name: string, syncKey: string) => call("install_plugin", { localPath, name, syncKey }),
       uninstall: (name: string) => call("uninstall_plugin", { name }),
       enable: (name: string) => call("enable_plugin", { name }),
       disable: (name: string) => call("disable_plugin", { name }),
       run: (name: string, input: string) => call<PluginResult>("run_plugin", { name, input }),
-      pull: (localPath: string, name: string) => call("pull_plugin", { localPath, name }),
+      pull: (localPath: string, name: string, syncKey: string) => call("pull_plugin", { localPath, name, syncKey }),
       crons: () => call<string[]>("list_registered_crons"),
       // B55. Read the schedule and entry from the installed manifest.
       register: (name: string, triggerId: string) => call("register_plugin_cron", { name, triggerId }),

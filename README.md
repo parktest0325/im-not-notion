@@ -57,3 +57,5 @@ Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](htt
 | Document | Description |
 |----------|-------------|
 | [TODO.md](./docs/TODO.md) | 기능 추적, 리팩토링 노트 |
+
+[플러그인 동기화](docs/guide/PLUGINS.md)는 PC와 서버에서 폴더 내용을 비교하고 두 방향으로 복사합니다. 확인 후 대상의 기존 일반 파일도 교체됩니다.

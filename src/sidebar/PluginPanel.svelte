@@ -14,12 +14,17 @@
   import type { PluginProgress, PluginPrompt } from "../types/generated";
   import { registerAction, unregisterAction, pluginShortcutDefs, buildShortcutMap } from "../shortcut";
   import { onMount, onDestroy } from "svelte";
+  import { describe } from "../workspace/api";
 
   export let show: boolean;
   export let active: boolean;
 
   let plugins: PluginInfo[] = [];
   let removePlugin = "";
+  type Transfer = { name: string, upload: boolean, path: string, key: string, replace: boolean };
+  let transfer: Transfer | null = null;
+  let syncing = false;
+  let syncError = "";
   let isLoading = true;
   const { site, pluginPath, tree: { refreshList }, tools: { plugins: pluginApi } } = session();
   let localPath = pluginPath;
@@ -188,7 +193,7 @@
       }
     } catch (error) {
       if (disposed || generation !== version) return;
-      loadError = String(error);
+      loadError = describe(error);
       plugins = [];
       registerPluginShortcuts();
     } finally {
@@ -206,14 +211,60 @@
     unlistenPrompt?.();
   });
 
-  async function installPlugin(name: string) {
+  // B71. Recompare on click so a change made in VS Code is visible to the decision.
+  function syncLabel(item: PluginInfo) {
+    if (!item.installed) return "원본만 있음";
+    if (!item.local) return site.remote ? "서버에만 있음" : "설치본만 있음";
+    if (!item.sync_key) return "비교할 수 없음";
+    return item.synced ? "일치" : "변경 있음";
+  }
+
+  async function prepareSync(name: string, upload: boolean) {
+    if (syncing || transfer || isLoading) return;
+    const path = localPath;
+    syncing = true;
+    syncError = "";
     try {
-      await pluginApi.install(localPath, name);
-      addToast(`${name} 설치 완료`, "success");
       await loadPlugins();
+      if (disposed || !show || path !== localPath) return;
+      const item = plugins.find(p => p.manifest.name === name);
+      if (!item || !(upload ? item.local : item.installed) || !item.sync_key) {
+        syncError = "비교할 수 없습니다. 원본 폴더, 플러그인 파일과 Python 3 실행 권한을 확인하세요.";
+        return;
+      }
+      if (item.synced) {
+        addToast("원본과 설치본이 이미 일치합니다.", "info");
+        return;
+      }
+      transfer = { name, path, upload, key: item.sync_key, replace: upload ? item.installed : item.local };
+    } finally {
+      syncing = false;
+    }
+    if (transfer && !transfer.replace) await synchronize();
+  }
+
+  async function synchronize() {
+    if (syncing || !transfer) return;
+    const { name, upload, path, key, replace } = transfer;
+    syncing = true;
+    try {
+      if (upload) await pluginApi.install(path, name, key);
+      else await pluginApi.pull(path, name, key);
+      if (disposed) return;
+      await loadPlugins();
+      if (!plugins.some(p => p.manifest.name === name && p.synced)) {
+        syncError = "전송 후 두 폴더의 일치를 확인하지 못했습니다. 폴더를 다시 읽어 주세요.";
+        return;
+      }
+      addToast(`${name} ${upload ? replace ? "업데이트" : "설치" : "복사"} 완료`, "success");
     } catch (error) {
-      console.error("Install failed:", error);
-      addToast(`설치 실패 · ${error}`);
+      if (!disposed) {
+        syncError = describe(error);
+        await loadPlugins();
+      }
+    } finally {
+      transfer = null;
+      syncing = false;
     }
   }
 
@@ -307,16 +358,6 @@
     }
   }
 
-  async function pullPlugin(name: string) {
-    try {
-      await pluginApi.pull(localPath, name);
-      addToast(`${name} 복사 완료`, "success");
-      await loadPlugins();
-    } catch (error) {
-      addToast(`플러그인 복사 실패 · ${error}`);
-    }
-  }
-
   async function openInEditor(name: string) {
     try {
       await invoke("open_plugin_in_editor", { localPath, name });
@@ -344,7 +385,7 @@
 
   <!-- Local path 입력 -->
   <div class="flex gap-2">
-    <input aria-label="플러그인 원본 폴더"
+    <input aria-label="플러그인 원본 폴더" disabled={syncing}
       type="text"
       class="flex-1 min-w-0 px-2 py-1"
       bind:value={localPath}
@@ -353,11 +394,13 @@
     />
     <button
       class="btn-primary"
-      on:click={() => { saveLocalPath(); loadPlugins(); }}
+      disabled={syncing} on:click={() => { syncError = ""; saveLocalPath(); loadPlugins(); }}
     >폴더 읽기</button>
   </div>
 
   {#if loadError}<p role="alert">{loadError}</p>{/if}
+  {#if syncError}<p role="alert">{syncError}</p>{/if}
+  {#if syncing}<p role="status">플러그인 파일을 비교하고 있습니다…</p>{/if}
   {#if cronError}
     <p role="alert">예약 상태를 읽을 수 없습니다. {cronError}</p>
   {:else if !site.remote}
@@ -394,12 +437,9 @@
               <span class="text-xs text-muted-2 ml-1">v{p.manifest.version}</span>
             </div>
             <div class="flex gap-1">
-              {#if p.local}
-                <span class="text-xs px-1.5 py-0.5 rounded" style="background-color: var(--badge-local-bg); color: var(--badge-local-text);">{site.remote ? "로컬" : "원본"}</span>
-              {/if}
-              {#if p.installed}
-                <span class="text-xs px-1.5 py-0.5 rounded" style="background-color: var(--badge-server-bg); color: var(--badge-server-text);">{site.remote ? "서버" : "설치됨"}</span>
-              {/if}
+              <span class="sync-status" class:synced={p.synced} class:sync-warn={p.installed && p.local && !p.synced}>
+                {syncLabel(p)}
+              </span>
             </div>
           </div>
 
@@ -410,7 +450,7 @@
             <div class="flex gap-1.5 items-center flex-wrap">
               {#if p.local && !p.installed}
                 <button class="text-xs px-2 py-1 btn-primary"
-                  on:click={() => installPlugin(p.manifest.name)}>설치</button>
+                  disabled={syncing || isLoading} on:click={() => prepareSync(p.manifest.name, true)}>설치</button>
               {/if}
               {#if p.installed}
                 <button
@@ -424,23 +464,16 @@
               {/if}
             </div>
             <div class="flex gap-1 items-center">
-              {#if p.local && p.installed && !p.synced}
-                <span class="sync-warn" title="원본과 설치본이 다릅니다">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--sync-warn-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
-                  </svg>
-                </span>
-              {/if}
               {#if p.local && p.installed && localPath}
                 <button class="icon-btn" title={site.remote ? "서버에 업로드" : "설치본 업데이트"}
-                  on:click={() => installPlugin(p.manifest.name)}
+                  disabled={syncing || isLoading} on:click={() => prepareSync(p.manifest.name, true)}
                 ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
                 </svg></button>
               {/if}
               {#if p.installed && localPath}
                 <button class="icon-btn" title={site.remote ? "서버에서 다운로드" : "설치본을 원본 폴더로 복사"}
-                  on:click={() => pullPlugin(p.manifest.name)}
+                  disabled={syncing || isLoading} on:click={() => prepareSync(p.manifest.name, false)}
                 ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
                 </svg></button>
@@ -513,6 +546,15 @@
 </div>
 {/if}
 
+{#if transfer?.replace}
+  <ConfirmModal title={transfer.upload ? site.remote ? "서버에 업로드" : "설치본 업데이트" : "원본에 복사"}
+    target={transfer.name}
+    message={transfer.upload
+      ? "PC 원본으로 현재 사이트의 설치본을 교체합니다. 원본에서 삭제된 파일도 반영합니다. 숨김 파일과 사용 설정은 그대로 둡니다."
+      : "설치본으로 PC 원본을 교체합니다. 설치본에 없는 파일도 삭제됩니다. 숨김 파일은 그대로 둡니다."}
+    danger busy={syncing} confirmLabel={transfer.upload ? "업데이트" : "복사"}
+    on:confirm={synchronize} on:cancel={() => transfer = null}/>
+{/if}
 {#if removePlugin}
   <ConfirmModal title="플러그인 제거" message="현재 사이트에서 이 플러그인을 제거할까요?"
     target={removePlugin} danger confirmLabel="제거"
@@ -608,8 +650,8 @@
     transform: translateX(14px);
   }
 
-  .sync-warn {
-    display: flex;
-    align-items: center;
-  }
+  .sync-status { font-size:11px; border:1px solid var(--border-color); border-radius:4px; padding:1px 6px; color:var(--reverse-third-color); }
+  .synced { color:var(--badge-server-text); background:var(--badge-server-bg); border-color:transparent; }
+  .sync-warn { color:var(--sync-warn-color); }
+  [role=alert] { color:var(--danger-color); overflow-wrap:anywhere; }
 </style>
