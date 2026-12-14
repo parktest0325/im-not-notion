@@ -1,6 +1,7 @@
 //! CMS-08, B43. Move one article, preserving its original text if a later step fails.
 use super::{
     links::change_links,
+    move_hugo::HugoMove,
     profile::{assets, ImageLayout},
     store::{join, split, Kind},
     Workspace, WorkspaceDocument,
@@ -21,8 +22,8 @@ impl Workspace {
         let (target, next) = split(dest);
         let text = match (name, next) {
             ("index.md", "index.md") => {
-                self.move_bundle(dir, target)?;
-                current
+                self.check_bundle(dir, target)?;
+                self.move_with_static(path, dest, current, &self.full(dir), &self.full(target))?
             }
             ("index.md", _) | (_, "index.md") => {
                 anyhow::bail!("묶음 글은 다른 폴더의 index.md로 옮겨 주세요.")
@@ -51,7 +52,7 @@ impl Workspace {
         Ok(())
     }
 
-    fn move_bundle(&self, dir: &str, target: &str) -> Result<()> {
+    fn check_bundle(&self, dir: &str, target: &str) -> Result<()> {
         ensure!(
             !dir.is_empty() && !target.is_empty(),
             "콘텐츠 최상위 폴더는 이동할 수 없습니다."
@@ -61,8 +62,7 @@ impl Workspace {
             "자기 폴더 아래로 이동할 수 없습니다."
         );
         let folder = self.full(dir);
-        self.check_articles(&folder, true)?;
-        self.store.rename(&folder, &self.full(target))
+        self.check_articles(&folder, true)
     }
 
     fn move_single(&self, path: &str, source: &str, current: String, dest: &str) -> Result<String> {
@@ -91,9 +91,20 @@ impl Workspace {
                 return Ok(updated);
             }
         }
-        // Shared Hugo static files and posts without attachments need only one rename.
-        self.store.rename(source, &dst)?;
-        Ok(current)
+        self.move_with_static(path, dest, current, source, &dst)
+    }
+
+    fn move_with_static(
+        &self,
+        path: &str,
+        dest: &str,
+        current: String,
+        from: &str,
+        to: &str,
+    ) -> Result<String> {
+        let mut plan = HugoMove::default();
+        plan.add(self, path, dest, Some(&current))?;
+        Ok(plan.commit(self, from, to)?.unwrap_or(current))
     }
 
     fn move_and_update(&self, src: &str, dst: &str, original: &str, updated: &str) -> Result<()> {

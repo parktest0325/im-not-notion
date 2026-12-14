@@ -1,5 +1,6 @@
 //! B47, CMS-14. The content tree uses the same paths and site rules as the document editor.
 use super::{
+    move_hugo::HugoMove,
     profile::{assets, ImageLayout},
     store::{join, split, validate, Kind},
     Workspace,
@@ -79,6 +80,7 @@ impl Workspace {
         self.engine.validate_move(from, to)?;
         self.store.vacant(&self.full(to))?;
         // Check every descendant before a single rename. Bundles and .assets stay together.
+        let mut plan = HugoMove::default();
         let mut pending = vec![(from.to_owned(), to.to_owned())];
         while let Some((old, new)) = pending.pop() {
             for (name, kind) in self.store.checked_list(&self.full(&old))? {
@@ -91,11 +93,16 @@ impl Workspace {
                     self.engine.path(&path, false)?;
                     self.engine.validate_move(&path, &dest)?;
                     self.check_new_path(&dest)?;
+                    plan.add(self, &path, &dest, None)?;
                 }
             }
         }
-        self.store.rename(&self.full(from), &self.full(to))?;
-        self.cache().relocate(&self.full(from), &self.full(to));
+        let (from, to) = (self.full(from), self.full(to));
+        if plan.commit(self, &from, &to)?.is_some() {
+            self.cache().forget(&from);
+        } else {
+            self.cache().relocate(&from, &to);
+        }
         Ok(())
     }
 

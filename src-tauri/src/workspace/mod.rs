@@ -4,6 +4,7 @@ mod assets;
 mod cache;
 mod entries;
 pub mod links;
+mod move_hugo;
 mod move_post;
 mod profile;
 mod search;
@@ -19,7 +20,9 @@ use store::{join, Kind};
 use typeshare::typeshare;
 use uuid::Uuid;
 
-pub use profile::{hugo_image_dir, PostField, WorkspaceCapabilities, WorkspaceProfile};
+pub use profile::{
+    hugo_image_dir, ImageSyntax, PostField, WorkspaceCapabilities, WorkspaceProfile,
+};
 pub use search::WorkspaceMatch;
 pub use store::Store;
 

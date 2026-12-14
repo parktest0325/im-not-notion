@@ -104,6 +104,13 @@
 
 로컬의 Hugo와 innk는 [LocalPlugins](../../src-tauri/src/services/plugin_service/local.rs)로 명시적으로 설치한 Python 스크립트를 즉시 실행한다. [실행 규칙](PLUGIN.md)과 [Windows 테스트](../../tests/windows_local_plugins.py)에서 사이트별 저장 공간, 설치와 다운로드, 예약과 파일 훅의 제외를 확인한다.
 
+## CMS-24~26 · B58~B60 이미지 편집과 문자 입력
+
+- **B58** [ImageLayout::link](../../src-tauri/src/workspace/assets.rs)는 Hugo의 두 저장 방식 모두 `/상대글경로.md/파일명`을 만든다. [HugoMove::add·commit](../../src-tauri/src/workspace/move_hugo.rs)이 로컬 글과 폴더를 옮길 때 해당 글의 이미지 참조만 복사·갱신하고 실패하면 복구한다. [저장소 시험](../../src-tauri/tests/workspace.rs)과 [구현 규칙](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b58.md)을 참고한다.
+- **B59** [WorkspaceCapabilities](../../src-tauri/src/workspace/profile.rs)의 `image_syntax`를 [inlineImages](../../src/content/inlineImages.ts)에 넘긴다. [ImageTools](../../src/content/ImageTools.svelte)에서 각 위치를 편집하고 [applyImage](../../src/content/MainContent.svelte)가 선택한 글과 원문을 확인한다. 교체는 기존 `workspace_attach`를 호출한다. `imageMarkdown` 결과나 제거할 때의 빈 문자열을 CodeMirror 한 건으로 적용한다. [실패 처리와 표시 규칙](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b59.md)을 참고한다.
+- **B60** [단축키](../../src/shortcut.ts)와 [상태 표시줄](../../src/component/StatusBar.svelte)이 [팔레트](../../src/content/CharacterPalette.svelte)를 연다. [searchCharacters·rememberCharacter](../../src/content/characters.ts)는 내장 목록과 로컬 기록을 다룬다. [shortcodeAt](../../src/content/characterCompletion.ts)은 [코드 구분자](../../src/content/codeFences.ts)와 Markdown 문법 트리에서 본문인지 확인한다. 선언한 단축키는 `characters`이며 [저장 형식](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b60.md)은 실제 유니코드다.
+- [편집기 단위 시험](../../tests/frontmatter.test.mjs)은 `npm test`로 실행한다. Windows에서는 `npm run tauri build -- --no-bundle` 후 [`python tests/windows_inserts.py`](../../tests/windows_inserts.py)로 두 사이트의 편집·재시작을 확인한다.
+
 ## 설정과 세션
 
 1. [ClientConfig](../../src-tauri/src/types/config/client_config.rs)는 연결 목록·최근 성공 ID·환경 설정을 저장한다. 일반 앱의 경로는 `~/.inn_config.json`이다. `workspace_sites`에는 이름, ID와 최근 사용 여부만 전달한다. 연결 정보 전체는 설정 창에서 `load_config`로 조회한다.
@@ -116,7 +123,7 @@
 
 - [편집기](../../src/content/MainContent.svelte)에서 본문에 포커스를 두고 Enter를 누르거나 읽기 중 글 속성을 열면 [`bodyStart`](../../src/workspace/frontmatter.ts)가 YAML·TOML의 구분선이나 유효한 JSON 객체 뒤의 본문 시작을 찾는다. 두 번 클릭하면 해당 줄로 이동한다. 첨부 후 `imageChange`는 머리말에서 시작하는 선택을 교체하지 않고 본문 시작에 링크를 넣는다. 본문에서 시작한 선택은 해당 범위를 교체한다.
 - 먼저 본문을 읽고 지문을 만든다. 편집 중에는 원문의 CRLF 여부를 기억하고 저장 직전에 복원한다. YAML 속성 패널은 주석과 다른 필드를 유지한다. 별칭이나 복합 구조를 안전하게 치환할 수 없으면 원문 편집을 안내한다. Hugo의 TOML·JSON 머리말은 원문으로 다룬다.
-- **B39/B43** [inlineImages](../../src/content/inlineImages.ts)는 경로와 대체 문구, 원문 범위, innk의 유효한 너비와 최대 너비를 읽는다. [MainContent](../../src/content/MainContent.svelte)는 읽기와 편집 모두 같은 범위를 줄 상단의 인라인 이미지로 그린다. CodeMirror 커서와 이미지가 한 줄을 공유하고, 이미지가 로드되면 `requestMeasure`로 높이를 갱신한다. 현재 검색이 선택한 부분이 이미지 안에 있으면 문법을 표시한다.
+- **B39/B43/B59** [inlineImages](../../src/content/inlineImages.ts)는 경로와 대체 문구, 원문 범위, 설명과 엔진별 크기·정렬을 읽는다. [imageView](../../src/content/inlineImageView.ts)는 읽기와 편집 모두 같은 범위를 줄 상단의 인라인 이미지로 그린다. CodeMirror 커서와 이미지가 한 줄을 공유하고, 이미지가 로드되면 `requestMeasure`로 높이를 갱신한다. 현재 검색이 선택한 부분이 이미지 안에 있으면 문법을 표시한다.
 - innk는 제목, 날짜 형식, 공개 속성, 시리즈 순서, 보호 설정과 기존 UUID를 확인한다. 새 일반 글은 작성할 때 ID를 생성한다. ID가 없는 기존 글은 첫 저장에서만 추가한다. 서버가 먼저 ID를 추가했다면 다시 읽게 한다. 프로젝트에는 자동 발급하지 않는다.
 - 저장 요청은 원문 버전과 변경 구간을 전달한다. 일반 SFTP와 로컬에서는 캐시로 편집본을 재구성한 뒤 임시 파일을 완성하고 기존 원문과 다시 비교한다. 로컬에서는 파일 교체를 사용한다. 기존 위치 덮어쓰기를 지원하지 않는 SFTP v3에서는 기존 파일을 임시 보관하고 새 파일을 놓는다. 교체가 실패하면 원본을 복구한다. 이 과정은 여러 번의 원격 요청을 포함하며 서버 간 분산 잠금을 제공하지 않는다.
 - 저장 중 추가로 입력한 글자는 저장 응답으로 덮지 않는다. 원격 파일의 동시 변경이나 삭제는 충돌로 분류하고 자동 저장을 중단한다. 통신 오류와 검증 실패는 별도로 표시한다.

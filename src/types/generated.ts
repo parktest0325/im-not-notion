@@ -101,11 +101,17 @@ export interface InputField {
 	default?: string;
 }
 
+export enum ImageSyntax {
+	Markdown = "markdown",
+	Attributes = "attributes",
+	Fragment = "fragment",
+}
+
 export interface WorkspaceCapabilities {
 	section_index?: string;
 	hidden_dir?: string;
 	sync_images: boolean;
-	image_sizes: boolean;
+	image_syntax: ImageSyntax;
 	plugins: boolean;
 	cron: boolean;
 	server_restart: boolean;

@@ -32,7 +32,10 @@ fn render_sites() -> Result<()> {
     let saved = hugo.save(
         &page.path,
         &page.revision,
-        format!("{text}HUGO-BODY\n\n![image]({link})"),
+        // B58, B59, B60. A moved post keeps the layout, escaped title and literal Unicode.
+        format!(
+            "{text}HUGO-BODY 🚀 └─\n\n![image]({link}#right-size75-w480px \"Guide & diagram\")"
+        ),
     )?;
     let moved = hugo.move_post(&saved.path, &saved.revision, "blog/guide.md")?;
     assert_eq!(hugo.read(&moved.path)?.text, moved.text);
@@ -52,7 +55,7 @@ fn render_sites() -> Result<()> {
     let saved = innk.save(
         &page.path,
         &page.revision,
-        format!("{text}INNK-BODY\n\n![image]({link}){{max-width=60%}}"),
+        format!("{text}INNK-BODY 🚀 └─\n\n![image]({link} \"Guide & diagram\"){{width=480px max-width=60% align=right}}"),
     )?;
     let moved = innk.move_post(&saved.path, &saved.revision, "notes/guide.md")?;
     assert_eq!(innk.read(&moved.path)?.text, moved.text);

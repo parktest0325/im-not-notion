@@ -85,6 +85,7 @@ impl BlogEngine for HugoEngine {
             plugins: self.registered,
             server_restart: self.registered,
             sync_images: self.registered,
+            image_syntax: super::ImageSyntax::Fragment,
             ..WorkspaceCapabilities::default()
         }
     }

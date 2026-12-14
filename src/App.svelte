@@ -29,6 +29,7 @@
   let leaving = false;
   let hasCode = false;
   let codeWrap = false;
+  let content: MainContent;
   const workspace = opened ? provideSession(opened) : null;
   const tree = workspace?.tree;
   const current = workspace?.current;
@@ -131,7 +132,7 @@
     <Sidebar leaveWorkspace={change} {menu} site={opened?.site} />
     <div class="flex-grow flex flex-col bg-maincontent min-w-0">
       {#if opened}
-        <MainContent {codeWrap} bind:hasCode />
+        <MainContent bind:this={content} {codeWrap} bind:hasCode />
       {:else}
         <div class="idle">
           {#if menu.busy}
@@ -151,7 +152,7 @@
       {/if}
     </div>
   </div>
-  <StatusBar site={opened?.site} root={opened?.root} hasDocument={!!$current} dirty={!!$dirty} cursor={$cursor ?? null} {hasCode} bind:codeWrap />
+  <StatusBar openPalette={() => content?.openPalette()} site={opened?.site} root={opened?.root} hasDocument={!!$current} dirty={!!$dirty} cursor={$cursor ?? null} {hasCode} bind:codeWrap />
 </div>
 
 <Toast />

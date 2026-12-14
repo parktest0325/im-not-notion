@@ -93,9 +93,12 @@ const innTheme = EditorView.theme({
   // 호버 시 나타나는 코드 편집 버튼
   ".cm-img-code-btn": {
     position: "absolute",
-    top: "8px",
-    right: "8px",
+    // B59. Keep the image midpoint clickable even on a 24px icon.
+    bottom: "max(calc(100% - 36px), calc(50% + 3px))",
+    right: "min(8px, 10%)",
     padding: "2px 8px",
+    zIndex: "2",
+    pointerEvents: "none",
     fontSize: "11px",
     fontFamily: "var(--font-mono)",
     backgroundColor: "var(--popup-bg-color)",
@@ -107,8 +110,9 @@ const innTheme = EditorView.theme({
     transition: "opacity 0.15s",
     boxShadow: "var(--shadow-toast)",
   },
-  ".cm-inline-img-wrap:hover .cm-img-code-btn": {
+  ".cm-inline-img-wrap:hover .cm-img-code-btn, .cm-img-code-btn:focus-visible": {
     opacity: "0.95",
+    pointerEvents: "auto",
   },
   ".cm-img-code-btn:hover": {
     backgroundColor: "var(--button-hover-bg-color)",

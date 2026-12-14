@@ -29,6 +29,9 @@
 - [x] **CMS-22 · B55** [플러그인과 서버 예약](internal/PLUGIN.md). 엔진별 설치·훅·실행, 고정 예약 ID와 [실제 앱 테스트](../tests/windows_plugins.py)를 추가했다.
 
 - [x] **CMS-23 · B57** [로컬 실행](internal/PLUGIN.md)에서 두 엔진에 설치하고 [실제 검사와 백업 복원](../tests/windows_local_plugins.py)을 검증했다.
+- [x] **CMS-24 · B58** [글별 첨부와 이동](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b58.md)을 설정 파일과 SSH Hugo에 적용하고 [경로와 롤백](../src-tauri/tests/workspace.rs)을 검증했다.
+- [x] **CMS-25 · B59** [이미지 편집](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b59.md)에서 대체 문구·설명·정렬·크기·교체·제거를 지원하고 [사용 위치와 실행 취소](../tests/windows_inserts.py)를 검사했다.
+- [x] **CMS-26 · B60** [이모지와 특수문자](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b60.md)에 한글·영문 검색, 최근 사용, 즐겨찾기와 [코드 밖 자동완성](../src/content/characterCompletion.ts)을 연결했다.
 
 [사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 

@@ -133,7 +133,7 @@ fn hugo_keeps_existing_frontmatter_and_static_links() {
     assert!(post.text.contains("draft: true\n"));
     assert!(!post.text.contains("visibility:") && !post.text.contains("\nid:"));
     let link = editor.attach(&post.path, &post.revision, IMG).unwrap();
-    assert!(link.starts_with("/blog/"));
+    assert!(link.starts_with("/blog/new.md/"));
     assert_eq!(
         fs::read(folder.join(format!("public-assets{link}"))).unwrap(),
         IMG
@@ -148,7 +148,7 @@ fn hugo_keeps_existing_frontmatter_and_static_links() {
     let moved = editor
         .move_post(&saved.path, &saved.revision, "blog/other.md")
         .unwrap();
-    assert!(moved.text.contains(&link));
+    assert!(moved.text.contains(&link.replace("/new.md/", "/other.md/")));
     assert!(Workspace::open(Store::local(folder).unwrap(), Innk, Some("hugo.toml")).is_err());
 }
 
@@ -618,7 +618,7 @@ fn b53_edits_generated_metadata_and_deleted_parent() {
 // layouts share the same disk backend. Never leak a site config to the editor.
 #[test]
 fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::Result<()> {
-    use im_not_notion::workspace::{PostField::*, WorkspaceCapabilities};
+    use im_not_notion::workspace::{ImageSyntax, PostField::*, WorkspaceCapabilities};
     let (root, innk) = site();
     fs::write(root.path().join("hugo.toml"), "contentDir = 'articles'\n")?;
     let hugo = Workspace::discover(Store::local(root.path())?, Some("hugo.toml"))?;
@@ -660,17 +660,21 @@ fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::
         innk.info.capabilities,
         WorkspaceCapabilities {
             plugins: true,
-            image_sizes: true,
+            image_syntax: ImageSyntax::Attributes,
             ..Default::default()
         }
     );
     // B57. Local TOML sites expose manual actions, plain Markdown stays independent.
     assert_eq!(hugo.static_dir(), Some("static"));
-    for (workspace, plugins) in [(&hugo, true), (&plain, false)] {
+    for (workspace, plugins, image_syntax) in [
+        (&hugo, true, ImageSyntax::Fragment),
+        (&plain, false, ImageSyntax::Markdown),
+    ] {
         assert_eq!(
             workspace.info.capabilities,
             WorkspaceCapabilities {
                 plugins,
+                image_syntax,
                 ..Default::default()
             }
         );
@@ -701,5 +705,86 @@ fn b54_registered_layout_keeps_its_index_and_normalizes_the_hidden_directory() -
     site.toggle_hugo_hidden("posts/post.md", false)?;
     assert!(site.read("posts/post.md")?.hidden);
     assert!(root.join("content/hidden/posts/post.md").is_file());
+    Ok(())
+}
+
+// B58. New Hugo attachments are scoped to the full Markdown path on disk, as on SSH.
+#[test]
+fn b58_hugo_move_rewrites_only_owned_images_and_preserves_shared_files() -> anyhow::Result<()> {
+    let root = tempdir()?;
+    let folder = root.path();
+    fs::create_dir_all(folder.join("content/blog"))?;
+    fs::create_dir_all(folder.join("static/blog"))?;
+    fs::write(folder.join("hugo.toml"), "baseURL='https://example.org/'")?;
+    fs::write(folder.join("static/blog/shared.png"), IMG)?;
+    let editor = Workspace::discover(Store::local(folder)?, None)?;
+    let article = editor.create("blog/A #.md", "Test")?;
+    let link = editor.attach(&article.path, &article.revision, IMG)?;
+    assert!(link.starts_with("/blog/A%20%23.md/"));
+    let fixed = format!("![old](/blog/shared.png#center)\r\n\r\n[ordinary]({link})\r\n\r\n`![code]({link})`\r\n\r\n~~~md\r\n![]({link})\r\n~~~\r\n");
+    let change = format!("![img]({link}?v=1#center-w60 \"안녕\")\r\n\r\n<img src='{link}'>\r\n\r\n![a][file]\r\n\r\n[file]: <{link}>\r\n\r\n");
+    let text = format!("{}{change}{fixed}", article.text);
+    let saved = editor.save(&article.path, &article.revision, text.clone())?;
+    let renamed = editor.move_post(&article.path, &saved.revision, "blog/nested/B.md")?;
+    let expected = link.replace("A%20%23.md", "nested/B.md");
+    assert_eq!(
+        renamed.text,
+        format!(
+            "{}{}{fixed}",
+            article.text,
+            change.replace(&link, &expected)
+        )
+    );
+    assert_eq!(
+        editor.image(&renamed.path, &link)?,
+        editor.image(&renamed.path, &expected)?
+    );
+    assert_eq!(
+        editor.image(&renamed.path, "/blog/shared.png#center")?,
+        editor.image(&renamed.path, &link)?
+    );
+    editor.move_directory("blog/nested", "notes/new")?;
+    let moved = editor.read("notes/new/B.md")?;
+    let moved_link = expected.replace("blog/nested", "notes/new");
+    assert!(moved.text.contains(&format!("{moved_link}?v=1#center-w60")));
+    assert!(moved.text.ends_with(&fixed));
+    assert!(editor
+        .image(&moved.path, &moved_link)?
+        .starts_with("data:image/png"));
+    let back = editor.move_post(&moved.path, &moved.revision, &article.path)?;
+    assert_eq!(back.text, text);
+    Ok(())
+}
+
+#[test]
+fn b58_hugo_bundle_and_collision_rollback() -> anyhow::Result<()> {
+    let root = tempdir()?;
+    let folder = root.path();
+    fs::create_dir_all(folder.join("content/book"))?;
+    fs::create_dir_all(folder.join("static/book/index.md"))?;
+    fs::create_dir_all(folder.join("static/guide/index.md"))?;
+    fs::write(folder.join("hugo.toml"), "")?;
+    let editor = Workspace::discover(Store::local(folder)?, None)?;
+    let doc = editor.create("book/index.md", "Book")?;
+    let text = format!(
+        "{}![a](/book/index.md/a.png) ![b](/book/index.md/b.png)",
+        doc.text
+    );
+    for name in ["a.png", "b.png"] {
+        fs::write(folder.join("static/book/index.md").join(name), IMG)?;
+    }
+    let clash = folder.join("static/guide/index.md/b.png");
+    fs::write(&clash, b"keep")?;
+    let saved = editor.save(&doc.path, &doc.revision, text.clone())?;
+    assert!(editor
+        .move_post(&saved.path, &saved.revision, "guide/index.md")
+        .is_err());
+    assert_eq!(fs::read(&clash)?, b"keep");
+    assert!(!folder.join("static/guide/index.md/a.png").exists());
+    assert_eq!(editor.read(&doc.path)?.text, text);
+    fs::remove_file(clash)?;
+    let moved = editor.move_post(&saved.path, &saved.revision, "guide/index.md")?;
+    assert_eq!(moved.text, text.replace("/book/", "/guide/"));
+    assert_eq!(fs::read(folder.join("static/guide/index.md/b.png"))?, IMG);
     Ok(())
 }

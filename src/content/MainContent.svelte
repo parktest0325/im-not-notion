@@ -5,8 +5,13 @@
   import { session } from "../workspace/session";
   import { encodeChanges } from "./documentChanges";
   import { bodyStart, imageChange } from "../workspace/frontmatter";
-  import { codeFences, dispatchWithFences, fenceLayout, inCodeFence, previewLine, rowOffset } from "./codeFences";
-  import { inlineImages, type InlineImage } from "./inlineImages";
+  import { codeFences, dispatchWithFences, fenceLayout, previewLine, rowOffset } from "./codeFences";
+  import { inlineImages, imageMarkdown, type InlineImage, type ImageFields } from "./inlineImages";
+  import { imageView, imageAlignment } from "./inlineImageView";
+  import ImageTools from "./ImageTools.svelte";
+  import CharacterPalette from "./CharacterPalette.svelte";
+  import { characterExtensions, insertCharacter } from "./characterCompletion";
+  import type { CharacterItem } from "./characters";
   import { relative, describe, conflict } from "../workspace/api";
   import Properties from "../workspace/Properties.svelte";
   import TopBar from "../topbar/TopBar.svelte";
@@ -18,9 +23,8 @@
 
   import { markdownExtensions, innHighlight, resolveFenceLanguage } from "./markdownEditor";
   // CodeMirror
-  import { EditorView, keymap, Decoration, ViewPlugin, WidgetType } from "@codemirror/view";
-  import type { DecorationSet, ViewUpdate } from "@codemirror/view";
-  import { ChangeSet, EditorState, Text, countColumn, Compartment, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
+  import { EditorView, keymap } from "@codemirror/view";
+  import { ChangeSet, EditorState, Text, countColumn, Compartment } from "@codemirror/state";
   import { searchPanelOpen } from "@codemirror/search";
   import { markdown } from "@codemirror/lang-markdown";
   import { yamlFrontmatter } from "@codemirror/lang-yaml";
@@ -87,8 +91,8 @@
       extensions: [
         editableCompartment.of(EditorView.editable.of(editable)),
         // 이미지 문법을 실제 이미지로 렌더링 (</> 버튼으로 코드 편집)
-        revealedImageRange,
-        inlineImagePlugin,
+        imageExtensions,
+        characterExtensions,
         keymap.of([
           // Ctrl+S / Cmd+S → 저장
           { key: "Mod-s", run: () => { if (editable) showDialog = true; return true; } },
@@ -147,6 +151,7 @@
   }
 
   function handlePreviewDblClick(e: MouseEvent) {
+    targetImage = null;
     if ($current && $relativeFilePath != "") {
       const target = (e.target as HTMLElement).closest('[data-line]');
       targetLine = target ? parseInt(target.getAttribute('data-line')!) : 0;
@@ -173,6 +178,8 @@
   }
 
   function exitEditMode() {
+    palette = null;
+    targetImage = null;
     $properties = false;
     cursorPosition.set(null);
     isEditingContent.set(false);
@@ -257,6 +264,7 @@
   }
 
   function switchToFile(path: string, cursor?: string) {
+    targetImage = null;
     currentFilePath = path;
     relativeFilePath.set(path);
     if (cursor) selectedCursor.set(cursor);
@@ -329,6 +337,7 @@
   }
 
   function handleFileCleared() {
+    targetImage = null;
     stopAutoSave();
     loadSeq++; // 진행 중인 로드 응답 무효화
     currentFilePath = "";
@@ -384,7 +393,7 @@
   function parseLine(line: string): LineSegment[] {
     const segments: LineSegment[] = [];
     let last = 0;
-    for (const image of inlineImages(line, site.capabilities.image_sizes)) {
+    for (const image of inlineImages(line, site.capabilities.image_syntax)) {
       if (image.from > last) segments.push({ type: "text", text: line.slice(last, image.from) });
       segments.push(image);
       last = image.from + image.raw.length;
@@ -395,18 +404,23 @@
 
   // B52. Group by the same source boundaries that control the editor decorations.
   type PreviewCodeBlock = { kind: "code"; lang: string; lines: { text: string; i: number }[] };
-  type PreviewTextBlock = { kind: "text"; lines: { segments: LineSegment[]; i: number; text: string }[] };
+  type PreviewTextBlock = { kind: "text"; lines: { segments: LineSegment[]; i: number; text: string; align?: string }[] };
   type PreviewBlock = PreviewCodeBlock | PreviewTextBlock;
 
   function toPreviewBlocks(content: string): PreviewBlock[] {
     const lines = content.split("\n");
     const blocks: PreviewBlock[] = [];
+    const firstBodyLine = content.slice(0, bodyStart(content)).split("\n").length - 1;
     let next = 0;
     function addText(until: number) {
       if (until <= next) return;
-      blocks.push({ kind: "text", lines: lines.slice(next, until).map((text, index) => ({
-        text, i: next + index, segments: parseLine(text),
-      })) });
+      blocks.push({ kind: "text", lines: lines.slice(next, until).map((text, index) => {
+        const i = next + index;
+        const segments = i < firstBodyLine ? [] : parseLine(text);
+        const token = segments.find((s): s is InlineImage => s.type === "img");
+        const align = token && text.trim() === token.raw ? imageAlignment(token) : undefined;
+        return { text, i, segments, align };
+      }) });
     }
     for (const { start, end, closed } of codeFences(content, lines)) {
       addText(start);
@@ -505,188 +519,6 @@
     }
   }
 
-  // CMS-08. Load local/remote attachments from the open workspace, including drafts.
-  type PreviewSource = { token: InlineImage; path: string };
-  function loadPreview(image: HTMLImageElement, source: PreviewSource) {
-    let generation = 0;
-    async function update({ token, path }: PreviewSource) {
-      const request = ++generation;
-      const link = token.src;
-      const box = image.parentElement!;
-      box.style.width = token.width ?? "";
-      box.style.maxWidth = token.maxWidth ? `min(100%, ${token.maxWidth})` : "";
-      box.classList.toggle("sized", !!token.width);
-      if (/^(https?:)?\/\//.test(link) || link.startsWith("data:image/")) {
-        image.src = link;
-        return;
-      }
-      try {
-        const src = await api.image(relative(path), link);
-        if (generation === request) image.src = src;
-      } catch {
-        if (generation !== request) return;
-        const base = site.site_url;
-        if (site.capabilities.sync_images && base) {
-          try { image.src = new URL(link, base).toString(); return; } catch { /* show Markdown */ }
-        }
-        image.dispatchEvent(new Event("error"));
-      }
-    }
-    update(source);
-    return { update, destroy: () => { generation++; } };
-  }
-
-  function onPreviewImgError(e: Event) {
-    // 로드 실패(서버 미기동, 아직 동기화 전 등) 시 마크다운 원문으로 폴백
-    const img = e.currentTarget as HTMLImageElement;
-    const fallback = document.createElement("span");
-    fallback.className = "preview-img-broken";
-    fallback.textContent = img.dataset.raw ?? img.alt;
-    img.replaceWith(fallback);
-  }
-
-  // --- 에디터 모드 인라인 이미지 (옵시디언 라이브 프리뷰 방식) ---
-  // 항상 이미지로 표시. 이미지에 호버하면 </> 버튼이 나타나고,
-  // 누르면 해당 이미지의 마크다운 코드가 잠깐 열린다 (커서가 벗어나면 다시 이미지).
-
-  const revealImage = StateEffect.define<{ from: number; to: number } | null>();
-
-  /** 버튼으로 "코드 보기"를 요청한 이미지 문법 범위 (편집을 따라 이동).
-      커서가 범위를 벗어나는 순간 자동으로 해제된다 — 그래야 이후에
-      주변을 클릭해도 코드가 다시 열리지 않는다. */
-  const revealedImageRange = StateField.define<{ from: number; to: number } | null>({
-    create: () => null,
-    update(value, tr) {
-      let v = value;
-      if (v) {
-        v = { from: tr.changes.mapPos(v.from), to: tr.changes.mapPos(v.to, 1) };
-      }
-      for (const e of tr.effects) {
-        if (e.is(revealImage)) v = e.value;
-      }
-      if (v && tr.selection) {
-        const head = tr.state.selection.main.head;
-        if (head < v.from || head > v.to) v = null;
-      }
-      return v;
-    },
-  });
-
-  class InlineImageWidget extends WidgetType {
-    constructor(
-      readonly token: InlineImage,
-      readonly path: string,
-      readonly withButton: boolean,
-    ) {
-      super();
-    }
-    eq(other: InlineImageWidget) {
-      return other.path === this.path && other.token.raw === this.token.raw && other.withButton === this.withButton;
-    }
-    toDOM(view: EditorView) {
-      const wrap = document.createElement("span");
-      wrap.className = "inline-picture cm-inline-img-wrap";
-      const img = document.createElement("img");
-      img.className = "cm-inline-img";
-      img.alt = this.token.alt;
-      img.dataset.raw = this.token.raw;
-      img.loading = "lazy";
-      img.onload = () => { if (img.isConnected) view.requestMeasure(); };
-      img.onerror = (event) => {
-        if (event instanceof Event) onPreviewImgError(event);
-        if (wrap.isConnected) view.requestMeasure();
-      };
-      wrap.append(img);
-      loadPreview(img, { token: this.token, path: this.path });
-
-      if (this.withButton) {
-        const btn = document.createElement("button");
-        btn.className = "cm-img-code-btn";
-        btn.type = "button";
-        btn.textContent = "</>";
-        btn.title = "Edit markdown";
-        btn.addEventListener("mousedown", (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          const pos = view.posAtDOM(wrap);
-          view.dispatch({
-            effects: revealImage.of({ from: pos, to: pos + this.token.raw.length }),
-            selection: { anchor: pos },
-          });
-          view.focus();
-        });
-        wrap.append(btn);
-      }
-      return wrap;
-    }
-  }
-
-  function buildImageDecorations(view: EditorView): { deco: DecorationSet; atomic: DecorationSet } {
-    const deco = new RangeSetBuilder<Decoration>();
-    // atomic에는 "접힌(이미지로 대체된)" 범위만 넣는다 —
-    // 열린 코드의 색칠 mark까지 넣으면 글자 단위 편집이 막힌다
-    const atomic = new RangeSetBuilder<Decoration>();
-    const { state } = view;
-    const revealed = state.field(revealedImageRange);
-    const finding = searchPanelOpen(state);
-    for (const { from, to } of view.visibleRanges) {
-      const text = state.doc.sliceString(from, to);
-      for (const token of inlineImages(text, site.capabilities.image_sizes)) {
-        const start = from + token.from;
-        if (inCodeFence(state, start)) continue; // B52. Markdown examples are source code.
-        const end = start + token.raw.length;
-        // B51. A selected match in the alt text, link or size needs to be visible.
-        if (finding && state.selection.ranges.some(r => !r.empty && r.from < end && r.to > start)) continue;
-        const revealedHere = revealed != null && revealed.from < end && revealed.to > start;
-        if (revealedHere) {
-          // 열린 코드는 주황 계열로 구분해서 표시
-          deco.add(start, end, Decoration.mark({ class: "cm-img-code-text" }));
-          // 코드가 열린 동안에도 이미지는 문법 아래에 같이 표시
-          deco.add(
-            end,
-            end,
-            Decoration.widget({
-              widget: new InlineImageWidget(token, currentFilePath, false),
-              side: 1,
-            }),
-          );
-        } else {
-          const collapsed = Decoration.replace({
-            widget: new InlineImageWidget(token, currentFilePath, true),
-          });
-          deco.add(start, end, collapsed);
-          atomic.add(start, end, collapsed);
-        }
-      }
-    }
-    return { deco: deco.finish(), atomic: atomic.finish() };
-  }
-
-  const inlineImagePlugin = ViewPlugin.fromClass(
-    class {
-      decorations: DecorationSet;
-      atomics: DecorationSet;
-      constructor(view: EditorView) {
-        ({ deco: this.decorations, atomic: this.atomics } = buildImageDecorations(view));
-      }
-      update(u: ViewUpdate) {
-        if (u.docChanged || u.selectionSet || u.viewportChanged ||
-            searchPanelOpen(u.state) !== searchPanelOpen(u.startState)) {
-          ({ deco: this.decorations, atomic: this.atomics } = buildImageDecorations(u.view));
-        }
-      }
-    },
-    {
-      decorations: (v) => v.decorations,
-      // 이미지로 접힌 문법은 커서가 내부로 들어갈 수 없는 하나의 단위로 취급
-      // (주변 클릭/화살표 이동으로 코드가 튀어나오는 것 방지)
-      provide: (plugin) =>
-        EditorView.atomicRanges.of(
-          (view) => view.plugin(plugin)?.atomics ?? Decoration.none,
-        ),
-    },
-  );
-
   function scrollToHighlight() {
     tick().then(() => {
       if (highlightEl) {
@@ -695,9 +527,24 @@
     });
   }
 
+  // B60. Keep the editor selection while the palette owns keyboard focus.
+  let palette: EditorView | null = null;
+  export function openPalette() {
+    if (view && editable && !targetImage && !showDialog && !showUnsavedDialog) palette = view;
+  }
+
+  function pickCharacter(item?: CharacterItem) {
+    const editor = palette;
+    palette = null;
+    if (!editor || view !== editor || !editable) return;
+    if (item) insertCharacter(editor, item);
+    tick().then(() => { if (editor === view) editor.focus(); });
+  }
+
   // --- Shortcuts ---
 
   onMount(() => {
+    registerAction("characters", () => { if (view?.hasFocus) openPalette(); });
     registerAction("save", () => {
       if (editable) showDialog = true;
     });
@@ -803,6 +650,72 @@
     } finally { $busy = false; }
   }
 
+  // B59. Scope edits to a single verified source range, including duplicate images.
+  const { loadPreview, onPreviewImgError, extensions: imageExtensions } = imageView(
+    site, api, () => currentFilePath, editImage,
+  );
+  let targetImage: {
+    token: InlineImage; from: number; path: string; target: HTMLElement; anchor: DOMRect;
+  } | null = null;
+
+  function editImage(token: InlineImage, from: number, target: HTMLElement) {
+    if (!$current || $busy || conflictMessage) return;
+    targetImage = { token, from, path: currentFilePath, target, anchor: target.getBoundingClientRect() };
+  }
+
+  function editPreviewImage(token: InlineImage, line: number, target: HTMLElement) {
+    const doc = Text.of(fileContent.split("\n"));
+    targetLine = line;
+    const row = target.closest("[data-line]")!;
+    targetYFraction = (row.getBoundingClientRect().top - contentDiv.getBoundingClientRect().top) / contentDiv.clientHeight;
+    editImage(token, doc.line(line + 1).from + token.from, target);
+  }
+
+  function closeImageTools(focus = true) {
+    const original = targetImage?.target;
+    targetImage = null;
+    if (!focus) return;
+    if (view) view.focus();
+    else original?.focus({ preventScroll: true });
+  }
+
+  async function applyImage(fields: ImageFields | null, replacement?: File) {
+    const selected = targetImage, doc = $current;
+    if (!selected || !doc || $busy || conflictMessage) return;
+    const { token, from, path } = selected;
+    const to = from + token.raw.length;
+    const unchanged = () => selected === targetImage && currentFilePath === path
+      && fileContent.slice(from, to) === token.raw;
+    if (!unchanged()) throw new Error("본문이 변경됐습니다. 이미지를 다시 선택하세요.");
+    $busy = true;
+    try {
+      const link = replacement ? await api.attach(doc, replacement) : undefined;
+      const insert = fields ? imageMarkdown(token, fields, link) : "";
+      if (insert === token.raw) return closeImageTools();
+      if (!editable) {
+        editable = true;
+        // Mount the editor at the clicked row before applying its first undoable edit.
+        await tick();
+        await tick();
+      }
+      if (!view || !unchanged()) throw new Error("본문이 변경됐습니다. 이미지를 다시 선택하세요.");
+      view.dispatch({
+        changes: { from, to, insert },
+        selection: { anchor: from + insert.length },
+        userEvent: "input.image",
+      });
+      closeImageTools();
+    } catch (error) {
+      if (conflict(error)) {
+        closeImageTools();
+        conflictMessage = describe(error);
+        stopAutoSave();
+      } else throw new Error(describe(error));
+    } finally {
+      $busy = false;
+    }
+  }
+
   async function attach(file: File, editor: EditorView) {
     const doc = $current;
     if (!doc || $busy || conflictMessage) return;
@@ -893,9 +806,21 @@
     stopAutoSave();
     if (view) { view.destroy(); view = null; }
     unregisterAction("save");
+    unregisterAction("characters");
     unregisterAction("exit-edit");
   });
 </script>
+
+{#if palette}
+  <CharacterPalette pick={pickCharacter}/>
+{/if}
+
+{#if targetImage}
+  {#key targetImage}
+    <ImageTools token={targetImage.token} anchor={targetImage.anchor} busy={$busy}
+      close={closeImageTools} apply={applyImage} />
+  {/key}
+{/if}
 
 <SavePopup show={showDialog}
   closeSave={() => {
@@ -992,9 +917,9 @@
             {@const hasImg = pl.segments.some((s) => s.type === "img")}
             {@const toks = mdLines[idx] ?? []}
             {#if highlightLine === pl.i + 1}
-              <div data-line={pl.i} data-number={pl.i + 1} class="highlight-line" bind:this={highlightEl}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<span class="inline-picture"><img class="preview-img" use:loadPreview={{ token: seg, path: currentFilePath }} data-raw={seg.raw} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} /></span>{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
+              <div data-line={pl.i} data-number={pl.i + 1} data-align={pl.align} class="highlight-line" bind:this={highlightEl}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<button type="button" class="inline-picture" aria-label={(seg.alt || "이미지") + " 편집"} on:keydown|stopPropagation on:click={(e) => editPreviewImage(seg, pl.i, e.currentTarget)}><img class="preview-img" use:loadPreview={{ token: seg, path: currentFilePath }} data-raw={seg.raw} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} /></button>{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
             {:else}
-              <div data-line={pl.i} data-number={pl.i + 1}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<span class="inline-picture"><img class="preview-img" use:loadPreview={{ token: seg, path: currentFilePath }} data-raw={seg.raw} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} /></span>{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
+              <div data-line={pl.i} data-number={pl.i + 1} data-align={pl.align}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<button type="button" class="inline-picture" aria-label={(seg.alt || "이미지") + " 편집"} on:keydown|stopPropagation on:click={(e) => editPreviewImage(seg, pl.i, e.currentTarget)}><img class="preview-img" use:loadPreview={{ token: seg, path: currentFilePath }} data-raw={seg.raw} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} /></button>{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
             {/if}
           {/each}
         {/if}
@@ -1096,6 +1021,13 @@
     max-width:min(100%, 720px);
     white-space:normal;
     margin:0;
+  }
+  .content-root :global([data-align="center"]) { text-align:center; }
+  .content-root :global([data-align="right"]) { text-align:right; }
+  button.inline-picture { background:transparent; padding:0; border:0; font:inherit; }
+  .content-root :global(.inline-picture > img[role=button]), button.inline-picture { cursor:pointer; }
+  .content-root :global(.inline-picture > img[role=button]:focus-visible), button.inline-picture:focus-visible {
+    outline:1px solid var(--accent-color);
   }
   .content-root :global(.inline-picture > img) {
     display:block;

@@ -3,7 +3,7 @@ use super::{get_file, mkdir_recursive, sftp_and_config, HugoConfig, Workspace, W
 use anyhow::{bail, ensure, Result};
 use im_not_notion::{
     sftp_file::write_checked,
-    workspace::links::{decode_path, encode_path, image_spans, rewrite_images},
+    workspace::links::{encode_path, image_spans, local_ref, rewrite_images},
 };
 use indexmap::IndexSet;
 use inn_agent::{apply, Edit};
@@ -73,15 +73,6 @@ fn find_md_files_recursive(sftp: &Sftp, dir: &str) -> Result<Vec<String>> {
         }
     }
     Ok(result)
-}
-
-fn local_ref(url: &str) -> Option<(String, &str)> {
-    let (raw, suffix) = url.split_at(url.find(['?', '#']).unwrap_or(url.len()));
-    let raw = raw
-        .strip_prefix('/')
-        .or_else(|| raw.strip_prefix("./"))
-        .unwrap_or(raw);
-    Some((decode_path(raw).ok()?, suffix))
 }
 
 // Interpret the original and legacy prefixes in a single pass over the original document.

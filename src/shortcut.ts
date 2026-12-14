@@ -21,6 +21,7 @@ export const BUILTIN_DEFAULTS: Record<string, BuiltinDef> = {
   save:         { shortcuts: ["Ctrl+S", "Meta+S"],       description: "Save file" },
   "exit-edit":  { shortcuts: ["Escape"],                 description: "Exit edit mode" },
   rename:       { shortcuts: ["F2", "Enter"],            description: "Rename file" },
+  characters:   { shortcuts: ["CmdOrCtrl+."],            description: "이모지와 특수문자 삽입" }, // B60
   "reopen-tab": { shortcuts: ["CmdOrCtrl+Shift+T"],      description: "Reopen closed tab" },
 };
 

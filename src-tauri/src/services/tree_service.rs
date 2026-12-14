@@ -175,10 +175,18 @@ mod tests {
                     .unwrap_err();
                 assert!(stale.is::<Conflict>());
                 tree.move_entry("folder", "moved", true, None)?;
-                tree.move_entry("moved/a.md", "b.md", false, Some(&saved.revision))?;
+                // B58. Only the Hugo source contains its parent directory in attachment URLs.
+                let after_folder = workspace.read("moved/a.md")?;
+                assert_eq!(
+                    saved.revision != after_folder.revision,
+                    engine == WorkspaceProfile::Hugo
+                );
+                tree.move_entry("moved/a.md", "b.md", false, Some(&after_folder.revision))?;
                 let moved = workspace.read("b.md")?;
                 assert_eq!(moved.fields, doc.fields);
-                let link = link.replace("a.assets/", "b.assets/");
+                let link = link
+                    .replace("a.assets/", "b.assets/")
+                    .replace("/folder/a.md/", "/b.md/");
                 assert!(moved.text.contains(&link));
                 assert!(workspace
                     .image("b.md", &link)?

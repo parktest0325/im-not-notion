@@ -20,6 +20,16 @@ pub fn decode_path(raw: &str) -> Result<String> {
     Ok(name.into_owned())
 }
 
+// B58. Preserve the literal query and layout fragment when changing only the path.
+pub fn local_ref(url: &str) -> Option<(String, &str)> {
+    let (raw, suffix) = url.split_at(url.find(['?', '#']).unwrap_or(url.len()));
+    let raw = raw
+        .strip_prefix('/')
+        .or_else(|| raw.strip_prefix("./"))
+        .unwrap_or(raw);
+    Some((decode_path(raw).ok()?, suffix))
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Targets {
     // Moving an adjacent directory also affects ordinary links to files in that directory.

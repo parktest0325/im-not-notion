@@ -7,10 +7,16 @@ CMS-08 · B43 [첨부와 미리보기](../../src-tauri/src/workspace/assets.rs) 
 | 사이트 | 첨부 경로와 저장 절차 |
 | --- | --- |
 | innk와 일반 Markdown | 단일 글은 `이름.assets/`, `index.md` 묶음은 `images/` 아래에 저장한다. 글을 옮길 때 첨부도 옮긴다. |
-| 로컬 Hugo | `staticDir/blog/` 아래에 두고 `/blog/파일명`으로 참조한다. |
+| 로컬 Hugo | `staticDir/글경로.md/`에 저장하고 `/글경로.md/파일명`으로 참조한다. 이전 `/blog/파일명`도 계속 읽는다. |
 | 등록된 Hugo | 기존 `image_path`와 섹션 경로를 사용한다. 이 문서의 동기화와 훅 절차는 이 사이트에만 적용한다. |
 
 [공통 이미지 처리](../../src-tauri/src/workspace/assets.rs) · [Hugo 후처리](../../src-tauri/src/services/file_service.rs) · [엔진별 편집 구현](WORKSPACES.md)
+
+## 글을 옮기거나 본문에서 이미지를 편집할 때
+
+- B58 · 설정 파일을 직접 연 Hugo는 [HugoMove](../../src-tauri/src/workspace/move_hugo.rs)로 실제 참조한 글별 파일만 복사한다. 다른 글의 원래 주소와 이전 공유 파일은 남는다. 내용이 다른 파일을 덮어쓰지 않는다. 기존 SSH 등록 사이트에는 아래의 이동·동기화 규칙을 사용한다.
+- B59 · [이미지 편집](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b59.md) 시 제목과 대체 문구, 정렬, 길이와 단위는 본문의 해당 위치에 기록한다. 일반 Markdown은 `markdown`, innk는 `attributes`, Hugo는 `fragment`를 사용한다. [imageMarkdown](../../src/content/inlineImages.ts)은 변경하지 않은 인용 형식을 유지한다. 업로드는 명시적 교체와 붙여넣기에서만 필요하다. 제거는 글 안의 한 위치만 지운다.
+- 예전 Hugo 플러그인을 설치했다면 [정리와 검사](PLUGIN.md) 전에 `fix-image-link` 2.1.0, `verify-image-link` 2.3.0 이상을 사용한다.
 
 ## 1. 이미지 기본 구조
 

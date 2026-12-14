@@ -13,6 +13,7 @@
     "typeshare": "typeshare ./src-tauri --lang=typescript --output-file=src/types/generated.ts"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.0",
     "@codemirror/commands": "^6.10.2",
     "@codemirror/lang-markdown": "^6.5.0",
     "@codemirror/lang-yaml": "^6.1.3",

@@ -357,3 +357,7 @@ src/sidebar/
 - [ ] 플러그인 업데이트 알림 (서버/로컬 hash 불일치 표시는 있음, 자동 sync는 없음)
 - [ ] 플러그인 stderr 캡처/표시 (현재 호스트가 안 읽음)
 - [ ] 빌트인 플러그인 (앱 번들 포함) vs 외부 설치 구분
+
+## B59 · 이미지 주소와 설명 호환
+
+등록한 Hugo에서 `verify-image-link` 2.3.0과 `fix-image-link` 2.1.0은 [이미지 편집](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b59.md)의 링크에서 실제 파일과 배치, 설명을 분리한다. 기존 설치는 새 버전으로 갱신한다. **Dry run**은 기본으로 켜져 있고 **Delete orphan images**는 기본으로 꺼져 있다. 정리 전에 두 옵션을 켜서 글 전용 폴더의 삭제 예정 경로를 확인한다. 표지와 코드 예시 등 Markdown 원문에 경로가 남은 파일은 보존한다. [검증 코드](https://git.dongkim.dev/blog/im-not-notion-plugins/-/blob/main/tests/test_compatibility.py)는 임시 사이트에서만 정리를 실행한다.

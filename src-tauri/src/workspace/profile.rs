@@ -163,6 +163,17 @@ pub enum PostField {
     Id,
 }
 
+// B59. An editor can support layout controls without knowing the site or transport.
+#[typeshare]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageSyntax {
+    #[default]
+    Markdown,
+    Attributes,
+    Fragment,
+}
+
 // CMS-21. Capabilities are resolved once, never accepted from a command payload.
 // A section index and a hidden directory carry the actual name used by the tree.
 #[typeshare]
@@ -173,7 +184,7 @@ pub struct WorkspaceCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hidden_dir: Option<String>,
     pub sync_images: bool,
-    pub image_sizes: bool,
+    pub image_syntax: ImageSyntax,
     pub plugins: bool,
     // B55. Only an opened SSH connection can confirm scheduling support.
     pub cron: bool,

@@ -52,7 +52,7 @@ impl BlogEngine for InnkEngine {
 
     fn capabilities(&self) -> WorkspaceCapabilities {
         WorkspaceCapabilities {
-            image_sizes: true,
+            image_syntax: super::ImageSyntax::Attributes,
             plugins: true,
             ..WorkspaceCapabilities::default()
         }

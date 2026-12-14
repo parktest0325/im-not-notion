@@ -1,4 +1,4 @@
-//! CMS-08, B43. Resolve preview and upload through the same site-specific image layout.
+//! CMS-08, B43, B58. Resolve preview and upload through the same site-specific image layout.
 use super::{
     links::{decode_path, encode_path},
     profile::{assets, ImageLayout},
@@ -25,8 +25,8 @@ impl ImageLayout {
     fn link(&self, post: &str, name: &str) -> String {
         let relative = match self {
             Self::Adjacent => join(&assets(post), name),
-            Self::HugoStatic(_) => format!("/blog/{name}"),
-            Self::HugoSections(_) => format!("/{post}/{name}"),
+            // B58. The storage root can vary, the public path is always post-relative.
+            Self::HugoStatic(_) | Self::HugoSections(_) => format!("/{post}/{name}"),
         };
         encode_path(&relative)
     }

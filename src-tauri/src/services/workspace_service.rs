@@ -318,7 +318,9 @@ mod tests {
                 && caps.terminal
                 && caps.file_explorer
         );
-        assert!(!caps.image_sizes && caps.hidden_dir.is_none());
+        use im_not_notion::workspace::ImageSyntax;
+        assert_eq!(caps.image_syntax, ImageSyntax::Fragment);
+        assert!(caps.hidden_dir.is_none());
         assert!(serde_json::to_value(&info)?.get("hugo").is_none());
         assert_eq!(config_service::get_hugo_config()?.content_paths, ["blog"]);
         assert_eq!(legacy.read("blog/same.md")?.text, "Hugo");
@@ -368,7 +370,8 @@ mod tests {
         let (workspace, info) = open_server("innk")?;
         assert_eq!(info.site.profile, WorkspaceProfile::Innk);
         let caps = &info.site.capabilities;
-        assert!(caps.terminal && caps.file_explorer && caps.image_sizes);
+        assert!(caps.terminal && caps.file_explorer);
+        assert_eq!(caps.image_syntax, ImageSyntax::Attributes);
         assert!(caps.plugins && !caps.cron && !caps.server_restart && !caps.sync_images);
         assert!(caps.section_index.is_none() && caps.hidden_dir.is_none());
         assert_eq!(workspace.read("blog/same.md")?.text, "innk");

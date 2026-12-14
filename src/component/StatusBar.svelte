@@ -1,7 +1,12 @@
 <script lang="ts">
   // B49, B50. Connection, save state and caret position belong to the active session.
-  import { Check, Circle, ChevronsLeftRight, FileCode2, Unplug, WrapText } from "lucide-svelte";
+  import { Smile, Check, Circle, ChevronsLeftRight, FileCode2, Unplug, WrapText } from "lucide-svelte";
   import { isConnected, activeServerName, lastSavedAt } from "../stores";
+
+  import { resolvedMap } from "../shortcut";
+  export let openPalette: () => void;
+  $: shortcut = [...$resolvedMap].find(([key, id]) => id === "characters"
+    && !key.startsWith(/Mac/.test(navigator.platform) ? "Ctrl+" : "Meta+"))?.[0];
 
   import type { WorkspaceInfo } from "../types/generated";
 
@@ -40,7 +45,13 @@
         {#if $lastSavedAt}<span class="stamp">{fmtTime($lastSavedAt)}</span>{/if}
       {/if}
     </span>
-    {#if cursor}<span class="item position">줄 {cursor.line}, 열 {cursor.column}</span>{/if}
+    {#if cursor}
+      <span class="item position">줄 {cursor.line}, 열 {cursor.column}</span>
+      <!-- B60. No permanent controls in the document header. -->
+      <button class="wrap" aria-label="이모지와 특수문자" aria-haspopup="dialog"
+        title={"이모지와 특수문자" + (shortcut ? " (" + shortcut + ")" : "")}
+        on:mousedown|preventDefault on:click={openPalette}><Smile size={15}/></button>
+    {/if}
     {#if hasCode}
       <button class="wrap" aria-label="코드 줄 바꿈" aria-pressed={codeWrap}
         title={codeWrap ? "코드 줄 바꿈 해제" : "코드 줄 바꿈"} on:click={() => codeWrap = !codeWrap}>

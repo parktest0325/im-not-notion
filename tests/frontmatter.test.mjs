@@ -103,18 +103,18 @@ test("unsupported headers and ambiguous YAML values stay in source editing mode"
 });
 
 // B39/B43. A valid innk size belongs to the inline image, never to the next visual row.
-const { inlineImages } = await vite.ssrLoadModule("/src/content/inlineImages.ts");
+const { inlineImages, imageMarkdown, imageLength } = await vite.ssrLoadModule("/src/content/inlineImages.ts");
 test("preview and editor use the same image ranges without consuming adjoining text", () => {
   const source = '앞 ![A](assets/a.png "제목"){width=50% max-width=300px} 뒤 ![B](b.jpg){width=80}\n다음 줄';
-  const [a, b] = inlineImages(source, true);
+  const [a, b] = inlineImages(source, "attributes");
   assert.deepEqual([a.width, a.maxWidth, b.width], ["50%", "300px", "80px"]);
   assert.equal(source.slice(a.from + a.raw.length, b.from), " 뒤 ");
   assert.equal(source.slice(b.from + b.raw.length), "\n다음 줄");
-  assert.equal([...inlineImages(source, false)][0].raw, '![A](assets/a.png "제목")');
+  assert.equal([...inlineImages(source, "markdown")][0].raw, '![A](assets/a.png "제목")');
   for (const attr of ["width=0", "max-width=101%", "width=20px style=x", "width=4.5%", "width=4294967296", "unknown"]) {
-    assert.equal([...inlineImages("![](note.png){" + attr + "}", true)][0].raw, "![](note.png)");
+    assert.equal([...inlineImages("![](note.png){" + attr + "}", "attributes")][0].raw, "![](note.png)");
   }
-  assert.equal([...inlineImages("![caption\ncontinued](x.jpg)", true)].length, 0);
+  assert.equal([...inlineImages("![caption\ncontinued](x.jpg)", "attributes")].length, 0);
 });
 
 // CMS-19 · B52. Real editor states, including the selection used by Ctrl+F.
@@ -231,5 +231,100 @@ test("B53 generated replacements and UTF-16 boundaries stay valid", () => {
     const result = encodeChanges(base, t.changes, t.newDoc.toString());
     assert.equal(patch(base, result.edits), t.newDoc.toString());
     assert.ok(Buffer.byteLength(JSON.stringify(result.edits)) < 35);
+  }
+});
+
+// B59. The editor must modify exactly one usage of a file and keep other Markdown literal.
+test("B59 edits preserve original URL escapes, query, title and adjacent text", () => {
+  const raw = String.raw`![a \] b](<folder/x (y).png?v=2#center-w60>  'old title')`;
+  const text = "왼쪽 " + raw + " 오른쪽 " + raw;
+  const images = inlineImages(text, "fragment");
+  assert.equal(images.length, 2);
+  const item = images[1];
+  assert.equal(item.src, "folder/x (y).png?v=2");
+  assert.equal(item.alt, "a ] b");
+  assert.equal(item.title, "old title");
+  assert.equal(item.maxWidth, "60%");
+  assert.equal(imageMarkdown(item, item), raw);
+  const next = { ...item, alt: "다시 [둘]\\", title: 'A "quote" & \\', width: "75%", maxWidth: "480px", align: "right" };
+  const changed = imageMarkdown(item, next);
+  assert.equal(changed, String.raw`![다시 \[둘\]\\](<folder/x (y).png?v=2#right-size75-w480px> "A \"quote\" & \\")`);
+  assert.equal(text.slice(0, item.from), "왼쪽 " + raw + " 오른쪽 ");
+  const [updated] = inlineImages(changed, "fragment");
+  for (const key of ["alt", "title", "width", "maxWidth", "align"]) assert.equal(updated[key], next[key]);
+  assert.equal(imageMarkdown(item, item, "/new.png"), raw.replace("folder/x (y).png?v=2", "/new.png"));
+  assert.equal(imageMarkdown(item, {alt: "", title: ""}), "![](<folder/x (y).png?v=2>)");
+});
+
+test("B59 preserves unsupported layout and distinguishes code, metadata and plain Markdown", () => {
+  for (const fragment of ["#icon", "#center-w101", "#center-size0", "#left-size9999999999px", "#right-size1px-w0"]) {
+    const [img] = inlineImages("![a](foo(x).png" + fragment + ")", "fragment");
+    assert.equal(img.layout, undefined);
+    assert.equal(imageMarkdown(img, {...img, alt: "b"}), "![b](foo(x).png" + fragment + ")");
+  }
+  for (const syntax of ["fragment", "attributes", "markdown"]) {
+    const [image, ...other] = inlineImages("`![eg](x)` ![alt](photo) ![ref][id]\n\n~~~md\n![](x)\n~~~\n", syntax);
+    assert.equal(image.raw, "![alt](photo)");
+    assert.equal(other.length, 0);
+  }
+  const [plain] = inlineImages("![a](b#center-w60){width=50%}", "markdown");
+  assert.equal(plain.layout, undefined);
+  assert.equal(imageMarkdown(plain, {...plain, title:"메모", width:"100%"}), '![a](b#center-w60 "메모")');
+  const [attr] = inlineImages("![a](b){width=25 max-width=44% align=left}", "attributes");
+  assert.equal(imageMarkdown(attr, {...attr, title:"test"}), '![a](b "test"){width=25 max-width=44% align=left}');
+  assert.equal(imageMarkdown(attr, {...attr, align:"right"}), "![a](b){width=25px max-width=44% align=right}");
+  assert.equal(imageMarkdown(attr, {alt:"a",title:""}), "![a](b)");
+  assert.equal(imageLength("100%"), "100%");
+  assert.equal(imageLength("101%"), undefined);
+  assert.equal(imageLength("150.5px"), undefined);
+});
+
+// B60. Use actual CodeMirror states, including nested Markdown and a not-yet-closed fence.
+const { characters, searchCharacters, rememberCharacter, toggleFavorite, characterList, characterHistory } =
+  await vite.ssrLoadModule("/src/content/characters.ts");
+const { shortcodeAt, characterCompletions } = await vite.ssrLoadModule("/src/content/characterCompletion.ts");
+const { markdown } = await import("@codemirror/lang-markdown");
+
+test("B60 palette searches names, aliases, literal values and keeps local ordered lists", () => {
+  assert.equal(new Set(characters.map(item => item.code)).size, characters.length);
+  const [rocket] = searchCharacters("로켓");
+  assert.equal(rocket.value, "🚀");
+  for (const query of ["ROCKET", ":rocket:", "배포", "🚀", "개발 로켓"]) assert.equal(searchCharacters(query)[0], rocket);
+  assert.equal(searchCharacters("tree_last")[0].value, "└─");
+  assert.equal(searchCharacters("수학 무한대")[0].value, "∞");
+  assert.equal(searchCharacters("화살표 오른쪽")[0].value, "→");
+  assert.deepEqual(searchCharacters("nothing 1234"), []);
+  toggleFavorite(rocket);
+  for (const item of characters.slice(0, 40)) rememberCharacter(item);
+  rememberCharacter(rocket);
+  rememberCharacter(rocket);
+  const history = characterHistory();
+  assert.equal(history.recent.length, 24);
+  assert.equal(new Set(history.recent).size, 24);
+  assert.equal(characterList("최근", "", history)[0], rocket);
+  assert.deepEqual(characterList("즐겨찾기", "", history), [rocket]);
+  assert.deepEqual(toggleFavorite(rocket).favorites, []);
+});
+
+test("B60 completion excludes front matter, code and URL-like text", () => {
+  function stateFor(doc) {
+    const pos = doc.indexOf(":rocket") + 7;
+    return EditorState.create({ doc, selection:{ anchor: pos }, extensions:[markdown(), fenceLayout] });
+  }
+  for (const doc of [
+    "---\ntitle: :rocket\n---\n", "+++\nname=' :rocket'\n+++\n", '{"name":" :rocket"}\n',
+    "```js\n:rocket\n```", "~~~\n:rocket", "    :rocket", "` :rocket `", "`` :rocket",
+    "`multiline\n:rocket `", "abc:rocket", "https://test/:rocket", "\\:rocket", "12:rocket",
+    "![ :rocket](pic.png)", '[link](https://example.org/ " :rocket")',
+  ]) {
+    const state = stateFor(doc);
+    assert.equal(shortcodeAt(state, state.selection.main.head), undefined, doc);
+    assert.equal(characterCompletions({ state, pos:state.selection.main.head }), null, doc);
+  }
+  for (const doc of [":rocket", "출발 :rocket", "`test` :rocket", "~~~\n:code\n~~~\n:rocket", "문장 (:rocket)"]) {
+    const state = stateFor(doc);
+    const pos = state.selection.main.head;
+    assert.deepEqual(shortcodeAt(state, pos), { from:pos - 7, query:"rocket" });
+    assert.equal(characterCompletions({ state, pos }).options[0].label, "🚀  :rocket:");
   }
 });

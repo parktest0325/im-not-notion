@@ -22,7 +22,7 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 | `workspace_move` | `id, path, destination, directory, revision?` | 파일 또는 폴더를 이동한다. 성공하면 반환값이 없다. |
 | `workspace_remove` | `id, path, directory, revision?` | 파일 또는 폴더를 삭제한다. 성공하면 반환값이 없다. |
 | `workspace_save` | `id, path, revision, edits, manual` | B53. `WorkspaceSave`에 `revision, hidden, page_url?, synced`를 보낸다. 편집본과 저장 결과가 달라졌을 때만 `text`를 보낸다. |
-| `workspace_attach` | `id, path, revision, bytes` | 이미지 저장 후 본문에 사용할 링크 문자열을 돌려준다. |
+| `workspace_attach` | `id, path, revision, bytes` | B58·B59. 글별 첨부를 저장한 뒤 본문용 링크를 반환한다. 이미지 교체도 같은 명령을 사용한다. |
 | `workspace_image` | `id, path, link` | 현재 작업 폴더의 이미지 미리보기용 data URL을 반환한다. |
 
 `id`는 작업 폴더를 열 때마다 바뀐다. 등록한 서버의 `serverId`와 innk 글의 영구 UUID는 각기 별개다. `path`와 `destination`은 콘텐츠 폴더 기준 상대경로다. `directory`는 목록에서 폴더 경로이고 생성·이동·삭제에서는 폴더 여부를 나타내는 불리언이다. `revision`은 읽은 원문의 SHA-256 지문이다. B53의 `edits`는 `[시작 바이트, 끝 바이트, 새 문자열]` 배열이다. 모든 범위는 원본 UTF-8에서 끝을 제외하고 BOM·CRLF를 포함해 센다. [원격 프로토콜](../../inn-agent/README.md)은 IPC와 별개로 서버에서 기준 해시와 결과 해시를 확인한다.
@@ -42,6 +42,7 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 [공통 호출](../../src/workspace/api.ts)은 모든 연결에 같은 네 가지 트리 명령을 보낸다. [with_tree](../../src-tauri/src/services/tree_service.rs)가 작업 ID 확인 후 구현을 선택한다.
 
 - `Folders`는 펼친 폴더별로 읽고 파일 이동·삭제에 `revision`을 요구한다. 폴더 이동은 하위 경로와 첨부 충돌을 확인한다.
+- B58~B60. `WorkspaceInfo.capabilities.image_syntax`가 `markdown`, `attributes`, `fragment` 중 하나를 전달한다. 기존 불리언 `image_sizes`를 대체한다. [이미지 속성·문자 입력](WORKSPACES.md)은 문서 변경분으로 저장하며 추가 IPC 명령을 만들지 않는다.
 - `Sections`는 `directory: ""`로 등록한 섹션과 숨김 폴더를 병합한다. B53의 `inn-agent`가 연결되면 `tree` 한 번으로 정렬 키와 경로를 받는다. 새 폴더는 `_index.md`를 생성하고 이름 중복을 해소한 실제 경로를 돌려준다. 이동은 기존 이미지 참조 갱신과 복구 절차를 거친다. 섹션 이동·삭제는 기존 경로 기반 동작을 유지하며 글 지문을 요구하지 않는다.
 
 ### `toggle_hidden_file`

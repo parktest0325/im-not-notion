@@ -7,9 +7,8 @@ export type CodeFence = { start: number; end: number; closed: boolean };
 
 // CodeMirror's background syntax tree may only cover the viewport. Resolve all
 // boundaries before the first layout so a late parse never moves a long article.
-export function codeFences(text: string, lines = text.split("\n")): CodeFence[] {
+export function codeFences(text: string, lines = text.split("\n"), body = bodyStart(text)): CodeFence[] {
   const blocks: CodeFence[] = [];
-  const body = bodyStart(text);
   let offset = 0;
   let opening = "";
   for (let i = 0; i < lines.length; i++) {
@@ -64,6 +63,7 @@ class HiddenFence extends WidgetType {
 const hidden = Decoration.replace({ block: true, widget: new HiddenFence() });
 const blank = Decoration.replace({});
 type Layout = {
+  body: number;
   blocks: CodeFence[];
   active?: CodeFence;
   folded: DecorationSet;
@@ -84,7 +84,9 @@ function foldedMarkers(state: EditorState, blocks: CodeFence[]) {
 }
 
 function layout(state: EditorState, previous?: Layout): Layout {
-  const blocks = previous?.blocks ?? codeFences(state.doc.toString());
+  const text = previous ? "" : state.doc.toString();
+  const body = previous?.body ?? bodyStart(text);
+  const blocks = previous?.blocks ?? codeFences(text, undefined, body);
   const active = blockAt(blocks, state.doc.lineAt(state.selection.main.head).number - 1);
   if (previous && previous.active === active) return previous;
 
@@ -96,7 +98,7 @@ function layout(state: EditorState, previous?: Layout): Layout {
     filterTo: state.doc.line(active.end + 1).to,
     filter: () => false,
   }) : folded;
-  return { blocks, active, folded, decorations };
+  return { body, blocks, active, folded, decorations };
 }
 
 // A direct decoration source is required for block replacements that change height.
