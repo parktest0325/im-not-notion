@@ -118,6 +118,12 @@
 - [paintMinimap](../../src/content/paintMinimap.ts)은 실제 줄의 사각형과 구문 색을 그리고, 화면 밖은 CodeMirror의 문서·높이 정보·구문 트리로 채운다. 입력과 이미지 로딩을 모아 반영하고 스크롤 중에는 표시 범위를 먼저 갱신한다. 추가 파일 요청이나 서버 설정은 없다.
 - [B61 사용법과 검증](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b61.md) · [좌표 테스트](../../tests/frontmatter.test.mjs) · [Windows 앱 테스트](../../tests/windows_minimap.py)
 
+## CMS-29 · B63 같은 SSH 계정의 여러 사이트
+
+[연결 입력](../../src/workspace/ConnectionFields.svelte)에서 선택한 `remote_site_dir`은 [ServerEntry](../../src-tauri/src/types/config/server_entry.rs)에 저장한다. [연결 서비스](../../src-tauri/src/services/config_service.rs)의 `relative_site_dir`이 상대 경로를 검사하고 `site_directory`가 읽기와 저장 시점에 SFTP 홈부터 각 폴더를 확인한다. 입력이 없으면 홈을 쓴다. 폴더가 없거나 심볼릭 링크가 경로에 있으면 작업을 중단한다. 지정 폴더에 설정 파일이 없으면 그 위치에 새 사이트를 등록할 수 있다. 홈의 설정을 가져오거나 이동하지 않는다.
+
+[Windows 검사](../../tests/windows_multisite.py)는 한 계정에 두 사이트를 추가한 다음 앱을 다시 열어 최근 ID, 각 글의 URL, 두 설정 파일과 기존 홈 설정·로컬 연결 보존을 확인한다. [B63 구현 문서](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b63.md)에 예제 경로가 있다.
+
 ## 설정과 세션
 
 1. [ClientConfig](../../src-tauri/src/types/config/client_config.rs)는 연결 목록·최근 성공 ID·환경 설정을 저장한다. 일반 앱의 경로는 `~/.inn_config.json`이다. `workspace_sites`에는 이름, ID와 최근 사용 여부만 전달한다. 연결 정보 전체는 설정 창에서 `load_config`로 조회한다.
@@ -164,6 +170,7 @@ python tests/loopback_agent.py
 ```powershell
 npm run tauri build -- --no-bundle
 python tests/windows_editor.py
+python tests/windows_multisite.py
 python tests/windows_agent.py
 python tests/windows_capabilities.py
 ```

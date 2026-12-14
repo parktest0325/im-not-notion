@@ -20,6 +20,7 @@ export interface ServerEntry {
 	id: string;
 	name: string;
 	ssh_config: SshConfig;
+	remote_site_dir?: string;
 	local?: LocalFolder;
 }
 
@@ -258,7 +259,7 @@ export interface SavedSite {
 	recent: boolean;
 }
 
-/** CMS-03/05. Site settings stored in the selected server's SFTP home. */
+/** CMS-03/05, B63. Site settings in the selected folder or the SFTP home. */
 export interface ServerConfig {
 	cms_config?: CmsConfig;
 	shortcuts?: Record<string, string[]>;

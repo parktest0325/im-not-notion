@@ -9,7 +9,7 @@ use typeshare::typeshare;
 
 const SERVER_CONFIG_PATH: &str = ".inn_server_config.json";
 
-/// CMS-03/05. Site settings stored in the selected server's SFTP home.
+/// CMS-03/05, B63. Site settings in the selected folder or the SFTP home.
 #[typeshare]
 #[derive(Serialize, Deserialize, Default, Debug, Clone)]
 pub struct ServerConfig {
@@ -20,8 +20,8 @@ pub struct ServerConfig {
 }
 
 impl ServerConfig {
-    pub fn load_from_sftp(sftp: &Sftp, home_path: &str) -> Result<(Self, Option<String>)> {
-        let config_path = format!("{home_path}/{SERVER_CONFIG_PATH}");
+    pub fn load_from_sftp(sftp: &Sftp, site_dir: &str) -> Result<(Self, Option<String>)> {
+        let config_path = format!("{site_dir}/{SERVER_CONFIG_PATH}");
         let path = Path::new(&config_path);
         match sftp.lstat(path) {
             Err(error) if matches!(error.code(), ssh2::ErrorCode::SFTP(2 | 10)) => {
@@ -75,10 +75,10 @@ impl ServerConfig {
     pub fn save_to_sftp(
         &self,
         sftp: &Sftp,
-        home_path: &str,
+        site_dir: &str,
         previous: Option<&str>,
     ) -> Result<String> {
-        let config_path = format!("{home_path}/{SERVER_CONFIG_PATH}");
+        let config_path = format!("{site_dir}/{SERVER_CONFIG_PATH}");
         let content = self.encode(previous)?;
         write_checked(
             sftp,

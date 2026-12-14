@@ -30,7 +30,7 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 | 설정 명령 | 매개변수 | 결과와 처리 |
 | --- | --- | --- |
 | `load_config` | 없음 | 설정 창용 `AppConfig`를 읽는다. SSH 연결을 시작하지 않는다. |
-| `save_servers` | `servers` | PC의 등록 목록을 저장하고 `AppConfig`를 돌려준다. |
+| `save_servers` | `servers` | PC의 등록 목록을 저장하고 `AppConfig`를 돌려준다. SSH 항목의 `remote_site_dir`은 SFTP 홈 기준의 선택적 설정 폴더다. |
 | `switch_server` | `serverId` | 설정 창에서 서버를 선택하여 원격 설정을 병합한 `AppConfig`를 받는다. |
 | `save_config` | `serverId, site` | 해당 서버의 `ServerConfig`를 검증하고 SFTP로 저장한 뒤 `AppConfig`를 돌려준다. |
 | `save_plugin_local_path`, `save_download_path` | `path` | 해당 PC 경로만 갱신한다. |

@@ -24,6 +24,9 @@ pub struct ServerEntry {
     pub id: String,
     pub name: String,
     pub ssh_config: SshConfig,
+    // B63. Relative to the SFTP home. None keeps the original account-wide settings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote_site_dir: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local: Option<LocalFolder>,
 }

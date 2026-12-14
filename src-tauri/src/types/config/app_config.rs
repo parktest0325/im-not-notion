@@ -62,8 +62,8 @@ impl AppConfig {
     }
 
     /// 서버에서 ServerConfig 로드하여 합침
-    pub fn load_server_config(&mut self, sftp: &Sftp, home_path: &str) -> Result<()> {
-        let (server, source) = ServerConfig::load_from_sftp(sftp, home_path)?;
+    pub fn load_server_config(&mut self, sftp: &Sftp, site_dir: &str) -> Result<()> {
+        let (server, source) = ServerConfig::load_from_sftp(sftp, site_dir)?;
         self.site_source = source;
         self.cms_config = server.cms_config;
         self.shortcuts = server.shortcuts;
@@ -76,10 +76,10 @@ impl AppConfig {
     }
 
     /// ServerConfig를 서버에 저장
-    pub fn save_server_config(&mut self, sftp: &Sftp, home_path: &str) -> Result<()> {
+    pub fn save_server_config(&mut self, sftp: &Sftp, site_dir: &str) -> Result<()> {
         let content =
             self.to_server_config()
-                .save_to_sftp(sftp, home_path, self.site_source.as_deref())?;
+                .save_to_sftp(sftp, site_dir, self.site_source.as_deref())?;
         self.site_source = Some(content);
         Ok(())
     }

@@ -93,11 +93,11 @@ def app_window(pid):
 
 
 @contextmanager
-def editor(pw, folder):
+def editor(pw, folder, *, profile=None):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
-    env = dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=str(folder / "test-webview"),
+    env = dict(os.environ, WEBVIEW2_USER_DATA_FOLDER=str(profile or folder / "test-webview"),
                WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=f"--remote-debugging-port={port} --remote-debugging-address=127.0.0.1")
     startup = subprocess.STARTUPINFO()
     startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW

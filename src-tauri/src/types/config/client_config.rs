@@ -71,6 +71,7 @@ impl ClientConfig {
                 id: id.clone(),
                 name: config.ssh_config.host.clone(),
                 ssh_config: config.ssh_config.clone(),
+                remote_site_dir: None,
                 local: None,
             };
             config.servers.push(entry);

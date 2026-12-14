@@ -14,7 +14,7 @@
 
   function useFolder(local: boolean) {
     if (local === !!entry.local) return;
-    entry = { ...entry, ssh_config: createDefaultSshConfig(),
+    entry = { ...entry, ssh_config: createDefaultSshConfig(), remote_site_dir: undefined,
       local: local ? { root: "", config: "", shortcuts: {} } : undefined };
   }
 
@@ -60,7 +60,9 @@
         <button type="button" on:click={() => reveal = !reveal}>{reveal ? "숨기기" : "보기"}</button>
       </div>
     </div>
-    <p>사이트 탭을 열면 연결 정보를 저장하고 SSH로 로그인합니다.</p>
+    <!-- B63. The site still chooses the engine. Existing connections default to home. -->
+    <label>사이트 설정 폴더<input bind:value={entry.remote_site_dir} placeholder="SSH 홈 기준 · 예) sites/blog" /></label>
+    <p>비워 두면 SSH 홈의 .inn_server_config.json을 사용합니다. 같은 계정에 블로그가 여러 개면 각각 다른 폴더를 지정하세요. 사이트 탭을 열면 연결을 저장하고 로그인합니다.</p>
   {/if}
 </fieldset>
 

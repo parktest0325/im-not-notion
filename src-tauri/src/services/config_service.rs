@@ -12,13 +12,45 @@ use std::{collections::HashSet, path::Path, sync::Mutex};
 
 static APP_CONFIG: Lazy<Mutex<Option<AppConfig>>> = Lazy::new(|| Mutex::new(None));
 
-fn home(sftp: &ssh2::Sftp) -> Result<String> {
-    let dir = sftp.realpath(Path::new("."))?;
-    Ok(dir
+// B63. Each connection can bind a different site under a shared SFTP home.
+fn relative_site_dir(value: Option<&str>) -> Result<Option<&str>> {
+    let raw = value.unwrap_or_default().trim();
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    let dir = raw.trim_end_matches('/');
+    ensure!(
+        !dir.contains(['\\', ':'])
+            && !dir.chars().any(char::is_control)
+            && dir.split('/').all(|part| !matches!(part, "" | "." | "..")),
+        "사이트 설정 폴더를 SSH 홈 기준 상대 경로로 입력하세요."
+    );
+    Ok(Some(dir))
+}
+
+fn site_directory(sftp: &ssh2::Sftp, config: &AppConfig) -> Result<String> {
+    let entry = config
+        .servers
+        .iter()
+        .find(|entry| entry.id == config.active_server && entry.local.is_none())
+        .context("선택한 SSH 연결을 찾지 못했습니다.")?;
+    let home = sftp.realpath(Path::new("."))?;
+    let mut dir = home
         .to_str()
         .context("서버 홈 경로를 읽을 수 없습니다.")?
         .trim_end_matches('/')
-        .to_owned())
+        .to_owned();
+    if let Some(relative) = relative_site_dir(entry.remote_site_dir.as_deref())? {
+        for part in relative.split('/') {
+            dir.push('/');
+            dir.push_str(part);
+            let meta = sftp
+                .lstat(Path::new(&dir))
+                .with_context(|| format!("사이트 설정 폴더를 확인하세요: {dir}"))?;
+            ensure!(meta.is_dir(), "사이트 설정은 실제 폴더를 지정하세요: {dir}");
+        }
+    }
+    Ok(dir)
 }
 
 // Read the client file once. Listing servers, opening settings or opening a local folder
@@ -69,6 +101,10 @@ fn update_entries(mut config: AppConfig, mut servers: Vec<ServerEntry>) -> Resul
             ensure!(!folder.root.trim().is_empty(), "폴더를 선택하세요.");
             ensure!(folder.port != Some(0), "미리보기 포트를 확인하세요.");
             entry.ssh_config = Default::default();
+            entry.remote_site_dir = None;
+        } else {
+            entry.remote_site_dir =
+                relative_site_dir(entry.remote_site_dir.as_deref())?.map(str::to_owned);
         }
     }
     let mut ids = HashSet::new();
@@ -115,8 +151,8 @@ pub fn connect_saved_server(id: &str) -> Result<AppConfig> {
     let result = (|| -> Result<()> {
         connect_ssh_with_config(&ssh)?;
         let sftp = get_sftp_session()?;
-        let home_path = home(&sftp)?;
-        config.load_server_config(&sftp, &home_path)?;
+        let dir = site_directory(&sftp, &config)?;
+        config.load_server_config(&sftp, &dir)?;
         Ok(())
     })();
     if let Err(error) = result {
@@ -150,7 +186,7 @@ pub fn save_site(server_id: &str, site: ServerConfig) -> Result<AppConfig> {
         "서버가 변경되었습니다. 사이트 설정을 다시 여세요."
     );
     let sftp = get_sftp_session()?;
-    let home_path = home(&sftp)?;
+    let dir = site_directory(&sftp, &config)?;
     let mut cms = site.cms_config;
     match cms.engine {
         SiteEngine::Hugo if cms.hugo_config.is_empty() => (),
@@ -165,7 +201,7 @@ pub fn save_site(server_id: &str, site: ServerConfig) -> Result<AppConfig> {
     }
     config.cms_config = cms;
     config.shortcuts = site.shortcuts;
-    config.save_server_config(&sftp, &home_path)?;
+    config.save_server_config(&sftp, &dir)?;
     cache(config.clone());
     Ok(config)
 }
@@ -261,6 +297,36 @@ fn set_hidden_path(new_hidden_path: &str, new_base: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // B63. Older clients have no folder and must still use the SFTP home.
+    #[test]
+    fn remote_settings_stay_in_the_selected_directory() {
+        assert_eq!(relative_site_dir(None).unwrap(), None);
+        assert_eq!(relative_site_dir(Some("  ")).unwrap(), None);
+        assert_eq!(
+            relative_site_dir(Some(" demo/한글 폴더/ ")).unwrap(),
+            Some("demo/한글 폴더")
+        );
+        for bad in [
+            "/",
+            "/etc",
+            "..",
+            "demo/../x",
+            "demo/.",
+            "a//b",
+            "x\\y",
+            "c:/tmp",
+            "a\nb",
+        ] {
+            assert!(relative_site_dir(Some(bad)).is_err(), "{bad:?}");
+        }
+        let old: ServerEntry = serde_json::from_str(r#"{"id":"legacy"}"#).unwrap();
+        assert!(old.remote_site_dir.is_none());
+        assert!(serde_json::to_value(old)
+            .unwrap()
+            .get("remote_site_dir")
+            .is_none());
+    }
+
     // B45. Removing the last successful connection must not sign in to an unrelated one.
     #[test]
     fn local_entry_validation_and_removing_the_recent_site() {
@@ -275,6 +341,7 @@ mod tests {
             ..Default::default()
         };
         entry.ssh_config.host = "ignored".into();
+        entry.remote_site_dir = Some("ignored".into());
         assert!(update_entries(config.clone(), vec![entry.clone()]).is_err());
         entry.local.as_mut().unwrap().root = "notes".into();
         entry.local.as_mut().unwrap().port = Some(0);
@@ -283,6 +350,7 @@ mod tests {
         let config = update_entries(config, vec![entry]).unwrap();
         assert!(config.last_opened.is_empty());
         assert!(config.servers[0].ssh_config.host.is_empty());
+        assert!(config.servers[0].remote_site_dir.is_none());
         assert!(config.get_active_ssh_config().is_none());
     }
 

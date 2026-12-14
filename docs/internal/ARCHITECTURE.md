@@ -181,7 +181,7 @@ src-tauri/
     │       ├── mod.rs
     │       ├── app_config.rs       # AppConfig (frontend-facing unified config)
     │       ├── client_config.rs    # ClientConfig (local ~/.inn_config.json)
-    │       ├── server_config.rs    # ServerConfig (remote ~/.inn_server_config.json)
+    │       ├── server_config.rs    # ServerConfig (remote site directory, defaults to home)
     │       ├── server_entry.rs     # ServerEntry (multi-server management)
     │       ├── ssh_config.rs       # SshConfig (host, port, username, encrypted password)
     │       └── cms_config.rs       # SiteEngine, CmsConfig, HugoConfig, InnkConfig
@@ -230,7 +230,7 @@ WorkspaceHost
 
 ### 5.1 앱 시작과 설정
 
-`workspace_sites`는 연결 이름, ID, 최근 사용 여부를 돌려준다. 서버에 접속할 때 `connect_saved_server`가 연결된 홈에서 `.inn_server_config.json`을 읽는다. `workspace_open_server`는 `OpenedWorkspace`에 사이트 정보와 사용 가능한 사이트 주소, 실행 폴더, 단축키와 필요한 경우 Hugo 도구 설정을 담는다. `save_servers`는 PC의 등록 목록, `save_config`는 활성 서버의 사이트 설정을 갱신한다.
+`workspace_sites`는 연결 이름, ID, 최근 사용 여부를 돌려준다. 서버에 접속할 때 `connect_saved_server`가 해당 연결의 `remote_site_dir`에서 `.inn_server_config.json`을 읽는다. 폴더를 생략하면 SFTP 홈을 사용한다. `workspace_open_server`는 `OpenedWorkspace`에 사이트 정보와 사용 가능한 사이트 주소, 실행 폴더, 단축키와 필요한 경우 Hugo 도구 설정을 담는다. `save_servers`는 PC의 등록 목록, `save_config`는 활성 서버의 사이트 설정을 갱신한다.
 
 ### 5.2 파일 목록
 
@@ -274,7 +274,7 @@ APP_HANDLE: OnceLock<AppHandle>              // Tauri app handle (for emit)
 | File | Location | Description |
 |------|----------|-------------|
 | `~/.inn_config.json` | Local machine | SSH credentials (password AES-256-GCM encrypted), multi-server entries |
-| `~/.inn_server_config.json` | Remote server (via SFTP) | Engine binding, selected site paths and keyboard shortcuts |
+| `.inn_server_config.json` | Selected SFTP directory, defaulting to home | Engine binding, selected site paths and keyboard shortcuts |
 
 ### Configuration Split
 

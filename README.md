@@ -15,6 +15,8 @@ Hugo와 innk에서 탭 오른쪽의 **글 속성**을 누르면 제목과 날짜
 
 [코드 블록 편집](./docs/guide/WORKSPACES.md#코드-블록-편집) 중에는 커서가 있는 블록의 시작과 끝 표시만 보입니다. 다른 블록은 코드만 표시합니다.
 
+같은 SSH 계정에서 블로그를 여러 개 관리한다면 [사이트 설정 폴더](docs/guide/WORKSPACES.md#같은-계정에서-블로그-전환)를 연결마다 지정하세요. 비워 두면 SSH 홈 설정을 사용합니다.
+
 SSH로 연결하면 터미널과 원격 파일 탐색기를 사용할 수 있습니다. 서버 계정에서 해당 작업을 허용해야 합니다. 등록한 SSH Hugo는 재시작도 지원합니다. [연결별 동작](./docs/internal/WORKSPACES.md)을 참고하세요.
 
 [플러그인](./docs/guide/PLUGINS.md)은 로컬과 SSH의 Hugo·innk에서 사용할 수 있습니다. **플러그인 → Install**로 각 사이트에 설치한 뒤 **Verify Image Links** 또는 **Backup Now**를 누르세요. 로컬에서는 PC의 Python 3으로 직접 실행합니다. innk 백업에는 Python 3.11 이상 또는 `tomli`가 필요합니다. 파일 훅과 서버 cron 예약은 SSH에서만 사용합니다. 예약에는 `crontab`, `flock`과 Python 3.8 이상이 필요합니다.

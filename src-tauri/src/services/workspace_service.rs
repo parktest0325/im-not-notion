@@ -158,6 +158,7 @@ mod tests {
                     id: "a".into(),
                     name: "작업실".into(),
                     local: None,
+                    remote_site_dir: None,
                     ssh_config: SshConfig {
                         host: "test.local".into(),
                         ..Default::default()
@@ -188,6 +189,7 @@ mod tests {
             id: id.into(),
             name: format!("QA {id}"),
             local: None,
+            remote_site_dir: None,
             ssh_config: SshConfig {
                 host: "127.0.0.1".into(),
                 port: port.to_string(),
