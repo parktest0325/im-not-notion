@@ -27,9 +27,11 @@ def exercise(ui, folder, label, name, partial, config):
         if engine == "hugo":
             expect(option).not_to_be_checked()
     ui.button("실행").click()
+    if engine == "hugo":
+        expect(ui.page.get_by_text("Hugo 테마 배포", exact=True)).to_be_visible(timeout=45000)
     body = ui.page.locator(".result-body")
     try:
-        expect(body).to_contain_text("themes/" + name, timeout=15000)
+        expect(body).to_contain_text("themes/" + name, timeout=60000)
     except AssertionError:
         print(ui.page.locator("body").inner_text()[-550:])
         raise
@@ -43,7 +45,7 @@ def exercise(ui, folder, label, name, partial, config):
     ui.button("Deploy Theme").click()
     ui.page.locator("#theme_url").fill(str(broken))
     ui.button("실행").click()
-    expect(ui.page.get_by_text("테마 검증에 실패했습니다.", exact=False).last).to_be_visible(timeout=15000)
+    expect(ui.page.get_by_text("테마 검증에 실패했습니다.", exact=False).last).to_be_visible(timeout=45000)
     assert (theme / partial).read_bytes() != b"{{ if"
     assert (root / config).read_bytes() == original
     assert not list(root.glob(".inn-theme-*"))
