@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createEventDispatcher } from "svelte";
+  import Popup from "../component/Popup.svelte";
   import type { ConflictItem, ConflictPolicy } from "../types/explorer";
 
   export let conflicts: ConflictItem[];
@@ -18,27 +19,21 @@
   }
 
   function fmtSize(bytes: number, isDir: boolean): string {
-    if (isDir) return "folder";
+    if (isDir) return "폴더";
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   }
 </script>
 
-<div class="fixed inset-0 bg-black/70 z-[60] flex items-center justify-center" role="dialog">
-  <div class="modal-surface rounded-lg w-[480px] max-h-[80vh] flex flex-col">
-    <div class="px-4 py-3 border-b modal-divider">
-      <h3 class="text-sm font-semibold text-yellow-400">⚠ File conflicts ({conflicts.length})</h3>
-      <p class="text-xs text-muted-2 mt-1">Items with the same name already exist at the destination.</p>
-    </div>
-
-    <div class="overflow-auto p-3 max-h-60">
+<Popup title={`이름이 같은 항목 ${conflicts.length}개`} closePopup={cancel}>
+  <p>저장할 위치에 같은 이름의 파일이나 폴더가 있습니다.</p>
+  <div class="overflow-auto max-h-60">
       <table class="w-full text-xs">
         <tbody>
           {#each conflicts as c}
             <tr class="border-b modal-divider last:border-0">
               <td class="py-1 truncate">
-                <span class="mr-1">{c.is_dir ? "📁" : "📄"}</span>
                 {c.name}
               </td>
               <td class="py-1 text-right text-muted-2">{fmtSize(c.size, c.is_dir)}</td>
@@ -48,31 +43,10 @@
       </table>
     </div>
 
-    <div class="px-4 py-3 border-t modal-divider flex gap-2">
-      <button
-        class="flex-1 px-3 py-2 btn-danger-solid rounded text-xs font-medium"
-        on:click={() => pick("overwrite")}
-      >
-        Overwrite all
-      </button>
-      <button
-        class="flex-1 px-3 py-2  rounded text-xs font-medium"
-        on:click={() => pick("skip")}
-      >
-        Skip all
-      </button>
-      <button
-        class="flex-1 px-3 py-2 btn-primary rounded text-xs font-medium"
-        on:click={() => pick("rename")}
-      >
-        Rename
-      </button>
-      <button
-        class="px-3 py-2  rounded text-xs"
-        on:click={cancel}
-      >
-        Cancel
-      </button>
-    </div>
-  </div>
-</div>
+  <svelte:fragment slot="actions">
+    <button class="btn-danger-solid" on:click={() => pick("overwrite")}>모두 덮어쓰기</button>
+    <button on:click={() => pick("skip")}>모두 건너뛰기</button>
+    <button data-initial-focus on:click={cancel}>취소</button>
+    <button class="btn-primary" on:click={() => pick("rename")}>이름 변경</button>
+  </svelte:fragment>
+</Popup>

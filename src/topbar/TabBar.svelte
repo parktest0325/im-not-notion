@@ -5,7 +5,7 @@
   import { openTabs, relativeFilePath, selectedCursor, pushClosedTab, popClosedTab } from "../stores";
   import { registerAction, unregisterAction } from "../shortcut";
   import { session } from "../workspace/session";
-  import { addToast } from "../stores";
+  export let confirmClose: () => Promise<boolean>;
   const { busy, dirty } = session();
 
   let tabsEl: HTMLDivElement | null = null;
@@ -34,12 +34,9 @@
     relativeFilePath.set(path);
   }
 
-  function closeTab(path: string) {
+  async function closeTab(path: string) {
     if ($busy) return;
-    if ($dirty && path === $relativeFilePath) {
-      addToast("저장하거나 Esc로 편집을 마친 뒤 탭을 닫으세요.", "info");
-      return;
-    }
+    if ($dirty && path === $relativeFilePath && !await confirmClose()) return;
     const tabs = $openTabs;
     const idx = tabs.indexOf(path);
     const next = tabs.filter((t) => t !== path);

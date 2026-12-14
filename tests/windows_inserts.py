@@ -19,7 +19,7 @@ def paste_image(page, path):
 
 def save(ui):
     ui.page.locator(".cm-content").press("Control+s")
-    ui.button("Yes").click()
+    ui.button("저장").click()
     expect(ui.page.locator(".preview-body")).to_be_visible()
 
 

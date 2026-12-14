@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Popup from "../component/Popup.svelte";
   import { createEventDispatcher } from "svelte";
   import { PromptKind, type PluginPrompt } from "../types/generated";
 
@@ -56,15 +57,13 @@
 </script>
 
 {#if prompt}
-<div class="fixed inset-0 bg-black/70 flex items-center justify-center" style="z-index: 1250;" role="dialog">
-  <div class="modal-surface rounded-lg w-[500px] max-h-[80vh] flex flex-col p-5">
-    <h3 class="text-sm font-semibold mb-1">{prompt.title}</h3>
+  <Popup title={prompt.title || prompt.plugin} closePopup={cancel}>
     <p class="text-xs text-muted-2 mb-1">{prompt.plugin}</p>
     {#if prompt.message}
       <p class="text-xs mb-3 whitespace-pre-line">{prompt.message}</p>
     {/if}
 
-    <div class="flex-1 overflow-auto mb-4">
+    <div class="overflow-auto">
       {#if prompt.kind === PromptKind.Confirm}
         <!-- nothing extra; confirm = ok/cancel buttons -->
       {:else if prompt.kind === PromptKind.Select}
@@ -88,29 +87,19 @@
         </div>
       {:else if prompt.kind === PromptKind.Input}
         <input
-          type="text"
+          type="text" data-initial-focus aria-label={prompt.title}
           class="w-full rounded px-2 py-1 text-xs"
           bind:value={inputValue}
-          on:keydown={(e) => e.key === "Enter" && submit()}
+          on:keydown={(e) => !e.isComposing && e.key === "Enter" && submit()}
         />
       {/if}
     </div>
 
-    <div class="flex gap-2 justify-end">
-      <button
-        class="px-3 py-1  rounded text-xs"
-        on:click={cancel}
-      >
-        Cancel
+    <svelte:fragment slot="actions">
+      <button on:click={cancel} data-initial-focus={prompt.kind === PromptKind.Confirm || undefined}>취소</button>
+      <button class="btn-primary" on:click={submit} disabled={prompt.kind === PromptKind.Select && selectedValues.size === 0}>
+        {prompt.kind === PromptKind.Confirm ? "확인" : "제출"}
       </button>
-      <button
-        class="px-3 py-1 btn-primary rounded text-xs disabled:opacity-40 disabled:cursor-not-allowed"
-        on:click={submit}
-        disabled={prompt.kind === PromptKind.Select && selectedValues.size === 0}
-      >
-        {prompt.kind === PromptKind.Confirm ? "OK" : "Submit"}
-      </button>
-    </div>
-  </div>
-</div>
+    </svelte:fragment>
+  </Popup>
 {/if}

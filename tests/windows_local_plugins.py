@@ -63,8 +63,8 @@ def card(ui, name):
 
 def install(ui, name):
     target = card(ui, name)
-    target.get_by_role("button", name="Install", exact=True).click()
-    expect(target.get_by_title("Disable")).to_be_visible()
+    target.get_by_role("button", name="설치", exact=True).click()
+    expect(target.get_by_title("사용 중지")).to_be_visible()
     expect(target.locator(".sync-warn")).to_have_count(0)
 
 
@@ -79,7 +79,7 @@ def open_plugins(ui, name):
 
 def verify(ui, name, expected):
     ui.button("Verify Image Links").click()
-    ui.button("Execute").click()
+    ui.button("실행").click()
     expect(ui.page.locator(".result-body")).to_contain_text(expected)
     print(name, ui.page.locator(".result-body").inner_text().strip().splitlines()[0])
     ui.page.locator(".popup-content").filter(has=ui.page.locator(".result-body")).locator(".popup-close").click()
@@ -92,23 +92,23 @@ def backup(ui, folder, name):
         ui.page.locator("#include_git").uncheck()
     expect(ui.page.locator("#include_themes")).to_be_checked()
     ui.page.locator("#keep").fill("0")
-    ui.button("Execute").click()
+    ui.button("실행").click()
     item = ui.page.locator(".dl-name")
     expect(item).to_have_count(1, timeout=20000)
     filename = item.inner_text()
     path = folder / "INN.plugins"
     installed = list(path.glob(name.lower() + "-*/data/blog-backup/" + filename))
     assert len(installed) == 1 and installed[0].is_file(), installed
-    ui.page.locator(".dl-popup").get_by_role("button", name="Close").click()
+    ui.page.get_by_role("dialog", name="파일 다운로드").get_by_role("button", name="닫기", exact=True).click()
     ui.button("Download Backups").click()
     expect(item).to_have_count(1)
     expect(item).to_have_text(filename)
     downloads = folder / "downloads" / name
     select_directory(ui, downloads)
-    ui.button("Download (1)").click()
-    expect(ui.page.get_by_text("Downloaded 1 file(s).", exact=True).last).to_be_visible(timeout=10000)
+    ui.button("다운로드 (1)").click()
+    expect(ui.page.get_by_text("파일 1개를 다운로드했습니다.", exact=True).last).to_be_visible(timeout=10000)
     # A previous site's success toast can still be on screen. Wait for this batch too.
-    expect(ui.page.locator(".dl-popup")).to_have_count(0, timeout=10000)
+    expect(ui.page.get_by_role("dialog", name="파일 다운로드")).to_have_count(0, timeout=10000)
     result = downloads / filename
     assert result.read_bytes() == installed[0].read_bytes()
     print(name, "backup downloaded", filename, result.stat().st_size, "bytes")
@@ -144,14 +144,17 @@ def exercise(ui, folder):
     ui.choose("innk")
     open_plugins(ui, "innk")
     plugin = card(ui, "blog-backup")
-    plugin.get_by_title("Disable").click()
+    plugin.get_by_title("사용 중지").click()
     expect(ui.button("Backup Now")).to_have_count(0)
     plugin.get_by_title("설치본 업데이트").click()
-    expect(plugin.get_by_title("Enable")).to_be_visible()
-    plugin.get_by_title("Enable").click()
+    expect(plugin.get_by_title("사용 설정")).to_be_visible()
+    plugin.get_by_title("사용 설정").click()
     expect(ui.button("Backup Now")).to_be_visible()
-    plugin.get_by_role("button", name="Uninstall").click()
-    expect(plugin.get_by_role("button", name="Install", exact=True)).to_be_visible()
+    plugin.get_by_role("button", name="제거").click()
+    modal = ui.page.get_by_role("dialog", name="플러그인 제거")
+    expect(modal.get_by_role("button", name="취소")).to_be_focused()
+    modal.get_by_role("button", name="제거", exact=True).click()
+    expect(plugin.get_by_role("button", name="설치", exact=True)).to_be_visible()
     install(ui, "blog-backup")
     ui.button("Download Backups").click()
     expect(ui.page.locator(".dl-name")).to_have_count(1)

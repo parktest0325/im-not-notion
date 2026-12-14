@@ -181,3 +181,13 @@ python tests/windows_capabilities.py
 2. [profile](../../src-tauri/src/workspace/profile.rs) 아래에 `BlogEngine`을 구현한다. 새 엔진의 콘텐츠 위치와 `ImageLayout`을 정하고 지원할 기능만 `capabilities`에서 켠다. 글별 차이는 `fields(path)`에서 결정한다.
 3. 새 입력 방식이 필요할 때 `PostField`와 [화면 필드 정의](../../src/workspace/frontmatter.ts)를 추가한다. `npm run typeshare`로 계약을 다시 생성한다. 저장소나 트리 방식이 같으면 기존 구현을 그대로 사용한다.
 4. 로컬과 SFTP에 같은 글을 만들고 실제 엔진의 출력과 비교한다. 연결을 바꾸면 메뉴와 속성이 교체되고 이전 연결에서 시작한 작업이 새 서버에서 실행되지 않는지도 확인한다.
+
+## CMS-30 · B64 커서 아래 문자 창
+
+[MainContent.openPalette](../../src/content/MainContent.svelte)는 선택이 남아 있는 EditorView를 [CharacterPalette](../../src/content/CharacterPalette.svelte)에 넘긴다. `reveal`은 보이지 않는 커서를 먼저 표시하고 `place`는 선택 끝의 `coordsAtPos`, 화면 높이, 창 너비로 위·아래와 좌우 위치를 정한다. 창 크기와 스크롤 변화에 다시 계산한다. Esc와 바깥 클릭은 원래 편집기에 포커스만 돌려준다. [B64 구현과 화면](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b64.md)
+
+## CMS-31 · B65 저장·삭제와 도구 창
+
+- [Popup](../../src/component/Popup.svelte)의 `showModal`과 [present](../../src/component/dialogs.ts)는 포커스와 알림 위치를 관리한다. [ConfirmModal](../../src/component/ConfirmModal.svelte)은 작업 이름, 대상, 설명과 버튼을 표시한다. 저장은 저장 버튼, 되돌리기 어려운 작업은 취소 버튼에 초점을 둔다.
+- [MainContent](../../src/content/MainContent.svelte)의 `decide`가 자동 저장을 멈춘다. `finishDecision`은 원래 경로로 저장하고 성공한 경우에만 대기 중이던 동작을 끝낸다. [TabBar](../../src/topbar/TabBar.svelte)와 [App](../../src/App.svelte)은 `confirmLeave`의 결과를 기다린다. 취소나 실패 시 이동하지 않고 `cancelDecision`으로 상태를 복구한다. 충돌 중에는 새 저장을 막는다.
+- [Windows 앱 검사](../../tests/windows_dialogs.py)는 실제 커서 좌표, 선택 영역 교체, 창 크기, 바깥 클릭, 원격 응답 지연, 저장 대기, 글 전환, 종료 취소, 충돌과 삭제를 검증한다. [B65 구현과 화면](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b65.md)

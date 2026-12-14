@@ -121,7 +121,7 @@ def editor(pw, folder, *, profile=None):
         page = context.pages[0] if context.pages else context.wait_for_event("page", timeout=5000)
         page.wait_for_url(re.compile(r"^https?://tauri\.localhost/"), timeout=5000)
         page.set_default_timeout(5000)
-        yield Editor(page)
+        yield Editor(page, hwnd)
     finally:
         if proc.poll() is None:
             if hwnd := app_window(proc.pid):
@@ -153,8 +153,9 @@ def capture_site_clicks(page):
 
 
 class Editor:
-    def __init__(self, page):
+    def __init__(self, page, hwnd=None):
         self.page = page
+        self.hwnd = hwnd  # B65. Test the window close request on this disposable process only.
         capture_site_clicks(page)
         self.menu = page.get_by_role("button", name=re.compile("^연결 메뉴"))
         self.tree = page.get_by_role("group", name="글 목록")
@@ -398,7 +399,7 @@ def check_find_and_images(ui, folder):
     ui.button("찾기 닫기").click()
     expect(panel).to_have_count(0)
     code.press("Control+s")
-    ui.button("Yes").click()
+    ui.button("저장").click()
     expect(preview).to_be_visible()
     assert file.read_bytes() == re.sub(rb"\balpha\b", "교체".encode(), original, flags=re.I)
     ui.button("figure.md 탭 닫기").click()
@@ -564,7 +565,7 @@ def check_code_fences(ui, folder):
     code.press("End")
     page.keyboard.insert_text(" // changed")
     code.press("Control+s")
-    ui.button("Yes").click()
+    ui.button("저장").click()
     expect(preview).to_be_visible()
     assert file.read_bytes() == original.replace(b"const n = 180;", b"const n = 180; // changed")
     ui.button("fences.md 탭 닫기").click()
@@ -670,7 +671,7 @@ def check_editor(ui, folder, port):
     title.press("Enter")
     expect(code).to_contain_text("속성 저장 확인")
     code.press("Control+s")
-    ui.button("Yes").click()
+    ui.button("저장").click()
     expect(body.locator(".preview-body")).to_be_visible()
     expect(props).to_have_attribute("aria-pressed", "false")
     expect(panel).to_have_count(0)
@@ -728,7 +729,7 @@ def check_editor(ui, folder, port):
     code.press("Control+End")
     ui.page.keyboard.insert_text("\nManual save")
     code.press("Control+s")
-    ui.button("Yes").click()
+    ui.button("저장").click()
     expect(body.locator(".preview-body")).to_be_visible()
     assert "Manual save" in hugo.read_text(encoding="utf8")
     ui.page.locator(".tab-close").click()
@@ -803,9 +804,9 @@ def main():
                 expect(ui.button("플러그인")).to_be_enabled()
                 ui.find("Hugo hidden")
                 ui.check_site("https://hugo.example/Base/unlisted/blog/hidden/")
-                ui.button("Show").click()
+                ui.button("숨김 해제").click()
                 ui.check_site("https://hugo.example/Base/blog/hidden/")
-                ui.button("Hide").click()
+                ui.button("숨기기").click()
                 ui.check_site("https://hugo.example/Base/unlisted/blog/hidden/")
                 ui.find("Legacy Hugo")
                 ui.check_site("https://hugo.example/Base/blog/old/")

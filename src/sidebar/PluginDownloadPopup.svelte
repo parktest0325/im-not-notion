@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Popup from "../component/Popup.svelte";
   import { session } from "../workspace/session";
   import { open } from "@tauri-apps/plugin-dialog";
   import { addToast } from "../stores";
@@ -40,11 +41,11 @@
   async function downloadSelected() {
     const selected = items.filter((_, i) => checkedArr[i]);
     if (selected.length === 0) {
-      addToast("No files selected.");
+      addToast("다운로드할 파일을 선택하세요.");
       return;
     }
 
-    const dir = await open({ directory: true, title: "Select download folder" });
+    const dir = await open({ directory: true, title: "다운로드 폴더 선택" });
     if (!dir) return;
 
     isDownloading = true;
@@ -70,11 +71,11 @@
       }
 
       if (succeeded > 0) {
-        addToast(`Downloaded ${succeeded} file(s).`, "success");
+        addToast(`파일 ${succeeded}개를 다운로드했습니다.`, "success");
       }
     } catch (error) {
       console.error("Batch download failed:", error);
-      addToast("Download failed.");
+      addToast("파일을 다운로드하지 못했습니다.");
     }
 
     isDownloading = false;
@@ -82,85 +83,44 @@
   }
 </script>
 
-{#if show}
-  <!-- svelte-ignore a11y-click-events-have-key-events -->
-  <!-- svelte-ignore a11y-no-static-element-interactions -->
-  <div class="fixed inset-0 flex justify-center items-center p-4 dl-overlay" on:click|self={onClose}>
-    <div class="dl-popup">
-      <div class="flex justify-between items-center">
-        <h3 class="text-lg font-bold">Download Files</h3>
-        <button class="text-xs opacity-50" on:click={toggleAll}>
-          {selectedCount === items.length ? "Deselect all" : "Select all"}
-        </button>
-      </div>
-
-      {#if !site.remote && items.length}
-        <p class="text-xs opacity-80" style="overflow-wrap:anywhere; user-select:text">
-          저장 위치 · {directory(items[0])}
-        </p>
-      {/if}
-      <div class="dl-list">
-        {#each items as item, i}
-          <!-- svelte-ignore a11y-click-events-have-key-events -->
-          <!-- svelte-ignore a11y-no-static-element-interactions -->
-          <div class="dl-item" on:click={() => toggle(i)}>
-            <input
-              type="checkbox"
-              checked={checkedArr[i]}
-              on:click|stopPropagation={() => toggle(i)}
-            />
-            <svg class="dl-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/>
-            </svg>
-            <span class="dl-name">{item.filename}</span>
-            <span class="dl-size">{item.size}</span>
-          </div>
-        {/each}
-      </div>
-
-      {#if isDownloading}
-        <div class="dl-progress">
-          <div class="dl-progress-bar" style="width: {(progress.current / progress.total) * 100}%"></div>
-        </div>
-        <p class="text-xs text-center opacity-60">{progress.current} / {progress.total}</p>
-      {/if}
-
-      <div class="flex gap-2">
-        <button
-          class="flex-1 p-2 rounded"
-          style="background-color: var(--button-active-bg-color);"
-          on:click={downloadSelected}
-          disabled={isDownloading || selectedCount === 0}
-        >
-          {isDownloading ? "Downloading..." : `Download (${selectedCount})`}
-        </button>
-        <button
-          class="p-2 rounded opacity-60"
-          on:click={onClose}
-          disabled={isDownloading}
-        >Close</button>
-      </div>
-    </div>
+<Popup {show} title="파일 다운로드" width="480px" closePopup={onClose} lightDismiss busy={isDownloading}>
+  <button slot="tools" class="text-xs btn-plain hover-surface" disabled={isDownloading} on:click={toggleAll}>
+    {selectedCount === items.length ? "전체 해제" : "전체 선택"}
+  </button>
+  {#if !site.remote && items.length}
+    <p class="text-xs opacity-80" style="overflow-wrap:anywhere; user-select:text">
+      저장 위치 · {directory(items[0])}
+    </p>
+  {/if}
+  <div class="dl-list">
+    {#each items as item, i}
+      <label class="dl-item">
+        <input type="checkbox" checked={checkedArr[i]} disabled={isDownloading} on:change={() => toggle(i)}/>
+        <svg class="dl-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/>
+        </svg>
+        <span class="dl-name">{item.filename}</span>
+        <span class="dl-size">{item.size}</span>
+      </label>
+    {/each}
   </div>
-{/if}
+
+  {#if isDownloading}
+    <div class="dl-progress">
+      <div class="dl-progress-bar" style="width: {(progress.current / progress.total) * 100}%"></div>
+    </div>
+    <p class="text-xs text-center opacity-60">{progress.current} / {progress.total}</p>
+  {/if}
+
+  <svelte:fragment slot="actions">
+    <button on:click={onClose} disabled={isDownloading}>취소</button>
+    <button class="btn-primary" on:click={downloadSelected} disabled={isDownloading || selectedCount === 0}>
+      {isDownloading ? "다운로드 중…" : `다운로드 (${selectedCount})`}
+    </button>
+  </svelte:fragment>
+</Popup>
 
 <style>
-  .dl-overlay {
-    background-color: var(--overlay-bg-color);
-    z-index: 1100;
-  }
-  .dl-popup {
-    background-color: var(--popup-bg-color);
-    color: var(--popup-text-color);
-    padding: 1.5rem;
-    border-radius: 0.5rem;
-    box-shadow: var(--shadow-popup);
-    width: 100%;
-    max-width: 28rem;
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-  }
   .dl-list {
     max-height: 50vh;
     overflow-y: auto;
@@ -194,7 +154,7 @@
   }
   .dl-size {
     font-size: 0.75rem;
-    opacity: 0.5;
+    color:var(--muted-fg);
     flex-shrink: 0;
   }
   .dl-progress {
@@ -205,7 +165,7 @@
   }
   .dl-progress-bar {
     height: 100%;
-    background-color: var(--button-active-bg-color);
+    background-color: var(--accent-color);
     transition: width 0.3s;
   }
 </style>

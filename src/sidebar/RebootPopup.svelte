@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Popup from "../component/Popup.svelte";
+  import ConfirmModal from "../component/ConfirmModal.svelte";
   import PluginResultPopup from "./PluginResultPopup.svelte";
   import { session } from "../workspace/session";
   import { addToast } from "../stores";
@@ -24,16 +24,19 @@
   async function checkServer() {
     try {
       await tools.checkServer();
-      if (!disposed) addToast("Server is running.", "success");
+      if (!disposed) addToast("Hugo가 실행 중입니다.", "success");
     } catch (error) {
       if (disposed) return;
       errorBody = String(error);
       showError = true;
-      addToast("Server failed to start.");
+      addToast("Hugo를 시작하지 못했습니다.");
     } finally {
+      timer = undefined;
       restarting = false;
     }
   }
+
+  $: if (show && restarting && timer !== undefined) closeReboot();
 
   async function handleReboot() {
     if (restarting) return;
@@ -41,44 +44,28 @@
     try {
       await tools.restart();
       if (disposed) return;
-      addToast("Server starting...", "success");
+      addToast("Hugo를 시작하는 중입니다.", "success");
       closeReboot();
       timer = window.setTimeout(checkServer, 3000);
     } catch (error) {
       if (disposed) return;
       restarting = false;
       console.error("Failed to reboot the server:", error);
-      addToast("Failed to reboot server.");
+      addToast("Hugo를 다시 시작하지 못했습니다.");
       closeReboot();
     }
   }
 </script>
 
-<Popup {show} closePopup={closeReboot}>
-  <h2 class="font-bold text-lg mb-4">Reboot Server</h2>
-  <p>Are you sure you want to reboot the server?</p>
-  <div class="flex justify-end space-x-2 mt-4">
-    <button
-      class="btn-danger font-bold py-2 px-4 rounded"
-      disabled={restarting}
-      on:click={handleReboot}>Yes</button>
-    <button
-      class="btn-cancel font-bold py-2 px-4 rounded"
-      on:click={closeReboot}>No</button>
-  </div>
-</Popup>
+{#if show}
+  <ConfirmModal title="Hugo 재시작" message="Hugo 서버를 다시 시작할까요? 사이트 접속이 잠시 끊길 수 있습니다."
+    danger confirmLabel="재시작" busy={restarting} on:confirm={handleReboot} on:cancel={closeReboot} />
+{/if}
 
 <PluginResultPopup
   show={showError}
-  title="Server Boot Failed"
+  title="Hugo 시작 실패"
   body={errorBody}
   pages={[]}
   onClose={() => { showError = false; }}
 />
-
-<style>
-  .btn-danger { background-color: var(--btn-danger-bg); color: var(--btn-danger-text); }
-  .btn-danger:hover { background-color: var(--btn-danger-hover-bg); }
-  .btn-cancel { background-color: var(--btn-cancel-bg); color: var(--btn-cancel-text); }
-  .btn-cancel:hover { background-color: var(--btn-cancel-hover-bg); }
-</style>

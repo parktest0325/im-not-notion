@@ -6,6 +6,7 @@
   import TabBar from "./TabBar.svelte";
   import { relative } from "../workspace/api";
   import { session } from "../workspace/session";
+  export let confirmClose: () => Promise<boolean>;
   const { site, tree, current, busy } = session();
   const { hidden_dir: hiddenDir, section_index: index } = site.capabilities;
 
@@ -29,7 +30,7 @@
     try {
       await tree.setHidden($relativeFilePath, wasHidden);
       await tree.refreshList();
-      addToast(wasHidden ? "File visible." : "File hidden.", "success");
+      addToast(wasHidden ? "글 숨김을 해제했습니다." : "글을 숨겼습니다.", "success");
     } catch (error) {
       console.error("Failed to toggle hidden status:", error);
       addToast("숨김 상태를 변경하지 못했습니다. 파일을 다시 확인해 주세요.");
@@ -38,7 +39,7 @@
 </script>
 
 <div class="topbar-row">
-  <div class="tabs-host"><TabBar /></div>
+  <div class="tabs-host"><TabBar {confirmClose} /></div>
   <div class="actions">
     <slot />
     {#if hiddenDir && active && (!index || !active.path.endsWith("/" + index))}
@@ -49,7 +50,7 @@
         class:btn-visible={!active.hidden}
         class:btn-hidden={active.hidden}
       >
-        {active.hidden ? "Show" : "Hide"}
+        {active.hidden ? "숨김 해제" : "숨기기"}
       </button>
     {/if}
     {#if site.site_url}

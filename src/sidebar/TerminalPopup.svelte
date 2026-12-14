@@ -104,7 +104,7 @@
     } catch (e) {
       if (terminal !== screen) return;
       terminal.write(`\r\nError: ${e}\r\n`);
-      addToast("Failed to connect terminal.");
+      addToast("터미널에 연결하지 못했습니다.");
       return;
     }
 
@@ -166,28 +166,17 @@
 <svelte:window on:resize={handleResize} on:keydown={handleTerminalKey} />
 
 <div class="terminal-popup">
-  <Popup {show} closePopup={handleCloseBtn} showCloseBtn={true}>
-    <h3>터미널</h3>
+  <Popup {show} title="터미널" width="896px" escape={false} closePopup={handleCloseBtn}>
     <div bind:this={termContainer} class="terminal-container"></div>
   </Popup>
 </div>
 
 <style>
-  h3 {
-    padding: 6px 8px;
-    font-size: 13px;
-    font-weight: 600;
-    border-bottom: 1px solid var(--border-color);
-  }
   .terminal-container {
     width: 100%;
     height: 60vh;
     padding-left: 0.5rem;
   }
 
-  :global(.terminal-popup .popup-content) {
-    max-width: 56rem;
-    max-height: 90vh;
-    padding: 0.5rem !important;
-  }
+  :global(.terminal-popup .popup-body) { padding:8px 8px 8px 0; }
 </style>

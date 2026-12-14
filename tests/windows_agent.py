@@ -52,7 +52,7 @@ def check_remote(ui, site, port):
     page.evaluate("window.finishSave()")
     expect(page.locator(".saved")).to_contain_text("변경 사항 있음")
     code.press("Control+s")
-    ui.button("Yes").click()
+    ui.button("저장").click()
     expect(preview).to_be_visible()
     expected = large_post() + "처음 추가🙂".encode()
     assert site.read_bytes() == expected
@@ -83,9 +83,9 @@ def check_hugo(ui, folder, port):
     assert files == ["/blog/z.md", "/blog/a.md", "/blog/old.md"], files
     ui.find("Hugo hidden")
     ui.check_site("https://hugo.example/Base/unlisted/blog/hidden/")
-    ui.button("Show").click()
+    ui.button("숨김 해제").click()
     ui.check_site("https://hugo.example/Base/blog/hidden/")
-    ui.button("Hide").click()
+    ui.button("숨기기").click()
     ui.check_site("https://hugo.example/Base/unlisted/blog/hidden/")
     ui.find("Legacy Hugo")
     preview = page.locator(".preview-body")
@@ -94,7 +94,7 @@ def check_hugo(ui, folder, port):
     code.press("Control+End")
     page.keyboard.insert_text("\n\n![example](/shared/box.png#center)\n")
     code.press("Control+s")
-    ui.button("Yes").click()
+    ui.button("저장").click()
     expect(preview).to_be_visible(timeout=10000)
     old = folder / "legacy/site/content/blog/old.md"
     assert "/blog/old.md/box.png#center" in old.read_text(encoding="utf8")

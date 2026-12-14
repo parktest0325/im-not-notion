@@ -100,7 +100,7 @@ src/
 │   ├── searchResults.ts         # Literal highlights and excerpts
 │   ├── TreeNode.svelte         # Recursive file tree node (context menu: create/delete/rename)
 │   ├── PluginPanel.svelte      # Plugin management UI
-│   ├── HugoSetup.svelte        # Hugo setup wizard (New Site / Connect Existing)
+│   ├── HugoSetup.svelte        # Hugo setup wizard (새 사이트 / 기존 사이트 확인)
 │   ├── SettingsPopup.svelte    # SSH, site and shortcut settings
 │   ├── PluginInputPopup.svelte # Manual plugin input form
 │   ├── PluginResultPopup.svelte # ShowResult result display popup
@@ -116,14 +116,15 @@ src/
 │   ├── codeFences.ts           # Shared fence boundaries and cursor-based display
 │   ├── inlineImages.ts         # Shared preview and editor image ranges
 │   ├── markdownEditor.ts      # CodeMirror extensions and highlighting
-│   └── SavePopup.svelte        # Save confirmation dialog
+│   └── CharacterPalette.svelte # B64. Character picker anchored to the caret
 │
 ├── topbar/
 │   └── TopBar.svelte           # File path display, browser open, hide/show toggle
 │
 ├── component/
-│   ├── Popup.svelte            # Reusable modal overlay
-│   ├── DynamicField.svelte     # Dynamic form field renderer
+│   ├── Popup.svelte            # B65. Modal frame and keyboard behavior
+│   ├── ConfirmModal.svelte     # Save, discard, reload and destructive actions
+│   ├── dialogs.ts              # Focus, dialog stack and context menu placement
 │   └── Toast.svelte            # Toast notification (fly transition, auto-dismiss)
 │
 └── resource/
@@ -222,7 +223,7 @@ WorkspaceHost
     │   ├── ConnectionMenu, Buttons
     │   └── FileControlSection → TreeNode, SearchResults, PathDialog
     ├── TopBar → TabBar
-    ├── MainContent → CodeMirror, FindPanel, Properties, SavePopup
+    ├── MainContent → CodeMirror, FindPanel, Properties, CharacterPalette, ConfirmModal
     └── StatusBar, Toast
 ```
 

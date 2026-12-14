@@ -22,11 +22,11 @@ def register_site(ui, *, name, engine, host, port, user, password, directory, ro
         ui.field("서버 실행 폴더").fill(root)
         ui.field("설정 파일").fill(config)
     else:
-        for key, value in (("url", url), ("base_path", root), ("hugo_cmd_path", root + "/hugo"),
-                           ("image_path", "static"), ("hidden_path", "unlisted")):
-            ui.page.locator(".editor-fields").get_by_text(key, exact=True).locator("..").locator("input").fill(value)
-        ui.field("content_paths").fill("blog")
-        ui.field("content_paths").blur()
+        for label, value in (("사이트 주소", url), ("서버 실행 폴더", root), ("Hugo 실행 파일", root + "/hugo"),
+                             ("이미지 폴더", "static"), ("숨김 폴더", "unlisted")):
+            ui.field(label).fill(value)
+        ui.field("글 폴더").fill("blog")
+        ui.field("글 폴더").blur()
     if agent:
         ui.page.get_by_role("checkbox", name="inn-agent로 변경분 저장 및 검색").check()
     ui.button("저장 후 연결").click()

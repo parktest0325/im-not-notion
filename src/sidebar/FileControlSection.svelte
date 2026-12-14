@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { positionMenu } from "../component/dialogs";
     // B46/B47. All connections share this search, tag filter, tree and context menu.
     import { session } from "../workspace/session";
     import { childPath, parentPath, filterTree, pathsWithParents } from "../workspace/contentTree";
@@ -6,9 +7,9 @@
     import PathDialog from "../workspace/PathDialog.svelte";
     import SearchResults from "./SearchResults.svelte";
     import { groupByFile, type ResultGroup } from "./searchResults";
-    import { Search, RefreshCw, FilePlus, FolderPlus, FolderInput, ChevronsUpDown, ChevronsDownUp, ChevronRight, ChevronDown, Tags, X } from "lucide-svelte";
+    import { Search, RefreshCw, File, Folder, FolderOpen, FilePlus, FolderPlus, FolderInput, ChevronsUpDown, ChevronsDownUp, ChevronRight, ChevronDown, Tags, X } from "lucide-svelte";
     import { addToast, treeContextMenu, closeTabsUnder, renamingPath, selectedCursor, relativeFilePath, gotoLine } from "../stores";
-    import ConfirmModal from "./ConfirmModal.svelte";
+    import ConfirmModal from "../component/ConfirmModal.svelte";
     import TreeNode from "./TreeNode.svelte";
     import { createEventDispatcher, onMount, afterUpdate, onDestroy, tick } from "svelte";
     import { dropTargetPath, registerMoveHandler, HOVER_EXPAND_MS } from "./treeDrag";
@@ -343,7 +344,14 @@
 
 </script>
 
-<svelte:window on:click|capture={onWindowClick} on:contextmenu={onWindowContextMenu} />
+<svelte:window on:click|capture={onWindowClick} on:contextmenu={onWindowContextMenu}
+    on:keydown|capture={(event) => {
+        if ($treeContextMenu && event.key === "Escape" && !event.isComposing) {
+            event.preventDefault();
+            event.stopPropagation();
+            treeContextMenu.set(null);
+        }
+    }} />
 
 <div class="browser-panel" bind:this={browserPanel} class:search-view={searchView}>
     {#if searchView}
@@ -484,26 +492,26 @@
 
 <!-- 트리 우클릭 컨텍스트 메뉴 -->
 {#if $treeContextMenu}
-    <div class="tree-context-menu fixed z-[100] modal-surface rounded shadow-lg text-xs min-w-[150px]"
-         style="left: {Math.max(4, Math.min($treeContextMenu.x, window.innerWidth - 208))}px; top: {Math.max(4, Math.min($treeContextMenu.y, window.innerHeight - 244))}px; font-family: var(--font-ui);"
+    <div class="tree-context-menu context-actions modal-surface" use:positionMenu={$treeContextMenu}
          role="menu">
         <!-- 대상 항목 표시 -->
         <div class="menu-header" title={$treeContextMenu.path}>
-            {$treeContextMenu.isSection ? "🗂" : $treeContextMenu.isDir ? "📁" : "📄"} {$treeContextMenu.path.split("/").pop() || rootName}
+            <svelte:component this={$treeContextMenu.isSection ? FolderOpen : $treeContextMenu.isDir ? Folder : File} size={14}/>
+            <span>{$treeContextMenu.path.split("/").pop() || rootName}</span>
         </div>
         <div class="border-t modal-divider"></div>
         {#if $treeContextMenu.isDir}
-            <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={() => menuCreate("File")}>새 글</button>
-            <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={() => menuCreate("Directory")}>새 폴더</button>
+            <button class="btn-plain hover-surface" on:click={() => menuCreate("File")}>새 글</button>
+            <button class="btn-plain hover-surface" on:click={() => menuCreate("Directory")}>새 폴더</button>
         {/if}
         {#if !$treeContextMenu.isSection}
             {#if $treeContextMenu.isDir}<div class="border-t modal-divider"></div>{/if}
             {#if !tree.sections}
-                <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={menuMove}>경로 이동</button>
+                <button class="btn-plain hover-surface" on:click={menuMove}>경로 이동</button>
             {/if}
-            <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={menuRename}>이름 변경</button>
+            <button class="btn-plain hover-surface" on:click={menuRename}>이름 변경</button>
             <div class="border-t modal-divider"></div>
-            <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface text-danger" on:click={menuDelete}>삭제</button>
+            <button class="btn-plain hover-surface text-danger" on:click={menuDelete}>삭제</button>
         {/if}
     </div>
 {/if}
@@ -511,9 +519,9 @@
 {#if pendingDelete}
     <ConfirmModal
         title={pendingDelete.directory ? "폴더 삭제" : "글 삭제"}
-        message={pendingDelete.path + (pendingDelete.directory ? "\n이 폴더와 하위 글 및 첨부를 모두 삭제할까요?" : "\n이 글과 전용 첨부 폴더를 삭제할까요?")}
+        target={pendingDelete.path}
+        message={pendingDelete.directory ? "폴더 안의 모든 글과 첨부 파일을 함께 삭제할까요?" : "이 글과 전용 첨부 폴더를 삭제할까요?"}
         confirmLabel="삭제"
-        cancelLabel="취소"
         danger
         on:confirm={confirmDelete}
         on:cancel={() => (pendingDelete = null)}
@@ -552,7 +560,7 @@
         letter-spacing:.02em;
     }
     .section-toggle :global(svg) { flex:none; }
-    .section-name, .menu-header {
+    .section-name, .menu-header span {
         white-space:nowrap;
         overflow:hidden;
         text-overflow:ellipsis;
@@ -571,7 +579,8 @@
     .section-action-btn:hover:not(:disabled) { background:var(--button-hover-bg-color); }
     .section-action-btn:disabled { opacity:.4; }
     .section-content { flex:1; min-height:44px; overflow:auto; }
-    .menu-header { padding:4px 12px; color:var(--muted-fg); }
+    .menu-header { display:flex; align-items:center; gap:6px; padding:4px 12px; color:var(--muted-fg); }
+    .menu-header :global(svg) { flex:none; }
     .filters {
         order:1;
         border-top:1px solid var(--border-color);

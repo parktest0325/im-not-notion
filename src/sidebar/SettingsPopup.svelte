@@ -3,8 +3,8 @@
   import { invoke } from "@tauri-apps/api/core";
   import { SiteEngine, type ServerConfig } from "../types/generated";
   import ConnectionFields from "../workspace/ConnectionFields.svelte";
-  import { Pencil, Trash2 } from "lucide-svelte";
-  import DynamicField from "../component/DynamicField.svelte";
+  import ConfirmModal from "../component/ConfirmModal.svelte";
+  import { ChevronLeft, Pencil, Trash2 } from "lucide-svelte";
   import HugoSetup from "./HugoSetup.svelte";
   import { createDefaultAppConfig, createDefaultServerEntry, type AppConfig, type ServerEntry } from "../types/setting";
   import Popup from "../component/Popup.svelte";
@@ -20,8 +20,10 @@
   export let prepareChange: () => Promise<boolean>;
   let pluginDefs: PluginShortcutDef[] = [];
   onDestroy(cancelRecording);
-  const asFields = (obj: object): Record<string, string> =>
-    obj as unknown as Record<string, string>;
+  const hugoFields = [
+    ["url", "사이트 주소"], ["hugo_cmd_path", "Hugo 실행 파일"], ["base_path", "서버 실행 폴더"],
+    ["image_path", "이미지 폴더"], ["hidden_path", "숨김 폴더"],
+  ] as const;
 
   let config: AppConfig = createDefaultAppConfig();
   let loadError = "";
@@ -176,7 +178,7 @@
     if (confirmed && deletingServerId) {
       isSwitching = true;
       try {
-        if (!await prepareChange()) return;
+        if (!await prepareChange()) { deletingServerId = null; return; }
         await saveEntries((config.servers ?? []).filter(server => server.id !== deletingServerId));
         addToast("연결 목록에서 삭제했습니다.", "success");
       } catch (error) {
@@ -273,11 +275,17 @@
 
 <svelte:window on:keydown={handleShortcutRecord} />
 
-<Popup {show} {isLoading} closePopup={() => { if (!isSetupRunning && !isSwitching) closeSettings(); }}>
+<Popup {show} {isLoading} title={view === "edit" ? isNewServer ? "연결 추가" : editingServer?.name || "연결 수정" : "연결 관리"}
+  busy={isSetupRunning || isSwitching} closePopup={() => closeSettings()}>
+  <svelte:fragment slot="leading">
+    {#if view === "edit"}
+      <button class="editor-icon" on:click={backToList} disabled={isSwitching || isSetupRunning}
+        title="연결 목록" aria-label="연결 목록"><ChevronLeft size={17}/></button>
+    {/if}
+  </svelte:fragment>
   {#if loadError}
     <p role="alert">{loadError}</p>
   {:else if view === "list"}
-    <h3 class="text-lg font-bold">연결 관리</h3>
     <div class="space-y-3 max-h-96 overflow-y-auto">
       {#each config.servers ?? [] as server (server.id)}
         {@const label = server.name.trim() || server.local?.root || server.ssh_config.host}
@@ -293,13 +301,9 @@
             </div>
           </div>
           {#if deletingServerId === server.id}
-            <div class="confirm-box">
-              <p class="text-sm">연결 목록에서 삭제할까요? 글과 폴더는 그대로 남습니다.</p>
-              <div class="flex justify-end gap-2 mt-2">
-                <button class="px-3 py-1 rounded text-xs btn-danger" on:click={() => proceedDeleteServer(true)}>삭제</button>
-                <button class="px-3 py-1 rounded text-xs btn-cancel" on:click={() => proceedDeleteServer(false)}>취소</button>
-              </div>
-            </div>
+            <ConfirmModal title="연결 삭제" target={label} danger busy={isSwitching}
+              message="연결 목록에서 삭제할까요? 글과 폴더는 그대로 남습니다." confirmLabel="삭제"
+              on:confirm={() => proceedDeleteServer(true)} on:cancel={() => proceedDeleteServer(false)}/>
           {/if}
         </div>
       {/each}
@@ -315,15 +319,6 @@
 
   {:else if view === "edit" && editingServer}
     <!-- ═══ Server Edit View ═══ -->
-    <div class="edit-header">
-      <button class="back-btn" on:click={backToList} disabled={isSwitching || isSetupRunning} title="연결 목록" aria-label="연결 목록">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <polyline points="15 18 9 12 15 6"/>
-        </svg>
-      </button>
-      <span class="edit-title">{isNewServer ? "연결 추가" : editingServer.name || "연결 수정"}</span>
-    </div>
-
     <div class="flex space-x-4">
       <button class="tab-button" class:active={editTab === "ssh"} on:click={() => switchEditTab("ssh")} disabled={isSwitching || isSetupRunning}>
         연결
@@ -339,45 +334,47 @@
         <ConnectionFields bind:entry={editingServer} adding={isNewServer} disabled={isSwitching} />
       {:else if editTab === "site" && editingServer.local}
         <div class="space-y-3">
-          <label class="flex items-center space-x-2">
-            <span class="block min-w-[120px]">설정 파일</span>
-            <input class="flex-1 min-w-0 p-2 border rounded" bind:value={editingServer.local.config} placeholder="자동 탐색 · 예) docs/preview.toml" />
+          <label class="site-field">
+            <span>설정 파일</span>
+            <input bind:value={editingServer.local.config} placeholder="자동 탐색 · 예) docs/preview.toml" />
           </label>
-          <label class="flex items-center space-x-2">
-            <span class="block min-w-[120px]">미리보기 포트</span>
-            <input class="flex-1 min-w-0 p-2 border rounded" type="number" min="1" max="65535" bind:value={editingServer.local.port} placeholder="선택 사항 · 예) 8082" />
+          <label class="site-field">
+            <span>미리보기 포트</span>
+            <input type="number" min="1" max="65535" bind:value={editingServer.local.port} placeholder="선택 사항 · 예) 8082" />
           </label>
           <p class="text-xs leading-relaxed">두 항목 모두 비워도 됩니다. 설정 파일 경로는 선택한 폴더 기준입니다. 포트를 지정하면 실행 중인 로컬 사이트를 브라우저에서 열 수 있습니다.</p>
         </div>
       {:else if editTab === "site"}
         <div class="space-y-3">
-          <label class="flex items-center space-x-2">
-            <span class="block min-w-[120px]">블로그 서버</span>
-            <select class="flex-1 p-2 border rounded" bind:value={config.cms_config.engine}>
+          <label class="site-field">
+            <span>블로그 서버</span>
+            <select bind:value={config.cms_config.engine}>
               <option value={SiteEngine.Hugo}>Hugo</option>
               <option value={SiteEngine.Innk}>innk</option>
             </select>
           </label>
           {#if config.cms_config.engine === SiteEngine.Innk}
-            <label class="flex items-center space-x-2">
-              <span class="block min-w-[120px]">서버 실행 폴더</span>
-              <input class="flex-1 min-w-0 p-2 border rounded" required placeholder="/srv/innk" bind:value={config.cms_config.innk_config.base_path}/>
+            <label class="site-field" title="base_path">
+              <span>서버 실행 폴더</span>
+              <input required placeholder="/srv/innk" bind:value={config.cms_config.innk_config.base_path}/>
             </label>
-            <label class="flex items-center space-x-2">
-              <span class="block min-w-[120px]">설정 파일</span>
-              <input class="flex-1 min-w-0 p-2 border rounded" placeholder="config.toml" bind:value={config.cms_config.innk_config.config_path}/>
+            <label class="site-field" title="config_path">
+              <span>설정 파일</span>
+              <input placeholder="config.toml" bind:value={config.cms_config.innk_config.config_path}/>
             </label>
             <p class="text-xs">실행 폴더 기준의 TOML 경로입니다. 저장하면 이 서버에 연결할 때마다 설정의 content_dir을 엽니다.</p>
           {:else}
           <HugoSetup bind:config bind:isSetupRunning />
-          {#each Object.keys(config.cms_config.hugo_config).filter(k => k !== 'content_paths') as key}
-            <DynamicField config={asFields(config.cms_config.hugo_config)} configKey={key} />
+          {#each hugoFields as [key, label]}
+            <label class="site-field" title={key}>
+              <span>{label}</span>
+              <input bind:value={config.cms_config.hugo_config[key]} spellcheck={false} />
+            </label>
           {/each}
-          <div class="flex items-center space-x-2">
-            <label class="block min-w-[120px]" for="content-paths-input">content_paths</label>
+          <div class="site-field">
+            <label for="content-paths-input" title="content_paths">글 폴더</label>
             <input
               id="content-paths-input"
-              class="flex-1 p-2 border rounded"
               value={config.cms_config.hugo_config.content_paths.join(', ')}
               on:change={(e) => {
                 config.cms_config.hugo_config.content_paths = e.currentTarget.value
@@ -413,39 +410,41 @@
               <div class="shortcut-keys">
                 {#each entry.shortcuts as key, i}
                   {#if recordingAction === entry.id && recordingIndex === i}
-                    <span class="shortcut-badge recording">Press key...</span>
+                    <span class="shortcut-badge recording">키 입력…</span>
                   {:else}
-                    <button class="shortcut-badge" on:click={() => startRecording(entry.id, i)} title="Click to change">{key}</button>
-                    <button class="shortcut-remove" on:click={() => removeShortcut(entry.id, i)} title="Remove">&times;</button>
+                    <button class="shortcut-badge" on:click={() => startRecording(entry.id, i)} title={"단축키 변경 · " + key}>{key.replace("CmdOrCtrl", "Ctrl/⌘")}</button>
+                    <button class="shortcut-remove" on:click={() => removeShortcut(entry.id, i)} title="단축키 삭제" aria-label={key + " 단축키 삭제"}>&times;</button>
                   {/if}
                 {/each}
                 {#if recordingAction === entry.id && recordingIndex === -1}
-                  <span class="shortcut-badge recording">Press key...</span>
+                  <span class="shortcut-badge recording">키 입력…</span>
                 {:else}
-                  <button class="shortcut-add" on:click={() => startRecording(entry.id, -1)} title="Add shortcut">+</button>
+                  <button class="shortcut-add" on:click={() => startRecording(entry.id, -1)} title="단축키 추가" aria-label={entry.description + " 단축키 추가"}>+</button>
                 {/if}
                 {#if config.shortcuts && entry.id in config.shortcuts}
-                  <button class="shortcut-reset" on:click={() => resetShortcut(entry.id)} title="Reset to default">Reset</button>
+                  <button class="shortcut-reset" on:click={() => resetShortcut(entry.id)} title="기본값으로 복원">초기화</button>
                 {/if}
               </div>
             </div>
           {/each}
           {#if recordingAction}
-            <p class="text-xs opacity-50">Press a key combination to assign, or Escape to cancel.</p>
+            <p class="text-xs opacity-50">사용할 키 조합을 누르세요. Esc를 누르면 취소합니다.</p>
           {/if}
         </div>
       {/if}
     </div>
 
-    <div class="actions">
-      <button class="save-button" class:btn-primary={editTab !== "ssh" || !!editingServer.local} on:click={saveServer} disabled={isSetupRunning || isSwitching}>
+  {/if}
+  <svelte:fragment slot="actions">
+    {#if view === "edit" && editingServer}
+      <button class:btn-primary={editTab !== "ssh" || !!editingServer.local} on:click={saveServer} disabled={isSetupRunning || isSwitching}>
         {editTab === "ssh" && !editingServer.local ? "연결 정보만 저장" : "저장 후 연결"}
       </button>
       {#if editTab === "ssh" && !editingServer.local}
-        <button class="save-button btn-primary" disabled={isSwitching} on:click={() => switchEditTab("site")}>사이트 설정</button>
+        <button class="btn-primary" disabled={isSwitching} on:click={() => switchEditTab("site")}>사이트 설정</button>
       {/if}
-    </div>
-  {/if}
+    {/if}
+  </svelte:fragment>
 </Popup>
 
 <style>
@@ -463,28 +462,13 @@
     box-shadow: inset 2px 0 var(--accent-color);
   }
 
-  .confirm-box {
-    margin-top: 0.5rem;
-    padding: 0.75rem;
-    border-radius: 3px;
-    border: 1px solid var(--confirm-box-border);
-    background-color: var(--confirm-box-bg);
-    color: var(--confirm-box-text);
-  }
-
-  .btn-danger { background-color: var(--btn-danger-bg); color: var(--btn-danger-text); }
-  .btn-danger:hover { background-color: var(--btn-danger-hover-bg); }
-  .btn-cancel { background-color: var(--btn-cancel-bg); color: var(--btn-cancel-text); }
-  .btn-cancel:hover { background-color: var(--btn-cancel-hover-bg); }
-
   .server-card-header {
     display: flex;
     align-items: center;
     gap: 0.5rem;
   }
 
-  .editor-fields { max-height:min(410px, calc(100vh - 265px)); overflow:auto; }
-  .actions { display:flex; gap:10px; }
+  .editor-fields { max-height:min(440px, max(160px, calc(100dvh - 220px))); overflow:auto; }
   .server-info {
     background:transparent; padding:0; border:0; text-align:left; box-shadow:none;
     flex: 1;
@@ -493,6 +477,7 @@
     flex-direction: column;
   }
 
+  .server-name, .server-host { max-width:100%; }
   .server-name {
     font-weight: 500;
     font-size: 0.875rem;
@@ -518,7 +503,7 @@
     border: none;
     background: none;
     cursor: pointer;
-    opacity: 0.4;
+    opacity: 0.75;
     border-radius: 0.25rem;
     box-shadow: none;
   }
@@ -534,7 +519,7 @@
 
   .empty-state {
     text-align: center;
-    opacity: 0.4;
+    color: var(--muted-fg);
     font-size: 0.85rem;
     padding: 1rem;
   }
@@ -546,8 +531,8 @@
     border-radius: 3px;
     background: none;
     cursor: pointer;
-    opacity: 0.6;
-    font-size: 0.85rem;
+    color:var(--muted-fg);
+    font-size: 13px;
     box-shadow: none;
   }
 
@@ -556,36 +541,9 @@
     background-color: var(--button-hover-bg-color);
   }
 
-  /* ── Edit view ── */
-
-  .edit-header {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-bottom: 0.5rem;
-  }
-
-  .back-btn {
-    padding: 0.25rem;
-    border: none;
-    background: none;
-    cursor: pointer;
-    opacity: 0.6;
-    border-radius: 0.25rem;
-    box-shadow: none;
-    display: flex;
-    align-items: center;
-  }
-
-  .back-btn:hover {
-    opacity: 1;
-    background-color: var(--button-hover-bg-color);
-  }
-
-  .edit-title {
-    font-weight: 600;
-    font-size: 0.9rem;
-  }
+  /* B65. Keep the same spacing and column widths for site-specific fields. */
+  .site-field { display:grid; grid-template-columns:104px minmax(0,1fr); align-items:center; gap:10px; }
+  .site-field input, .site-field select { width:100%; min-width:0; padding:5px 8px; }
 
   .tab-button {
     flex:1;
@@ -601,11 +559,11 @@
     color:var(--reverse-primary-color);
     font-weight:600;
   }
-  .save-button { width:100%; padding:6px 12px; margin-top:6px; }
 
   /* ── Shortcuts ── */
 
   .shortcut-row {
+    flex-wrap:wrap;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -624,17 +582,21 @@
 
   .shortcut-keys {
     display: flex;
+    max-width:100%;
+    flex-wrap:wrap;
     align-items: center;
     gap: 0.25rem;
     flex-shrink: 0;
   }
 
   .shortcut-badge {
+    max-width:100%;
+    overflow-wrap:anywhere;
     display: inline-block;
     padding: 0.125rem 0.5rem;
     border-radius: 0.25rem;
     font-size: 0.75rem;
-    font-family: monospace;
+    font-family: var(--font-mono);
     background-color: var(--button-active-bg-color);
     cursor: pointer;
     border: 1px solid transparent;
@@ -658,7 +620,7 @@
 
   .shortcut-remove {
     font-size: 0.75rem;
-    opacity: 0.4;
+    color: var(--muted-fg);
     cursor: pointer;
     padding: 0 0.125rem;
     border: none;
@@ -672,20 +634,20 @@
     font-size: 0.75rem;
     padding: 0.125rem 0.375rem;
     border-radius: 0.25rem;
-    opacity: 0.4;
+    color: var(--muted-fg);
     cursor: pointer;
     border: 1px dashed var(--border-color);
     background: none;
     box-shadow: none;
   }
 
-  .shortcut-add:hover { opacity: 1; }
+  .shortcut-add:hover { color:var(--accent-strong); border-color:var(--accent-color); }
 
   .shortcut-reset {
-    font-size: 0.625rem;
+    font-size: 0.75rem;
     padding: 0.125rem 0.375rem;
     border-radius: 0.25rem;
-    opacity: 0.4;
+    color: var(--muted-fg);
     cursor: pointer;
     border: none;
     background: none;
@@ -693,5 +655,5 @@
     text-decoration: underline;
   }
 
-  .shortcut-reset:hover { opacity: 1; }
+  .shortcut-reset:hover { color:var(--accent-strong); }
 </style>

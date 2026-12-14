@@ -1,6 +1,5 @@
 <script lang="ts">
   import { isConnected, relativeFilePath, selectedCursor, isEditingContent, addToast, gotoLine, lastSavedAt } from "../stores";
-  import { ask } from "@tauri-apps/plugin-dialog";
   import { Settings2 } from "lucide-svelte";
   import { session } from "../workspace/session";
   import { encodeChanges } from "./documentChanges";
@@ -18,7 +17,7 @@
   import TopBar from "../topbar/TopBar.svelte";
   import { tick, onMount, onDestroy } from "svelte";
   import { get } from "svelte/store";
-  import SavePopup from "./SavePopup.svelte";
+  import ConfirmModal from "../component/ConfirmModal.svelte";
   import LogoSVG from "../resource/LogoSVG.svelte";
   import { registerAction, unregisterAction } from "../shortcut";
 
@@ -37,7 +36,6 @@
   let autoSaveError = "";
   let fileContent: string = "";
   let editable: boolean = false;
-  let showDialog: boolean = false;
   let contentDiv: HTMLDivElement;
   let editorContainer: HTMLDivElement;
   let minimap: Minimap | undefined;
@@ -58,12 +56,13 @@
   let highlightLine: number = 0;
   let highlightEl: HTMLDivElement | null = null;
 
-  // Unsaved changes dialog
-  let currentFilePath: string = "";
-  let showUnsavedDialog: boolean = false;
-  let unsavedAction: "exit" | "switch" | null = null;
-  let unsavedSwitchPath: string | null = null;
-  let unsavedSwitchCursor: string | null = null;
+  // B65. One decision, bound to the current document until save or discard succeeds.
+  let currentFilePath = "";
+  type Decision =
+    | { kind: "save" | "exit" | "reload" }
+    | { kind: "switch"; path: string; cursor: string }
+    | { kind: "leave" | "tab"; resolve: (ok: boolean) => void };
+  let decision: Decision | null = null;
 
   // CodeMirror
   let view: EditorView | null = null;
@@ -97,7 +96,7 @@
         characterExtensions,
         keymap.of([
           // Ctrl+S / Cmd+S → 저장
-          { key: "Mod-s", run: () => { if (editable) showDialog = true; return true; } },
+          { key: "Mod-s", run: () => { requestSave(); return true; } },
           // Escape → exit edit (검색 패널이 열려있으면 searchKeymap이 먼저 닫도록 양보)
           { key: "Escape", run: (v) => {
             if (searchPanelOpen(v.state)) return false;
@@ -230,40 +229,41 @@
     view.dispatch({ changes: { from: start, to: old.length-end, insert: next.slice(start, next.length-end) } });
   }
 
-  async function reloadExternal() {
-    if (!await ask("편집한 내용을 버리고 저장된 파일을 다시 읽을까요?")) return;
-    editable = false;
-    await getFileContent(currentFilePath);
+  function decide(next: Decision) {
+    stopAutoSave();
+    decision = next;
+  }
+
+  function requestSave() {
+    if (!editable || decision || $busy || conflictMessage || targetImage || palette) return;
+    decide({ kind: "save" });
+  }
+
+  // B65. Tabs, closing INN and leaving a connection share the same save/cancel semantics.
+  export function confirmLeave(tab = false): Promise<boolean> {
+    if (decision || $busy) return Promise.resolve(false);
+    if (!isContentChanged) return Promise.resolve(true);
+    return new Promise(resolve => decide({ kind: tab ? "tab" : "leave", resolve }));
   }
 
   function tryExitEdit() {
-    if ($busy) return;
-    if (isContentChanged) {
-      stopAutoSave();
-      unsavedAction = "exit";
-      showUnsavedDialog = true;
-    } else {
-      editable = false;
-    }
+    if ($busy || decision) return;
+    if (isContentChanged) decide({ kind: "exit" });
+    else editable = false;
   }
 
   function handleFilePathChange(newPath: string) {
     if (!newPath || newPath === currentFilePath) return;
-    if ($busy && currentFilePath) {
+    if (($busy || decision) && currentFilePath) {
       relativeFilePath.set(currentFilePath);
       selectedCursor.set(currentFilePath);
       return;
     }
 
     if (editable && isContentChanged) {
-      stopAutoSave();
-      unsavedAction = "switch";
-      unsavedSwitchPath = newPath;
-      unsavedSwitchCursor = get(selectedCursor);
-      // 즉시 되돌려서 TopBar/사이드바가 점프하지 않도록
+      decide({ kind: "switch", path: newPath, cursor: get(selectedCursor) });
       relativeFilePath.set(currentFilePath);
       selectedCursor.set(currentFilePath);
-      showUnsavedDialog = true;
     } else {
       switchToFile(newPath);
     }
@@ -280,56 +280,42 @@
     editable = false;
   }
 
-  async function handleUnsavedSave() {
-    // 항상 원래 파일(currentFilePath)에 저장
-    await saveContent(true, currentFilePath);
-
-    // 저장 완전 실패 시 (SSH 끊김 등) 편집 모드 유지
-    if (isContentChanged) {
-      showUnsavedDialog = false;
-      unsavedAction = null;
-      unsavedSwitchPath = null;
-      unsavedSwitchCursor = null;
-      startAutoSave();
-      return;
-    }
-
-    showUnsavedDialog = false;
-    addToast("File saved.", "success");
-
-    if (unsavedAction === "exit") {
-      editable = false;
-    } else if (unsavedAction === "switch" && unsavedSwitchPath) {
-      switchToFile(unsavedSwitchPath, unsavedSwitchCursor ?? undefined);
-    }
-    unsavedAction = null;
-    unsavedSwitchPath = null;
-    unsavedSwitchCursor = null;
-  }
-
-  async function handleUnsavedDiscard() {
-    showUnsavedDialog = false;
-    isContentChanged = false;
-
-    if (unsavedAction === "exit") {
-      await getFileContent(currentFilePath);
-      editable = false;
-    } else if (unsavedAction === "switch" && unsavedSwitchPath) {
-      switchToFile(unsavedSwitchPath, unsavedSwitchCursor ?? undefined);
-    }
-    unsavedAction = null;
-    unsavedSwitchPath = null;
-    unsavedSwitchCursor = null;
-  }
-
-  function handleUnsavedCancel() {
+  function cancelDecision() {
+    if (decision && "resolve" in decision) decision.resolve(false);
     gotoLine.set(0);
-    showUnsavedDialog = false;
-    // stores는 handleFilePathChange에서 이미 되돌림
-    unsavedAction = null;
-    unsavedSwitchPath = null;
-    unsavedSwitchCursor = null;
-    startAutoSave();
+    decision = null;
+    if (editable) startAutoSave();
+  }
+
+  async function finishDecision(discard = false) {
+    const next = decision;
+    if (!next || $busy) return;
+    if (!discard && next.kind !== "reload") {
+      const result = await saveContent(true, currentFilePath);
+      if (decision !== next) return;
+      if (result === "save_failed" || isContentChanged) {
+        cancelDecision();
+        return;
+      }
+      if (result === "sync_failed") {
+        addToast("글을 저장했지만 이미지 동기화에 실패했습니다.", "info");
+        cancelDecision();
+        return;
+      }
+      addToast("글을 저장했습니다.", "success");
+    }
+
+    decision = null;
+    if ("resolve" in next) {
+      if (next.kind === "tab") isContentChanged = false;
+      next.resolve(true);
+    } else if (next.kind === "switch") {
+      isContentChanged = false;
+      switchToFile(next.path, next.cursor);
+    } else {
+      editable = false;
+      if (discard || next.kind === "reload") await getFileContent(currentFilePath);
+    }
   }
 
   // --- Reactive ---
@@ -353,16 +339,14 @@
     fileContent = "";
     isContentChanged = false;
     editable = false;
-    showUnsavedDialog = false;
-    unsavedAction = null;
-    unsavedSwitchPath = null;
-    unsavedSwitchCursor = null;
+    if (decision && "resolve" in decision) decision.resolve(false);
+    decision = null;
     syncEditorContent();
   }
 
   // 같은 파일 내에서 검색 결과 라인 클릭 시 (relativeFilePath 변경 없이 gotoLine만 변경)
   // B46. Do not consume the requested line before the new file has finished loading.
-  $: if ($gotoLine > 0 && $current && currentFilePath === $relativeFilePath && !showUnsavedDialog) {
+  $: if ($gotoLine > 0 && $current && currentFilePath === $relativeFilePath && !decision) {
     const lineNumber = $gotoLine;
     gotoLine.set(0);
     if (editable && view) {
@@ -536,7 +520,7 @@
   // B60. Keep the editor selection while the palette owns keyboard focus.
   let palette: EditorView | null = null;
   export function openPalette() {
-    if (view && editable && !targetImage && !showDialog && !showUnsavedDialog) palette = view;
+    if (view && editable && !targetImage && !decision) palette = view;
   }
 
   function pickCharacter(item?: CharacterItem) {
@@ -551,9 +535,7 @@
 
   onMount(() => {
     registerAction("characters", () => { if (view?.hasFocus) openPalette(); });
-    registerAction("save", () => {
-      if (editable) showDialog = true;
-    });
+    registerAction("save", requestSave);
     registerAction("exit-edit", () => {
       if (editable) tryExitEdit();
     });
@@ -595,8 +577,11 @@
     }
   }
 
+  // The workspace owner may fail to close a remote session after the user chose to leave.
+  export function resumeEditing() { if (editable) startAutoSave(); }
+
   function startAutoSave() {
-    if (!autoSaveTimer && !conflictMessage) {
+    if (!autoSaveTimer && !conflictMessage && !decision) {
       autoSaveTimer = setInterval(() => {
         saveContent(false, currentFilePath);
       }, autoSaveInterval);
@@ -767,7 +752,7 @@
             changes: { from: pos, insert: synced },
           });
           isContentChanged = true;
-          addToast("Image links synced.", "success");
+          addToast("이미지 링크를 동기화했습니다.", "success");
         } catch (e) {
           // sync 실패 시 원본 텍스트 그대로 삽입
           if (view !== cmView) return;
@@ -809,6 +794,7 @@
 
   onDestroy(() => {
     loadSeq++;
+    if (decision && "resolve" in decision) decision.resolve(false);
     stopAutoSave();
     if (view) { view.destroy(); view = null; }
     unregisterAction("save");
@@ -818,7 +804,7 @@
 </script>
 
 {#if palette}
-  <CharacterPalette pick={pickCharacter}/>
+  <CharacterPalette editor={palette} pick={pickCharacter}/>
 {/if}
 
 {#if targetImage}
@@ -828,37 +814,26 @@
   {/key}
 {/if}
 
-<SavePopup show={showDialog}
-  closeSave={() => {
-    showDialog = false;
-    editable = true;
-  }}
-  handleSave={async () => {
-    const result = await saveContent(true, currentFilePath);
-    showDialog = false;
-    if (result === "ok" && !isContentChanged) {
-      addToast("File saved.", "success");
-      editable = false;
-    } else if (result === "sync_failed") {
-      addToast("File saved, but image sync failed.", "info");
-    }
-    // save_failed: saveContent가 이미 원인 토스트를 띄움 — 편집 모드 유지
-  }}
-/>
-
-<SavePopup show={showUnsavedDialog}
-  title="Unsaved Changes"
-  message="You have unsaved changes."
-  saveLabel="Save"
-  discardLabel="Discard"
-  cancelLabel="Cancel"
-  closeSave={handleUnsavedCancel}
-  handleSave={handleUnsavedSave}
-  handleDiscard={handleUnsavedDiscard}
-/>
+{#if decision}
+  {@const manual = decision.kind === "save"}
+  {@const reload = decision.kind === "reload"}
+  <ConfirmModal
+    title={manual ? "글 저장" : reload ? "파일 다시 읽기" : "저장하지 않은 변경 사항"}
+    message={manual ? "변경 내용을 저장하고 읽기 모드로 돌아갈까요?"
+      : reload ? "편집 내용을 버리고 저장된 파일을 다시 읽을까요?"
+      : conflictMessage ? "원본이 변경되어 저장할 수 없습니다. 편집 내용을 버리거나 취소하고 복사하세요."
+      : decision.kind === "switch" ? "다른 글을 열기 전에 변경 내용을 저장할까요?"
+      : decision.kind === "tab" ? "이 탭을 닫기 전에 변경 내용을 저장할까요?"
+      : decision.kind === "leave" ? "현재 작업을 마치기 전에 변경 내용을 저장할까요?"
+      : "편집을 마치기 전에 변경 내용을 저장할까요?"}
+    target={currentFilePath} danger={reload} busy={$busy} allowConfirm={reload || !conflictMessage}
+    confirmLabel={reload ? "다시 읽기" : "저장"} discardLabel={manual || reload ? "" : "저장 안 함"}
+    on:confirm={() => finishDecision()} on:discard={() => finishDecision(true)} on:cancel={cancelDecision}
+  />
+{/if}
 
 <!-- B49. The only document action in the tab strip is the properties panel. -->
-<TopBar>
+<TopBar confirmClose={() => confirmLeave(true)}>
   {#if $current && $current.fields.length}
     <button class="editor-icon" aria-label="글 속성" title="글 속성" aria-pressed={$properties}
       on:click={toggleProperties}><Settings2 size={15}/></button>
@@ -869,7 +844,7 @@
   {#if conflictMessage || autoSaveError}
     <div class="save-warning" role="alert">
       {conflictMessage || autoSaveError}
-      {#if conflictMessage}<button on:click={reloadExternal}>파일 다시 읽기</button>{/if}
+      {#if conflictMessage}<button on:click={() => decide({ kind: "reload" })}>파일 다시 읽기</button>{/if}
     </div>
   {/if}
 {/if}
@@ -891,6 +866,9 @@
         <dt>편집 종료</dt><dd><kbd>Esc</kbd></dd>
       </dl>
     </div>
+  {:else if !$current}
+    <!-- B65. Never show a clickable empty line while the selected document is in transit. -->
+    <p class="document-loading" role="status">글을 불러오는 중…</p>
   {:else}
     <div
       tabindex="0"
@@ -948,6 +926,11 @@
 </div>
 
 <style>
+  .document-loading {
+    padding:10px var(--editor-indent); color:var(--muted-fg); font:13px/1.5 var(--font-ui);
+    animation:show-loading 1ms 150ms backwards;
+  }
+  @keyframes show-loading { from { opacity:0; } }
   .save-warning {
     display:flex;
     align-items:center;

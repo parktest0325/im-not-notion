@@ -59,9 +59,9 @@
   async function copyText(text: string) {
     try {
       await navigator.clipboard.writeText(text);
-      addToast("Copied.", "success");
+      addToast("복사했습니다.", "success");
     } catch (_) {
-      addToast("Copy failed.");
+      addToast("복사하지 못했습니다.");
     }
   }
 
@@ -70,15 +70,12 @@
   }
 </script>
 
-<Popup {show} closePopup={onClose}>
-  <div class="flex justify-between items-center">
-    <h3 class="text-lg font-bold">{title}</h3>
-    <button class="copy-btn" title="Copy page" on:click={copyCurrentPage}>
+<Popup {show} title={title || "플러그인 실행 결과"} closePopup={onClose} width="600px">
+    <button slot="tools" class="editor-icon" title="페이지 복사" aria-label="페이지 복사" on:click={copyCurrentPage}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
       </svg>
     </button>
-  </div>
 
   {#if resolvedPages.length > 1}
     <div class="tab-bar">
@@ -105,7 +102,7 @@
             <span class="copy-block-title">{seg.title}</span>
             <button
               class="copy-btn copy-btn-sm"
-              title="Copy"
+              title="복사" aria-label="복사"
               on:click|stopPropagation={() => copyText(seg.content)}
             >
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">

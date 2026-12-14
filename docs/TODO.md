@@ -35,6 +35,8 @@
 - [x] **CMS-27 · B61** [본문 미니맵](guide/WORKSPACES.md#본문-미니맵)에서 클릭·드래그·휠·키보드 이동, 접힌 코드, 이미지와 테마 전환을 [Windows 앱](../tests/windows_minimap.py)으로 검증했다.
 - [x] **CMS-28 · B62** [원격 테스트 배포](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b62.md)에서 두 엔진의 에이전트와 SFTP 편집, 이동과 저장 충돌을 확인했다.
 - [x] **CMS-29 · B63** [같은 SSH 계정의 여러 블로그](guide/WORKSPACES.md#같은-계정에서-블로그-전환)를 연결별 설정 폴더로 분리하고 [실제 앱 재시작](../tests/windows_multisite.py)을 검증했다.
+- [x] **CMS-30 · B64** [커서 아래 이모지 창](guide/WORKSPACES.md#이모지와-특수문자)의 위치와 입력 복귀를 [Windows 앱에서 검증](../tests/windows_dialogs.py)했다.
+- [x] **CMS-31 · B65** [저장·삭제와 도구 창](guide/WORKSPACES.md#저장과-삭제-확인)을 통일하고 [자동 저장, 취소, 원본 충돌, 연결 전환과 닫기](../tests/windows_dialogs.py)를 검증했다.
 
 [사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 

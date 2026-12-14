@@ -18,11 +18,11 @@ interface BuiltinDef {
 // --- Built-in defaults ---
 
 export const BUILTIN_DEFAULTS: Record<string, BuiltinDef> = {
-  save:         { shortcuts: ["Ctrl+S", "Meta+S"],       description: "Save file" },
-  "exit-edit":  { shortcuts: ["Escape"],                 description: "Exit edit mode" },
-  rename:       { shortcuts: ["F2", "Enter"],            description: "Rename file" },
+  save:         { shortcuts: ["Ctrl+S", "Meta+S"],       description: "글 저장" },
+  "exit-edit":  { shortcuts: ["Escape"],                 description: "편집 종료" },
+  rename:       { shortcuts: ["F2", "Enter"],            description: "파일 이름 변경" },
   characters:   { shortcuts: ["CmdOrCtrl+."],            description: "이모지와 특수문자 삽입" }, // B60
-  "reopen-tab": { shortcuts: ["CmdOrCtrl+Shift+T"],      description: "Reopen closed tab" },
+  "reopen-tab": { shortcuts: ["CmdOrCtrl+Shift+T"],      description: "닫은 탭 다시 열기" },
 };
 
 // --- Reserved shortcuts (browser/system defaults — never intercepted) ---

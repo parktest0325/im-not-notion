@@ -3,6 +3,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import Popup from "../component/Popup.svelte";
+  import ConfirmModal from "../component/ConfirmModal.svelte";
   import PluginInputPopup from "./PluginInputPopup.svelte";
   import PluginResultPopup from "./PluginResultPopup.svelte";
   import PluginDownloadPopup from "./PluginDownloadPopup.svelte";
@@ -19,6 +20,7 @@
   export let closePlugin: () => void;
 
   let plugins: PluginInfo[] = [];
+  let removePlugin = "";
   let isLoading = true;
   const { site, pluginPath, tree: { refreshList }, tools: { plugins: pluginApi } } = session();
   let localPath = pluginPath;
@@ -84,7 +86,7 @@
     try {
       await invoke("respond_to_plugin_prompt", { id: e.detail.id, value: e.detail.value });
     } catch (err) {
-      addToast(`Failed to respond: ${err}`);
+      addToast(`응답을 보내지 못했습니다. ${err}`);
     }
   }
   async function onPromptCancel(e: CustomEvent<{ id: string }>) {
@@ -105,7 +107,7 @@
     const plugin = plugins.find(p => p.manifest.name === req.pluginName);
     if (plugin) {
       if (!plugin.installed || !plugin.enabled) {
-        addToast(`Plugin "${req.pluginName}" is not installed or enabled.`);
+        addToast(`${req.pluginName} 플러그인을 설치하고 사용 설정을 켜세요.`);
       } else {
         for (const trigger of plugin.manifest.triggers) {
           if (trigger.type === "manual" && trigger.content.label === req.triggerLabel) {
@@ -208,22 +210,25 @@
   async function installPlugin(name: string) {
     try {
       await pluginApi.install(localPath, name);
-      addToast(`Installed: ${name}`, "success");
+      addToast(`${name} 설치 완료`, "success");
       await loadPlugins();
     } catch (error) {
       console.error("Install failed:", error);
-      addToast(`Install failed: ${error}`);
+      addToast(`설치 실패 · ${error}`);
     }
   }
 
-  async function uninstallPlugin(name: string) {
+  async function uninstallPlugin() {
+    const name = removePlugin;
+    if (!name) return;
+    removePlugin = "";
     try {
       await pluginApi.uninstall(name);
-      addToast(`Uninstalled: ${name}`, "success");
+      addToast(`${name} 제거 완료`, "success");
       await loadPlugins();
     } catch (error) {
       console.error("Uninstall failed:", error);
-      addToast(`Uninstall failed: ${error}`);
+      addToast(`제거 실패 · ${error}`);
     }
   }
 
@@ -231,17 +236,17 @@
     try {
       if (enable) {
         await pluginApi.enable(name);
-        addToast(`Enabled: ${name}`, "success");
+        addToast(`${name} 사용 설정을 켰습니다.`, "success");
       } else {
         await pluginApi.disable(name);
-        addToast(`Disabled: ${name}`, "info");
+        addToast(`${name} 사용 설정을 껐습니다.`, "info");
       }
       await loadPlugins();
     } catch (error) {
       // The disabled marker may already be in place when scheduler cleanup fails.
       if (!disposed) await loadPlugins();
       console.error("Toggle failed:", error);
-      addToast(`Toggle failed: ${error}`);
+      addToast(`사용 설정 변경 실패 · ${error}`);
     }
   }
 
@@ -258,9 +263,9 @@
         const inputJson = JSON.stringify({ trigger: "manual" });
         const result: PluginResult = await pluginApi.run(plugin.manifest.name, inputJson);
         if (result.success) {
-          addToast(result.message ?? "Plugin executed.", "success");
+          addToast(result.message ?? "플러그인을 실행했습니다.", "success");
         } else {
-          addToast(result.error ?? "Plugin failed.");
+          addToast(result.error ?? "플러그인 실행에 실패했습니다.");
         }
         if (disposed) return;
         dispatchPluginActions(result.actions, {
@@ -306,10 +311,10 @@
   async function pullPlugin(name: string) {
     try {
       await pluginApi.pull(localPath, name);
-      addToast(`Pulled: ${name}`, "success");
+      addToast(`${name} 복사 완료`, "success");
       await loadPlugins();
     } catch (error) {
-      addToast(`Pull failed: ${error}`);
+      addToast(`플러그인 복사 실패 · ${error}`);
     }
   }
 
@@ -317,7 +322,7 @@
     try {
       await invoke("open_plugin_in_editor", { localPath, name });
     } catch (error) {
-      addToast(`Failed to open editor: ${error}`);
+      addToast(`편집기를 열지 못했습니다. ${error}`);
     }
   }
 
@@ -334,24 +339,21 @@
   }
 </script>
 
-<Popup {show} {isLoading} closePopup={closePlugin}>
-  <h3 class="text-lg font-bold">Plugins</h3>
+<Popup {show} {isLoading} title="플러그인" width="584px" closePopup={closePlugin}>
 
   <!-- Local path 입력 -->
   <div class="flex gap-2">
-    <input
+    <input aria-label="플러그인 원본 폴더"
       type="text"
-      class="flex-1 p-2 rounded text-sm"
-      style="background-color: var(--input-bg-color); border: 1px solid var(--border-color);"
+      class="flex-1 min-w-0 px-2 py-1"
       bind:value={localPath}
       placeholder="/path/to/local/plugins"
       on:change={() => { saveLocalPath(); loadPlugins(); }}
     />
     <button
-      class="px-3 py-2 rounded text-sm"
-      style="background-color: var(--button-active-bg-color);"
+      class="btn-primary"
       on:click={() => { saveLocalPath(); loadPlugins(); }}
-    >Scan</button>
+    >폴더 읽기</button>
   </div>
 
   {#if loadError}<p role="alert">{loadError}</p>{/if}
@@ -367,84 +369,81 @@
   {#if plugins.length > 0}
     <input
       type="text"
-      class="w-full p-2 rounded text-sm"
-      style="background-color: var(--input-bg-color); border: 1px solid var(--border-color);"
+      aria-label="플러그인 검색" class="w-full px-2 py-1"
       bind:value={searchQuery}
-      placeholder="Search plugins..."
+      placeholder="플러그인 검색"
     />
   {/if}
 
   <!-- 플러그인 리스트 -->
   {#if plugins.length === 0}
-    <p class="text-sm opacity-50">No plugins found.</p>
+    <p class="text-muted-2">플러그인을 찾지 못했습니다.</p>
   {:else if filteredPlugins.length === 0}
-    <p class="text-sm opacity-50">No matching plugins.</p>
+    <p class="text-muted-2">검색 결과가 없습니다.</p>
   {:else}
     <div class="space-y-3 max-h-80 overflow-y-auto">
       {#each filteredPlugins as p}
         <div class="plugin-card" class:plugin-active={p.installed && p.enabled}>
           <!-- 헤더: 이름 + 상태 뱃지 -->
-          <div class="flex justify-between items-center">
+          <div class="flex justify-between items-center gap-1 flex-wrap">
             <div>
               <span class="font-medium">{p.manifest.name}</span>
-              <span class="text-xs opacity-40 ml-1">v{p.manifest.version}</span>
+              <span class="text-xs text-muted-2 ml-1">v{p.manifest.version}</span>
             </div>
             <div class="flex gap-1">
               {#if p.local}
-                <span class="text-xs px-1.5 py-0.5 rounded" style="background-color: var(--badge-local-bg); color: var(--badge-local-text);">{site.remote ? "local" : "source"}</span>
+                <span class="text-xs px-1.5 py-0.5 rounded" style="background-color: var(--badge-local-bg); color: var(--badge-local-text);">{site.remote ? "로컬" : "원본"}</span>
               {/if}
               {#if p.installed}
-                <span class="text-xs px-1.5 py-0.5 rounded" style="background-color: var(--badge-server-bg); color: var(--badge-server-text);">{site.remote ? "server" : "installed"}</span>
+                <span class="text-xs px-1.5 py-0.5 rounded" style="background-color: var(--badge-server-bg); color: var(--badge-server-text);">{site.remote ? "서버" : "설치됨"}</span>
               {/if}
             </div>
           </div>
 
-          <p class="text-xs opacity-50 mt-1">{p.manifest.description}</p>
+          <p class="text-xs text-muted-2 mt-1">{p.manifest.description}</p>
 
           <!-- 액션 버튼 -->
-          <div class="flex justify-between items-center mt-2">
+          <div class="flex justify-between items-center gap-1 flex-wrap mt-2">
             <div class="flex gap-1.5 items-center flex-wrap">
               {#if p.local && !p.installed}
-                <button class="text-xs px-2 py-1 rounded"
-                  style="background-color: var(--button-active-bg-color);"
-                  on:click={() => installPlugin(p.manifest.name)}>Install</button>
+                <button class="text-xs px-2 py-1 btn-primary"
+                  on:click={() => installPlugin(p.manifest.name)}>설치</button>
               {/if}
               {#if p.installed}
                 <button
-                  class="toggle-btn"
+                  class="toggle-btn" aria-label={p.manifest.name + " 사용"} aria-pressed={p.enabled}
                   class:toggle-on={p.enabled}
-                  title={p.enabled ? "Disable" : "Enable"}
+                  title={p.enabled ? "사용 중지" : "사용 설정"}
                   on:click={() => toggleEnabled(p.manifest.name, !p.enabled)}
                 ><span class="toggle-dot"></span></button>
-                <button class="text-xs px-2 py-1 rounded"
-                  style="background-color: var(--btn-danger-bg); color: var(--btn-danger-text);"
-                  on:click={() => uninstallPlugin(p.manifest.name)}>Uninstall</button>
+                <button class="text-xs px-2 py-1 text-danger"
+                  on:click={() => removePlugin = p.manifest.name}>제거</button>
               {/if}
             </div>
             <div class="flex gap-1 items-center">
               {#if p.local && p.installed && !p.synced}
-                <span class="sync-warn" title="Out of sync">
+                <span class="sync-warn" title="원본과 설치본이 다릅니다">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--sync-warn-color)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
                   </svg>
                 </span>
               {/if}
               {#if p.local && p.installed && localPath}
-                <button class="icon-btn" title={site.remote ? "Upload to server" : "설치본 업데이트"}
+                <button class="icon-btn" title={site.remote ? "서버에 업로드" : "설치본 업데이트"}
                   on:click={() => installPlugin(p.manifest.name)}
                 ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
                 </svg></button>
               {/if}
               {#if p.installed && localPath}
-                <button class="icon-btn" title={site.remote ? "Download from server" : "설치본을 원본 폴더로 복사"}
+                <button class="icon-btn" title={site.remote ? "서버에서 다운로드" : "설치본을 원본 폴더로 복사"}
                   on:click={() => pullPlugin(p.manifest.name)}
                 ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
                 </svg></button>
               {/if}
               {#if p.local && localPath}
-                <button class="icon-btn" title="Open in VS Code"
+                <button class="icon-btn" title="VS Code에서 열기"
                   on:click={() => openInEditor(p.manifest.name)}
                 ><svg width="14" height="14" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
                   <mask id="m-{p.manifest.name}" style="mask-type: alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
@@ -483,7 +482,6 @@
                 {#if trigger.type === "manual"}
                   <button
                     class="text-xs px-2 py-1 rounded"
-                    style="background-color: var(--button-active-bg-color);"
                     on:click={() => openManualInput(p, trigger.content.input)}
                   >{trigger.content.label}</button>
                 {:else if trigger.type === "cron"}
@@ -499,7 +497,7 @@
                     ><span class="toggle-dot"></span></button>
                   </div>
                 {:else if trigger.type === "hook"}
-                  <div class="text-xs opacity-50">Hook: {trigger.content.event}</div>
+                  <div class="text-xs text-muted-2">자동 실행 · {trigger.content.event}</div>
                 {/if}
               {/each}
             </div>
@@ -510,6 +508,12 @@
   {/if}
 
 </Popup>
+
+{#if removePlugin}
+  <ConfirmModal title="플러그인 제거" message="현재 사이트에서 이 플러그인을 제거할까요?"
+    target={removePlugin} danger confirmLabel="제거"
+    on:confirm={uninstallPlugin} on:cancel={() => removePlugin = ""}/>
+{/if}
 
 <PluginInputPopup
   show={showInputPopup}
@@ -551,6 +555,7 @@
   }
 
   .icon-btn {
+    padding:0;
     display: flex;
     align-items: center;
     justify-content: center;

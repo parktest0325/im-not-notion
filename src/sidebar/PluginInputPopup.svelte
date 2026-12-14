@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Popup from "../component/Popup.svelte";
   import { addToast } from "../stores";
   import { session } from "../workspace/session";
   import { dispatchPluginActions } from "../pluginActions";
@@ -37,7 +38,7 @@
   }
 
   async function executePlugin() {
-    if (!plugin) return;
+    if (!plugin || isExecuting) return;
     isExecuting = true;
     try {
       // values는 각 input의 on:input/on:change 핸들러가 최신으로 유지한다.
@@ -47,9 +48,9 @@
       const result: PluginResult = await plugins.run(plugin.name, inputJson);
 
       if (result.success) {
-        addToast(result.message ?? "Plugin executed.", "success");
+        addToast(result.message ?? "플러그인을 실행했습니다.", "success");
       } else {
-        addToast(result.error ?? "Plugin failed.");
+        addToast(result.error ?? "플러그인 실행에 실패했습니다.");
       }
 
       dispatchPluginActions(result.actions, {
@@ -69,95 +70,42 @@
   }
 </script>
 
-{#if show}
-  <div class="fixed inset-0 flex justify-center items-center p-4 input-overlay">
-    <div class="input-popup-content">
-      {#if plugin}
-        <div class="input-popup-header">
-          <h3 class="text-lg font-bold">{plugin.name}</h3>
-          <button class="input-popup-close" on:click={onClose} title="Close" aria-label="Close">✕</button>
+{#if show && plugin}
+  <Popup title={plugin.name} closePopup={onClose} busy={isExecuting}>
+    <p class="text-muted-2">{plugin.description}</p>
+    <div class="space-y-3">
+      {#each inputFields as field}
+        <div>
+          {#if field.type === "boolean"}
+            <label class="flex items-center gap-2 cursor-pointer" for={field.name}>
+              <input
+                id={field.name} data-initial-focus disabled={isExecuting}
+                type="checkbox"
+                checked={values[field.name] === true}
+                on:change={(event) => (values[field.name] = event.currentTarget.checked)}
+              />
+              {field.label}
+            </label>
+          {:else}
+            <label class="block mb-1" for={field.name}>{field.label}</label>
+            <input
+              id={field.name} data-initial-focus disabled={isExecuting}
+              type={field.type === "password" ? "password" : "text"}
+              class="w-full px-2 py-1"
+              value={values[field.name]}
+              on:input={(e) => { values[field.name] = e.currentTarget.value; }}
+              placeholder={field.default ?? ""}
+            />
+          {/if}
         </div>
-        <p class="text-sm opacity-70">{plugin.description}</p>
-
-        <div class="space-y-3">
-          {#each inputFields as field}
-            <div>
-              {#if field.type === "boolean"}
-                <label class="flex items-center gap-2 text-sm cursor-pointer" for={field.name}>
-                  <input
-                    id={field.name}
-                    type="checkbox"
-                    checked={values[field.name] === true}
-                    on:change={(event) => (values[field.name] = event.currentTarget.checked)}
-                  />
-                  {field.label}
-                </label>
-              {:else}
-                <label class="block text-sm mb-1" for={field.name}>{field.label}</label>
-                <input
-                  id={field.name}
-                  type={field.type === "password" ? "password" : "text"}
-                  class="w-full p-2 rounded border"
-                  style="background-color: var(--input-bg-color); border-color: var(--border-color);"
-                  value={values[field.name]}
-                  on:input={(e) => { values[field.name] = e.currentTarget.value; }}
-                  placeholder={field.default ?? ""}
-                />
-              {/if}
-            </div>
-          {/each}
-        </div>
-
-        <button
-          class="w-full p-2 rounded mt-2"
-          style="background-color: var(--button-active-bg-color);"
-          on:click={executePlugin}
-          disabled={isExecuting}
-        >
-          {isExecuting ? "Executing..." : "Execute"}
-        </button>
-      {/if}
+      {/each}
     </div>
-  </div>
-{/if}
 
-<style>
-  .input-overlay {
-    background-color: var(--overlay-bg-color);
-    z-index: 1100;
-  }
-  .input-popup-content {
-    background-color: var(--popup-bg-color);
-    color: var(--popup-text-color);
-    padding: 1.5rem;
-    border-radius: 0.5rem;
-    box-shadow: var(--shadow-popup);
-    width: 100%;
-    max-width: 32rem;
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
-  }
-  .input-popup-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-  }
-  .input-popup-close {
-    background: none;
-    border: none;
-    color: inherit;
-    opacity: 0.5;
-    cursor: pointer;
-    padding: 0.25rem 0.5rem;
-    font-size: 1rem;
-    line-height: 1;
-    border-radius: 0.25rem;
-    transition: opacity 0.15s ease, background-color 0.15s ease;
-  }
-  .input-popup-close:hover {
-    opacity: 1;
-    background-color: var(--button-active-bg-color);
-  }
-</style>
+    <svelte:fragment slot="actions">
+      <button on:click={onClose} disabled={isExecuting}>취소</button>
+      <button class="btn-primary" on:click={executePlugin} disabled={isExecuting}>
+        {isExecuting ? "실행 중…" : "실행"}
+      </button>
+    </svelte:fragment>
+  </Popup>
+{/if}

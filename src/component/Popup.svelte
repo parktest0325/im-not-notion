@@ -1,72 +1,83 @@
-<!-- Popup.svelte -->
 <script lang="ts">
-  export let show: boolean;
-  export let isLoading: boolean = false;
-  export let closePopup: () => void;
-  export let showCloseBtn: boolean = true;
+  // B65. Native modality keeps focus and pointer events in the foremost workbench dialog.
+  import { X } from "lucide-svelte";
+  import { present } from "./dialogs";
+  export let show = true;
+  export let title: string;
+  export let isLoading = false;
+  export let busy = false;
+  export let closePopup: (() => void) | undefined = undefined;
+  export let escape = true;
+  export let lightDismiss = false;
+  export let width = "512px";
+  export let describedBy: string | undefined = undefined;
+
+  function cancel(event: Event) {
+    event.preventDefault();
+    if (escape && !busy) closePopup?.();
+  }
+
+  function outside(event: PointerEvent) {
+    if (!lightDismiss || busy || event.target !== event.currentTarget) return;
+    const r = (event.currentTarget as HTMLDialogElement).getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX > r.right ||
+        event.clientY < r.top || event.clientY > r.bottom) {
+      event.preventDefault();
+      closePopup?.();
+    }
+  }
 </script>
 
 {#if show}
-  <div class="fixed inset-0 flex justify-center items-center p-4 popup-overlay">
-    {#if isLoading}
-      <p>Loading...</p>
-    {:else}
-      <div class="popup-content">
-        {#if showCloseBtn}
-          <button class="popup-close" title="닫기" aria-label="닫기" on:click={closePopup}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
-        {/if}
-        <slot />
-      </div>
+  <dialog class="popup-content modal-surface" style:width aria-label={title}
+    aria-describedby={describedBy} aria-busy={busy || isLoading}
+    use:present on:cancel={cancel} on:pointerdown={outside}>
+    <header>
+      <slot name="leading" />
+      <h2 title={title}>{title}</h2>
+      <slot name="tools" />
+      {#if closePopup}
+        <button type="button" class="popup-close editor-icon" title="닫기" aria-label="닫기"
+          disabled={busy} on:click={closePopup}><X size={16}/></button>
+      {/if}
+    </header>
+    <div class="popup-body">
+      {#if isLoading}<p role="status">불러오는 중…</p>{:else}<slot />{/if}
+    </div>
+    {#if $$slots.actions && !isLoading}
+      <footer class="popup-actions"><slot name="actions" /></footer>
     {/if}
-  </div>
+  </dialog>
 {/if}
 
 <style>
-  .popup-overlay {
-    background-color: var(--overlay-bg-color);
-    z-index: 1000;
+  dialog {
+    position:fixed; inset:0; margin:auto; padding:0; border-radius:4px;
+    max-width:calc(100vw - 24px); max-height:calc(100dvh - 24px);
+    color:var(--reverse-primary-color); font:13px/1.55 var(--font-ui);
+    overflow:visible;
   }
-
-  .popup-content {
-    position: relative;
-    background-color: var(--popup-bg-color);
-    color: var(--popup-text-color);
-    padding: 20px;
-    border: 1px solid var(--border-color);
-    border-radius: 4px;
-    max-height: calc(100vh - 32px);
-    overflow: auto;
-    box-shadow: var(--shadow-popup);
-    width: 100%;
-    max-width: 32rem;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
+  dialog[open] { display:flex; flex-direction:column; }
+  dialog::backdrop { background:var(--overlay-bg-color); }
+  header, footer { display:flex; align-items:center; gap:8px; flex:none; }
+  header { min-height:40px; padding:6px 10px 6px 16px; border-bottom:1px solid var(--border-color); }
+  h2 { min-width:0; flex:1; font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .popup-body {
+    display:flex; flex-direction:column; min-height:0; gap:12px; padding:16px;
+    overflow:auto; overflow-wrap:anywhere; overscroll-behavior:contain;
   }
-
-  .popup-close {
-    position: absolute;
-    top: 0.5rem;
-    right: 0.5rem;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 22px;
-    height: 22px;
-    border-radius: 0.25rem;
-    border: none;
-    background: none;
-    cursor: pointer;
-    padding: 0;
-    opacity: 0.8;
-    z-index: 1;
+  .popup-body > :global(*) { flex-shrink:0; }
+  footer:empty { display:none; }
+  footer {
+    border-top:1px solid var(--border-color); background:var(--secondary-color);
+    border-radius:0 0 4px 4px; padding:10px 14px; flex-wrap:wrap; justify-content:flex-end;
   }
-  .popup-close:hover {
-    opacity: 1;
-    background-color: var(--button-hover-bg-color);
+  footer :global(button) { font:inherit; padding:3px 14px; min-width:68px; min-height:28px; border-radius:3px; }
+  dialog :global(button:disabled) { opacity:.52; }
+  dialog :global(button:focus-visible) { outline-offset:2px; }
+  @media (max-height:360px) {
+    header { min-height:32px; padding-block:3px; }
+    footer { padding-block:6px; }
+    .popup-body { padding-block:10px; }
   }
 </style>

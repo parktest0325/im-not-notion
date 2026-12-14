@@ -132,7 +132,7 @@
         <button type="button" class="remove" title="첨부 파일은 유지됩니다" on:click={() => submit(true)}>
           <Trash2 size={14}/>본문에서 제거
         </button>
-        <button class="primary" type="submit" disabled={invalid >= 0}>적용</button>
+        <button class="primary btn-primary" type="submit" disabled={invalid >= 0}>적용</button>
       </footer>
     </fieldset>
   </form>
@@ -152,8 +152,9 @@
   fieldset > label, .row { display:grid; grid-template-columns:66px minmax(0,1fr) auto; gap:5px; align-items:center; }
   fieldset > label input { grid-column:2 / -1; }
   .choices { grid-column:2 / -1; gap:2px; }
-  button { border:0; background:transparent; display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:26px; padding:0 6px; border-radius:3px; }
-  button:hover { background:var(--button-hover-bg-color); }
+  button:not(.primary) { background:transparent; }
+  button { border:0; display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:26px; padding:0 6px; border-radius:3px; }
+  button:not(.primary):hover { background:var(--button-hover-bg-color); }
   button[aria-pressed=true] { color:var(--accent-strong); background:var(--accent-tint); outline:1px solid var(--accent-color); }
   .choices button { min-width:34px; }
   .preset button { font-size:12px; flex:1; background:var(--input-bg-color); }
@@ -164,7 +165,6 @@
   .file span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .remove, [role=alert] { color:var(--error-color); }
   footer { border-top:1px solid var(--border-color); padding-top:8px; margin-top:3px; }
-  .primary { background:#0066b8; color:white; margin-left:auto; padding:0 14px; }
-  .primary:hover { background:#005a9e; }
+  .primary { margin-left:auto; padding:0 14px; }
   button:disabled { opacity:.55; cursor:default; }
 </style>

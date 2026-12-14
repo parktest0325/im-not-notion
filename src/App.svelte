@@ -7,10 +7,10 @@
   import { describe } from "./workspace/api";
   import type { OpenedWorkspace } from "./types/generated";
   import type { ConnectionAction, ConnectionMenuState } from "./workspace/connections";
-  import { ask } from "@tauri-apps/plugin-dialog";
   import MainContent from "./content/MainContent.svelte";
   import Sidebar from "./sidebar/Sidebar.svelte";
   import Toast from "./component/Toast.svelte";
+  import { frontDialog } from "./component/dialogs";
   import StatusBar from "./component/StatusBar.svelte";
   import PluginResultPopup from "./sidebar/PluginResultPopup.svelte";
   import PluginDownloadPopup from "./sidebar/PluginDownloadPopup.svelte";
@@ -45,7 +45,7 @@
   async function allowLeave() {
     if (!workspace) return true;
     if (get(workspace.busy)) { addToast("진행 중인 작업이 끝난 뒤 다시 시도하세요.", "info"); return false; }
-    return !get(workspace.dirty) || await ask("저장하지 않은 편집 내용을 버릴까요?", { title: "저장하지 않은 글" });
+    return !get(workspace.dirty) || await content.confirmLeave();
   }
 
   // B45. Inspecting connection settings does not close the current document.
@@ -57,6 +57,7 @@
       if (workspace) await workspace.api.close();
       return true;
     } catch (e) {
+      content?.resumeEditing();
       addToast(describe(e));
       return false;
     } finally { leaving = false; }
@@ -125,9 +126,13 @@
   });
 </script>
 
-<svelte:window on:keydown={(event) => { if (opened && !managing && !event.defaultPrevented) handleShortcutEvent(event); }} />
+<svelte:window on:keydown={(event) => {
+  if (opened && !managing && !$frontDialog && !event.defaultPrevented) handleShortcutEvent(event);
+}} />
 
-<div class="flex flex-col h-screen" inert={managing}>
+<!-- B65. showModal() blocks the background. An explicit inert here would also
+     disable a nested save prompt when changing connections from Settings. -->
+<div class="flex flex-col h-screen">
   <div class="flex flex-1 min-h-0">
     <Sidebar leaveWorkspace={change} {menu} site={opened?.site} />
     <div class="flex-grow flex flex-col bg-maincontent min-w-0">

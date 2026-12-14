@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { positionMenu } from "../component/dialogs";
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { session } from "../workspace/session";
@@ -11,7 +12,9 @@
   import { addToast } from "../stores";
   import ConflictModal from "./ConflictModal.svelte";
   import ProgressModal from "./ProgressModal.svelte";
-  import ConfirmModal from "./ConfirmModal.svelte";
+  import ConfirmModal from "../component/ConfirmModal.svelte";
+  import Popup from "../component/Popup.svelte";
+  import { ArrowUp, Download, File, Folder, RefreshCw, Settings2 } from "lucide-svelte";
 
   const explorer = session().tools.explorer;
   type Item = { path: string; name: string; is_dir: boolean };
@@ -70,17 +73,17 @@
       if (disposed) return;
       progress = e.payload;
       if (progress.phase === "done") {
-        addToast("Transfer complete", "success");
+        addToast("전송을 마쳤습니다.", "success");
         setTimeout(() => { progress = null; refresh(); }, 500);
       } else if (progress.phase === "error") {
-        addToast(`Transfer failed: ${progress.error ?? ""}`);
+        addToast(`전송 실패 · ${progress.error ?? ""}`);
         setTimeout(() => (progress = null), 1500);
       }
     });
 
     // Native OS → app drag-drop (upload)
     const dropListener = getCurrentWebview().onDragDropEvent((event) => {
-      if (disposed || !show) return;
+      if (disposed || !show || showSettings || showNewFolder || pendingDelete.length || pendingDirection || progress) return;
       if (event.payload.type === "over") {
         isDragOver = true;
       } else if (event.payload.type === "leave") {
@@ -118,7 +121,7 @@
       selected.clear();
       selected = selected;
     } catch (e: any) {
-      addToast(`Failed to load list: ${e}`);
+      addToast(`목록을 불러오지 못했습니다. ${e}`);
       entries = [];
     } finally {
       loading = false;
@@ -201,7 +204,7 @@
         ? await explorer.checkUpload(paths, pendingTargetDir)
         : await explorer.checkDownload(paths, pendingTargetDir);
     } catch (e: any) {
-      addToast(`Conflict check failed: ${e}`);
+      addToast(`같은 이름의 파일을 확인하지 못했습니다. ${e}`);
       onCancelConflict();
       return;
     }
@@ -234,7 +237,7 @@
     } catch (e: any) {
       progress = { id: "", phase: "error", current_bytes: 0, total_bytes: 0,
                    files_done: 0, files_total: 0, current_file: "", error: String(e) };
-      addToast(`Transfer failed: ${e}`);
+      addToast(`전송 실패 · ${e}`);
       setTimeout(() => (progress = null), 2000);
     } finally {
       pendingItems = [];
@@ -255,10 +258,10 @@
     if (!items.length) return;
     try {
       await explorer.remove(items.map(item => item.path));
-      addToast("Deleted", "success");
+      addToast("삭제했습니다.", "success");
       await refresh();
     } catch (e: any) {
-      addToast(`Delete failed: ${e}`);
+      addToast(`삭제 실패 · ${e}`);
     }
   }
   function cancelDelete() { pendingDelete = []; }
@@ -274,11 +277,11 @@
     }
     try {
       await explorer.move(join(cwd, renamingName), join(cwd, renameValue));
-      addToast("Renamed", "success");
+      addToast("이름을 변경했습니다.", "success");
       renamingName = null;
       await refresh();
     } catch (e: any) {
-      addToast(`Rename failed: ${e}`);
+      addToast(`이름 변경 실패 · ${e}`);
       renamingName = null;
     }
   }
@@ -299,12 +302,8 @@
       await explorer.mkdir(join(cwd, name));
       await refresh();
     } catch (e: any) {
-      addToast(`Failed to create folder: ${e}`);
+      addToast(`폴더를 만들지 못했습니다. ${e}`);
     }
-  }
-  function onNewFolderKeydown(e: KeyboardEvent) {
-    if (e.key === "Enter") commitNewFolder();
-    else if (e.key === "Escape") showNewFolder = false;
   }
 
   // ── Settings (download path) ──
@@ -321,9 +320,9 @@
       await invoke("save_download_path", { path: editingDownloadPath });
       downloadPath = await invoke<string>("get_download_path");
       showSettings = false;
-      addToast("Saved", "success");
+      addToast("다운로드 폴더를 저장했습니다.", "success");
     } catch (e: any) {
-      addToast(`Save failed: ${e}`);
+      addToast(`저장 실패 · ${e}`);
     }
   }
   async function resetSettings() {
@@ -351,45 +350,30 @@
 
 <svelte:window on:click={closeContextMenu} />
 
-{#if show}
-<div class="fixed inset-0 bg-black/60 z-50 flex items-center justify-center" role="dialog" aria-label="File explorer">
-  <button type="button" class="absolute inset-0 w-full h-full" aria-label="Close file explorer" on:click={closeExplorer}></button>
-  <div class="relative modal-surface rounded-lg w-[80vw] h-[80vh] max-w-5xl flex flex-col"
-       class:ring-2={isDragOver} class:ring-blue-500={isDragOver}>
-    <!-- Header -->
-    <div class="flex items-center gap-2 px-4 py-3 border-b modal-divider">
-      <h2 class="text-sm font-semibold flex-1">Server File Explorer</h2>
-      <button class="text-xs btn-plain icon-btn px-2" on:click={openSettings} title="Download path">
-        ⚙ Settings
-      </button>
-      <button class="btn-plain icon-btn" on:click={closeExplorer}>✕</button>
-    </div>
-
-    <!-- Path bar -->
-    <div class="surface-2 px-3 py-2 border-b modal-divider flex items-center gap-2">
-      <button class="px-1 btn-plain icon-btn" on:click={goUp} title="Up">↑</button>
-      <input
-        class="flex-1 rounded px-2 py-0.5 text-xs"
-        bind:value={cwd}
-        on:keydown={(e) => e.key === "Enter" && refresh()}
-        spellcheck={false}
-      />
-      <button class="px-2 text-xs btn-plain icon-btn" on:click={refresh}>⟳</button>
-    </div>
-
-    <!-- List -->
-    <div class="flex-1 overflow-auto surface-2">
+<Popup {show} title="원격 파일 탐색기" width="min(1024px, 92vw)" lightDismiss
+  closePopup={() => {
+    if (contextMenu) closeContextMenu();
+    else { isDragOver = false; closeExplorer(); }
+  }}>
+  <button slot="tools" class="editor-icon" on:click={openSettings} title="다운로드 폴더" aria-label="다운로드 폴더"><Settings2 size={16}/></button>
+  <div class="path">
+    <button class="editor-icon" on:click={goUp} title="상위 폴더" aria-label="상위 폴더"><ArrowUp size={16}/></button>
+    <input aria-label="원격 폴더 경로" bind:value={cwd}
+      on:keydown={(e) => !e.isComposing && e.key === "Enter" && refresh()} spellcheck={false}/>
+    <button class="editor-icon" on:click={refresh} title="새로고침" aria-label="새로고침"><RefreshCw size={15}/></button>
+  </div>
+  <div class="files" class:dragging={isDragOver}>
       {#if loading}
-        <div class="p-4 text-muted-2 text-sm">Loading...</div>
+        <div class="p-4 text-muted-2" role="status">불러오는 중…</div>
       {:else if entries.length === 0}
-        <div class="p-4 text-muted-2 text-sm">Empty — drag files from your desktop to upload</div>
+        <div class="p-4 text-muted-2">빈 폴더입니다. 파일을 여기에 끌어다 놓으면 업로드합니다.</div>
       {:else}
         <table class="w-full text-xs">
           <thead class="surface-2 sticky top-0">
             <tr class="text-muted-2 text-left">
-              <th class="px-3 py-1">Name</th>
-              <th class="px-3 py-1 w-24">Size</th>
-              <th class="px-3 py-1 w-36">Modified</th>
+              <th class="px-3 py-1">이름</th>
+              <th class="px-3 py-1 w-24">크기</th>
+              <th class="px-3 py-1 w-36">수정한 날짜</th>
             </tr>
           </thead>
           <tbody>
@@ -400,14 +384,15 @@
                   on:dblclick={() => enter(entry)}
                   on:contextmenu={(e) => handleContextMenu(e, entry.name)}>
                 <td class="px-3 py-1 truncate">
-                  <span class="mr-1">{entry.is_dir ? "📁" : "📄"}</span>
+                  <span class="entry-icon" class:folder={entry.is_dir}><svelte:component this={entry.is_dir ? Folder : File} size={15}/></span>
                   {#if renamingName === entry.name}
                     <input class="px-1 text-xs"
                            bind:value={renameValue}
                            on:blur={commitRename}
                            on:keydown={(e) => {
+                             if (e.isComposing) return;
                              if (e.key === "Enter") commitRename();
-                             if (e.key === "Escape") renamingName = null;
+                             if (e.key === "Escape") { e.preventDefault(); renamingName = null; }
                            }}
                            use:focusRename />
                   {:else}
@@ -423,91 +408,57 @@
       {/if}
     </div>
 
-    <!-- Footer -->
-    <div class="px-4 py-2 border-t modal-divider text-xs text-muted-2 flex items-center gap-3">
-      <span>Drop to upload · Right-click menu · Double-click to enter folder</span>
-      <span class="ml-auto">↓ {downloadPath || "(unset)"}</span>
-    </div>
+  <div class="hints">
+    <span>끌어서 업로드 · 우클릭으로 메뉴 열기 · 더블 클릭으로 폴더 열기</span>
+    <span title={downloadPath}><Download size={13}/>{downloadPath || "기본 다운로드 폴더"}</span>
   </div>
-</div>
-{/if}
-
-<!-- Context menu -->
-{#if contextMenu}
+  {#if contextMenu}
   {@const menuName = contextMenu.name}
-  <div class="fixed z-[100] modal-surface rounded shadow-lg text-xs min-w-[160px]"
-       style="left: {contextMenu.x}px; top: {contextMenu.y}px"
-       role="group" aria-label="File actions">
-    <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={downloadSelected}>
-      ⬇ Download ({selected.size})
+  <div class="context-actions modal-surface" use:positionMenu={contextMenu}
+       role="group" aria-label="파일 작업">
+    <button class="btn-plain hover-surface" on:click={downloadSelected}>
+      다운로드 ({selected.size})
     </button>
     <div class="border-t modal-divider"></div>
-    <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={() => startRename(menuName)}>
-      Rename
+    <button class="btn-plain hover-surface" on:click={() => startRename(menuName)}>
+      이름 변경
     </button>
-    <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={newFolder}>
-      New folder
+    <button class="btn-plain hover-surface" on:click={newFolder}>
+      새 폴더
     </button>
     <div class="border-t modal-divider"></div>
-    <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface text-danger" on:click={deleteSelected}>
-      Delete
+    <button class="btn-plain hover-surface text-danger" on:click={deleteSelected}>
+      삭제
     </button>
   </div>
 {/if}
 
-<!-- New folder popup -->
-{#if showNewFolder}
-<div class="fixed inset-0 bg-black/70 z-[60] flex items-center justify-center" role="dialog">
-  <div class="modal-surface rounded-lg w-[360px] p-5">
-    <h3 class="text-sm font-semibold mb-3">New folder</h3>
-    <!-- svelte-ignore a11y-autofocus -->
-    <input class="w-full rounded px-2 py-1 text-xs mb-3"
-           bind:value={newFolderName}
-           on:keydown={onNewFolderKeydown}
-           placeholder="Folder name"
-           spellcheck={false}
-           autofocus />
-    <div class="flex gap-2 justify-end">
-      <button class="px-3 py-1  rounded text-xs" on:click={() => (showNewFolder = false)}>
-        Cancel
-      </button>
-      <button class="px-3 py-1 btn-primary rounded text-xs" on:click={commitNewFolder}>
-        Create
-      </button>
-    </div>
-  </div>
-</div>
-{/if}
+</Popup>
 
-<!-- Settings popup (closes only via Cancel/Save buttons, not backdrop) -->
-{#if showSettings}
-<div class="fixed inset-0 bg-black/70 z-[60] flex items-center justify-center" role="dialog">
-  <div class="modal-surface rounded-lg w-[480px] p-5">
-    <h3 class="text-sm font-semibold mb-3">Download path</h3>
-    <p class="text-xs text-muted-2 mb-2">Local folder where downloaded files will be saved.</p>
-    <div class="flex gap-2 mb-3">
-      <input class="flex-1 rounded px-2 py-1 text-xs"
-             bind:value={editingDownloadPath}
-             placeholder="(empty = ~/Downloads)"
-             spellcheck={false} />
-      <button class="px-3 py-1  rounded text-xs" on:click={pickDownloadFolder}>
-        Pick folder
-      </button>
-    </div>
-    <div class="flex gap-2 justify-end">
-      <button class="px-3 py-1  rounded text-xs" on:click={resetSettings}>
-        Reset to default
-      </button>
-      <button class="px-3 py-1  rounded text-xs" on:click={() => (showSettings = false)}>
-        Cancel
-      </button>
-      <button class="px-3 py-1 btn-primary rounded text-xs" on:click={saveSettings}>
-        Save
-      </button>
-    </div>
+<Popup show={showNewFolder} title="새 폴더" width="392px" closePopup={() => showNewFolder = false}>
+  <label>폴더 이름
+    <input class="w-full mt-1 px-2 py-1" data-initial-focus bind:value={newFolderName}
+      on:keydown={(e) => !e.isComposing && e.key === "Enter" && newFolderName.trim() && commitNewFolder()}
+      spellcheck={false}/>
+  </label>
+  <svelte:fragment slot="actions">
+    <button on:click={() => showNewFolder = false}>취소</button>
+    <button class="btn-primary" disabled={!newFolderName.trim()} on:click={commitNewFolder}>만들기</button>
+  </svelte:fragment>
+</Popup>
+
+<Popup show={showSettings} title="다운로드 폴더" width="480px" closePopup={() => showSettings = false}>
+  <p>내 PC에 파일을 저장할 폴더를 선택하세요.</p>
+  <div class="path">
+    <input data-initial-focus aria-label="저장 경로" bind:value={editingDownloadPath} placeholder="기본 다운로드 폴더" spellcheck={false}/>
+    <button on:click={pickDownloadFolder}>폴더 선택</button>
   </div>
-</div>
-{/if}
+  <svelte:fragment slot="actions">
+    <button class="mr-auto" on:click={resetSettings}>기본값으로 복원</button>
+    <button on:click={() => showSettings = false}>취소</button>
+    <button class="btn-primary" on:click={saveSettings}>저장</button>
+  </svelte:fragment>
+</Popup>
 
 {#if conflicts.length > 0}
   <ConflictModal {conflicts} on:resolve={onResolveConflict} on:cancel={onCancelConflict} />
@@ -515,10 +466,10 @@
 
 {#if pendingDelete.length > 0}
   <ConfirmModal
-    title="Delete"
-    message={`Delete ${pendingDelete.length} item(s)?\n\n${pendingDelete.map((i) => i.name).join("\n")}`}
-    confirmLabel="Delete"
-    cancelLabel="Cancel"
+    title="원격 파일 삭제"
+    message={`선택한 항목 ${pendingDelete.length}개를 서버에서 삭제할까요?`}
+    target={pendingDelete.map(i => i.path).join("\n")}
+    confirmLabel="삭제"
     danger
     on:confirm={confirmDelete}
     on:cancel={cancelDelete}
@@ -526,3 +477,14 @@
 {/if}
 
 <ProgressModal {progress} />
+
+<style>
+  .path, .hints, .hints span:last-child { display:flex; align-items:center; gap:6px; }
+  .path input { min-width:0; flex:1; padding:4px 7px; font-family:var(--font-mono); }
+  .files { height:clamp(120px, calc(80dvh - 150px), 680px); overflow:auto; border:1px solid var(--border-color); }
+  .files.dragging { outline:2px solid var(--accent-color); }
+  .entry-icon { display:inline-flex; margin-right:4px; vertical-align:middle; color:var(--file-icon); }
+  .folder { color:var(--folder-icon); }
+  .hints { justify-content:space-between; flex-wrap:wrap; font-size:12px; color:var(--muted-fg); }
+  .hints span { overflow-wrap:anywhere; min-width:0; }
+</style>

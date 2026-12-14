@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Check, Circle, CircleAlert, LoaderCircle, X } from "lucide-svelte";
   import { invoke } from "@tauri-apps/api/core";
   import type { AppConfig, PrerequisiteResult } from "../types/setting";
 
@@ -43,15 +44,7 @@
     steps = steps;
   }
 
-  function statusIcon(status: StepStatus): string {
-    switch (status) {
-      case "done": return "\u2713";
-      case "running": return "\u23F3";
-      case "pending": return "\u25CB";
-      case "error": return "\u2715";
-      case "warn": return "\u26A0";
-    }
-  }
+  const statusIcon = { done: Check, running: LoaderCircle, pending: Circle, error: X, warn: CircleAlert };
 
   async function checkSshConnection(): Promise<boolean> {
     try {
@@ -66,7 +59,7 @@
   async function showNewSiteForm() {
     errorMessage = "";
     if (!(await checkSshConnection())) {
-      errorMessage = "SSH session not connected. Save SSH settings first.";
+      errorMessage = "SSH에 연결되지 않았습니다. 연결 정보를 먼저 저장하세요.";
       return;
     }
     mode = "new_site_form";
@@ -79,11 +72,11 @@
     errorMessage = "";
 
     steps = initSteps([
-      "Check prerequisites",
-      "Check / Install Hugo",
-      "Create site & git init",
-      "Install theme",
-      "Configure paths",
+      "필수 도구 확인",
+      "Hugo 확인 및 설치",
+      "사이트 생성 및 Git 초기화",
+      "테마 설치",
+      "경로 설정",
     ]);
 
     try {
@@ -91,13 +84,13 @@
       updateStep(0, "running");
       const prereq: PrerequisiteResult = await invoke("check_prerequisites_cmd");
       if (!prereq.curl || !prereq.tar) {
-        updateStep(0, "error", `Missing: ${!prereq.curl ? "curl " : ""}${!prereq.tar ? "tar" : ""}`);
-        errorMessage = "curl and tar are required. Please install them on the server.";
+        updateStep(0, "error", `설치 필요 · ${!prereq.curl ? "curl " : ""}${!prereq.tar ? "tar" : ""}`);
+        errorMessage = "서버에 curl과 tar가 필요합니다.";
         return;
       }
       if (!prereq.git) {
-        updateStep(0, "error", "git not found");
-        errorMessage = "git is required for theme installation. Please install git on the server.";
+        updateStep(0, "error", "Git을 찾지 못했습니다.");
+        errorMessage = "테마 설치에는 Git이 필요합니다. 서버에 Git을 설치하세요.";
         return;
       }
       updateStep(0, "done");
@@ -106,7 +99,7 @@
       updateStep(1, "running");
       let hugoPath: string | null = await invoke("check_hugo_installed_cmd");
       if (!hugoPath) {
-        updateStep(1, "running", "Installing Hugo...");
+        updateStep(1, "running", "Hugo 설치 중…");
         const [os, arch]: [string, string] = await invoke("detect_server_platform_cmd");
         let version = hugoVersion.trim();
         if (version === "latest" || version === "") {
@@ -132,7 +125,7 @@
         });
         updateStep(3, "done", themeName);
       } else {
-        updateStep(3, "warn", "Skipped (no URL)");
+        updateStep(3, "warn", "테마 주소가 없어 건너뛰었습니다.");
       }
 
       // Step 4: fill config
@@ -147,7 +140,7 @@
         config.cms_config.hugo_config.url = `https://${activeServer.ssh_config.host}`;
       }
       config = config;
-      updateStep(4, "done", "Config fields populated");
+      updateStep(4, "done", "설정값을 입력했습니다.");
 
     } catch (e: unknown) {
       const failIdx = steps.findIndex((s) => s.status === "running");
@@ -167,18 +160,18 @@
       // The site tab already loaded the saved server. Validation does not write settings.
       const hugo = config.cms_config.hugo_config;
       if (!hugo.base_path || !hugo.content_paths || hugo.content_paths.length === 0) {
-        errorMessage = "Server config not found. ~/.inn_server_config.json is missing or incomplete.";
+        errorMessage = "사이트 설정 폴더의 .inn_server_config.json과 Hugo 경로를 확인하세요.";
         return;
       }
 
       // Validate the existing project before saving.
       const isValid: boolean = await invoke("validate_hugo_project_cmd", { path: hugo.base_path });
       if (!isValid) {
-        errorMessage = `Not a valid Hugo project at ${hugo.base_path}.`;
+        errorMessage = `Hugo 프로젝트를 찾을 수 없습니다. ${hugo.base_path}`;
         return;
       }
 
-      successMessage = "Connected successfully. Click Save and Exit.";
+      successMessage = "사이트를 확인했습니다. 저장 후 연결을 누르세요.";
     } catch (e: unknown) {
       errorMessage = String(e);
     }
@@ -187,10 +180,10 @@
 
 <div class="setup-container">
   {#if mode === "idle"}
-    <div class="setup-title">Quick Setup</div>
+    <div class="setup-title">빠른 설정</div>
     <div class="button-row">
-      <button class="setup-btn" on:click={showNewSiteForm}>New Site</button>
-      <button class="setup-btn" on:click={connectExisting}>Connect Existing</button>
+      <button class="setup-btn" on:click={showNewSiteForm}>새 사이트</button>
+      <button class="setup-btn" on:click={connectExisting}>기존 사이트 확인</button>
     </div>
     {#if successMessage}
       <div class="success-box">{successMessage}</div>
@@ -200,9 +193,9 @@
     {/if}
 
   {:else if mode === "new_site_form"}
-    <div class="setup-title">New Site Options</div>
+    <div class="setup-title">새 사이트 설정</div>
     <div class="form-section">
-      <label class="input-label" for="hugo-version-input">Hugo version:</label>
+      <label class="input-label" for="hugo-version-input">Hugo 버전</label>
       <input
         id="hugo-version-input"
         type="text"
@@ -212,7 +205,7 @@
       />
     </div>
     <div class="form-section">
-      <label class="input-label" for="theme-url-input">Theme git URL (empty to skip):</label>
+      <label class="input-label" for="theme-url-input">테마 Git 주소 (선택)</label>
       <input
         id="theme-url-input"
         type="text"
@@ -221,8 +214,8 @@
       />
     </div>
     <div class="button-row">
-      <button class="setup-btn" on:click={runNewSiteSetup}>Start Setup</button>
-      <button class="setup-btn" on:click={resetState}>Cancel</button>
+      <button class="setup-btn" on:click={runNewSiteSetup}>설정 시작</button>
+      <button class="setup-btn" on:click={resetState}>취소</button>
     </div>
 
   {:else}
@@ -230,7 +223,7 @@
     <div class="steps-list">
       {#each steps as step, i}
         <div class="step-row" class:step-done={step.status === "done"} class:step-error={step.status === "error"} class:step-warn={step.status === "warn"} class:step-running={step.status === "running"}>
-          <span class="step-icon">{statusIcon(step.status)}</span>
+          <span class="step-icon"><svelte:component this={statusIcon[step.status]} size={14}/></span>
           <span class="step-label">{step.label}</span>
           {#if step.message}
             <span class="step-message">- {step.message}</span>
@@ -245,7 +238,7 @@
     {/if}
 
     <button class="retry-btn" on:click={resetState}>
-      {errorMessage ? "Retry" : "Back"}
+      {errorMessage ? "다시 시도" : "뒤로"}
     </button>
   {/if}
 </div>
@@ -255,7 +248,7 @@
     margin-bottom: 1rem;
     padding: 0.75rem;
     border: 1px solid var(--border-color);
-    border-radius: 0.5rem;
+    border-radius: 3px;
   }
 
   .setup-title {
