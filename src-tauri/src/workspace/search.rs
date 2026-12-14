@@ -1,7 +1,7 @@
 //! B46, B53. Local and agent search share literal matching and front matter parsing.
-use super::{Workspace, WorkspaceProfile};
-use anyhow::{bail, Result};
-use inn_agent::{search::Filter, Reply, Request};
+use super::Workspace;
+use anyhow::Result;
+use inn_agent::search::Filter;
 use serde::Serialize;
 use typeshare::typeshare;
 
@@ -20,18 +20,14 @@ impl Workspace {
         if filter.empty() {
             return Ok(Vec::new());
         }
-        let hits = if let Some(agent) = &self.store.agent {
-            let reply = agent.request(Request::Search {
-                directory: self.info.content_dir.clone(),
-                query: query.into(),
-                tags: tags.to_vec(),
+        let hits = if let Some(agent) = self.store.agent() {
+            agent.search(
+                &self.info.content_dir,
+                query,
+                tags,
                 all,
-                innk: self.info.profile == WorkspaceProfile::Innk,
-            })?;
-            let Reply::Matches { matches } = reply else {
-                bail!("inn-agent 검색 응답이 올바르지 않습니다.");
-            };
-            matches
+                self.engine.skip_ignored_paths(),
+            )?
         } else {
             let mut hits = Vec::new();
             let mut pending = vec![String::new()];
@@ -49,10 +45,12 @@ impl Workspace {
         };
         let mut results = Vec::with_capacity(hits.len());
         for hit in hits {
-            if self.info.profile.path(&hit.path, false).is_err() {
+            if self.engine.path(&hit.path, false).is_err() {
                 continue;
             }
             let hidden_path = self
+                .info
+                .capabilities
                 .hidden_dir
                 .as_deref()
                 .and_then(|dir| hit.path.strip_prefix(dir)?.strip_prefix('/'));

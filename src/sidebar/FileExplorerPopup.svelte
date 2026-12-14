@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { onMount, onDestroy } from "svelte";
+  import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+  import { session } from "../workspace/session";
+  import { listen } from "@tauri-apps/api/event";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import type {
@@ -12,6 +13,7 @@
   import ProgressModal from "./ProgressModal.svelte";
   import ConfirmModal from "./ConfirmModal.svelte";
 
+  const explorer = session().tools.explorer;
   type Item = { path: string; name: string; is_dir: boolean };
 
   export let show: boolean;
@@ -42,8 +44,7 @@
   let conflicts: ConflictItem[] = [];
   let progress: TransferProgress | null = null;
 
-  let unlistenProgress: UnlistenFn | null = null;
-  let unlistenDrop: UnlistenFn | null = null;
+  let disposed = false;
 
   // ── Lifecycle ──
   // 목록 로드는 최초로 열릴 때 lazy 실행 — 컴포넌트는 앱 시작 시 숨겨진 채
@@ -58,14 +59,15 @@
   async function onShow() {
     if (!initialized) {
       initialized = true;
-      try { cwd = await invoke<string>("remote_home_dir"); } catch { cwd = "/"; }
+      try { cwd = await explorer.home(); } catch { cwd = "/"; }
       try { downloadPath = await invoke<string>("get_download_path"); } catch { downloadPath = ""; }
     }
     await refresh();
   }
 
-  onMount(async () => {
-    unlistenProgress = await listen<TransferProgress>("transfer:progress", (e) => {
+  onMount(() => {
+    const progressListener = listen<TransferProgress>("transfer:progress", (e) => {
+      if (disposed) return;
       progress = e.payload;
       if (progress.phase === "done") {
         addToast("Transfer complete", "success");
@@ -77,8 +79,8 @@
     });
 
     // Native OS → app drag-drop (upload)
-    unlistenDrop = await getCurrentWebview().onDragDropEvent((event) => {
-      if (!show) return;
+    const dropListener = getCurrentWebview().onDragDropEvent((event) => {
+      if (disposed || !show) return;
       if (event.payload.type === "over") {
         isDragOver = true;
       } else if (event.payload.type === "leave") {
@@ -89,11 +91,12 @@
         if (paths.length > 0) handleNativeDrop(paths);
       }
     });
-  });
 
-  onDestroy(() => {
-    unlistenProgress?.();
-    unlistenDrop?.();
+    return () => {
+      disposed = true;
+      progressListener.then(unlisten => unlisten());
+      dropListener.then(unlisten => unlisten());
+    };
   });
 
   // ── Path helpers (remote always uses POSIX) ──
@@ -108,9 +111,10 @@
 
   // ── Listing ──
   async function refresh() {
+    if (disposed) return;
     loading = true;
     try {
-      entries = await invoke<FsEntry[]>("list_remote_dir", { path: cwd });
+      entries = await explorer.list(cwd);
       selected.clear();
       selected = selected;
     } catch (e: any) {
@@ -194,11 +198,12 @@
     try {
       const paths = pendingItems.map((i) => i.path);
       conflicts = pendingDirection === "upload"
-        ? await invoke<ConflictItem[]>("check_upload_conflicts", { localPaths: paths, remoteDir: pendingTargetDir })
-        : await invoke<ConflictItem[]>("check_download_conflicts", { remotePaths: paths, localDir: pendingTargetDir });
+        ? await explorer.checkUpload(paths, pendingTargetDir)
+        : await explorer.checkDownload(paths, pendingTargetDir);
     } catch (e: any) {
       addToast(`Conflict check failed: ${e}`);
-      conflicts = [];
+      onCancelConflict();
+      return;
     }
     if (conflicts.length === 0) {
       await runTransfer("overwrite");
@@ -220,18 +225,11 @@
     progress = { id: "", phase: "packing", current_bytes: 0, total_bytes: 0,
                  files_done: 0, files_total: 0, current_file: "", error: null };
     try {
+      const paths = pendingItems.map(item => item.path);
       if (pendingDirection === "upload") {
-        await invoke("upload_to_remote", {
-          localPaths: pendingItems.map((i) => i.path),
-          remoteDir: pendingTargetDir,
-          policy,
-        });
+        await explorer.upload(paths, pendingTargetDir, policy);
       } else {
-        await invoke("download_to_local", {
-          remotePaths: pendingItems.map((i) => i.path),
-          localDir: pendingTargetDir,
-          policy,
-        });
+        await explorer.download(paths, pendingTargetDir, policy);
       }
     } catch (e: any) {
       progress = { id: "", phase: "error", current_bytes: 0, total_bytes: 0,
@@ -256,7 +254,7 @@
     pendingDelete = [];
     if (!items.length) return;
     try {
-      await invoke("delete_remote_paths", { paths: items.map((i) => i.path) });
+      await explorer.remove(items.map(item => item.path));
       addToast("Deleted", "success");
       await refresh();
     } catch (e: any) {
@@ -275,7 +273,7 @@
       return;
     }
     try {
-      await invoke("move_remote_path", { src: join(cwd, renamingName), dst: join(cwd, renameValue) });
+      await explorer.move(join(cwd, renamingName), join(cwd, renameValue));
       addToast("Renamed", "success");
       renamingName = null;
       await refresh();
@@ -298,7 +296,7 @@
     showNewFolder = false;
     if (!name) return;
     try {
-      await invoke("mkdir_remote_path", { path: join(cwd, name) });
+      await explorer.mkdir(join(cwd, name));
       await refresh();
     } catch (e: any) {
       addToast(`Failed to create folder: ${e}`);

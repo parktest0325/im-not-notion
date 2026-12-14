@@ -2,7 +2,7 @@
     // B46/B47. All connections share this search, tag filter, tree and context menu.
     import { session } from "../workspace/session";
     import { childPath, parentPath, filterTree, pathsWithParents } from "../workspace/contentTree";
-    import { describe } from "../workspace/api";
+    import { describe, relative } from "../workspace/api";
     import PathDialog from "../workspace/PathDialog.svelte";
     import SearchResults from "./SearchResults.svelte";
     import { groupByFile, type ResultGroup } from "./searchResults";
@@ -113,17 +113,14 @@
 
     async function create(dir: string, createType: "File" | "Directory") {
         if (!canChange()) return;
-        if (!site.hugo_tools) {
+        if (!tree.sections) {
             await dialog.promptPath(createType === "Directory" ? "directory" : "file", dir);
             return;
         }
         try {
-            const file = createType === "Directory" ? "new_folder/_index.md" : "new_file.md";
-            const createdPath = await tree.createHugo(childPath(dir, file));
-            tree.reveal(createdPath);
-            selectedCursor.set(createdPath);
-            relativeFilePath.set(createdPath);
-            await refreshList();
+            const folder = createType === "Directory";
+            const path = childPath(dir, folder ? "new_folder" : "new_file.md");
+            await tree.create(relative(path), folder);
             addToast("만들었습니다.", "success");
         } catch (error) { addToast(describe(error)); }
     }
@@ -177,7 +174,7 @@
         try {
             const name = src.slice(src.lastIndexOf("/") + 1);
             await tree.move(src, childPath(dstDir, name));
-            activeSection = site.hugo_tools ? dstDir.split("/")[1] : "";
+            activeSection = tree.sectionOf(dstDir);
             addToast("이동했습니다.", "success");
         } catch (error) { addToast(describe(error)); }
     });
@@ -218,9 +215,9 @@
     async function revealSelection() {
         const path = $relativeFilePath;
         if (!path) return;
-        activeSection = site.hugo_tools ? path.split("/")[1] : "";
+        activeSection = tree.sectionOf(path);
         tree.reveal(path);
-        if (!site.hugo_tools) await refreshList(false);
+        if (!tree.sections) await refreshList(false);
         await tick();
         if (visible && !searchView && path === $relativeFilePath) {
             browserPanel?.querySelector(".tree-row.selected")?.scrollIntoView({block: "nearest"});
@@ -338,7 +335,7 @@
     function openSearchResult(filePath: string, lineNum: number) {
         if ($busy) return;
         activeResultKey = `${filePath}:${lineNum}`;
-        selectedCursor.set(site.hugo_tools ? filePath.replace(/\/_index\.md$/, "") : filePath);
+        selectedCursor.set(tree.cursorFor(filePath));
         relativeFilePath.set(filePath);
         gotoLine.set(lineNum);
         dispatch("open");
@@ -421,7 +418,7 @@
                         <button class="section-action-btn" on:click={() => refreshList()} title="목록 새로고침" aria-label="목록 새로고침">
                             <RefreshCw size={14}/>
                         </button>
-                        {#if !site.hugo_tools}
+                        {#if !tree.sections}
                             <button class="section-action-btn" title="이동·이름 변경" aria-label="이동·이름 변경"
                                 disabled={!$current} on:click|stopPropagation={() => dialog.promptPath("move", $relativeFilePath)}>
                                 <FolderInput size={13}/>
@@ -501,7 +498,7 @@
         {/if}
         {#if !$treeContextMenu.isSection}
             {#if $treeContextMenu.isDir}<div class="border-t modal-divider"></div>{/if}
-            {#if !site.hugo_tools}
+            {#if !tree.sections}
                 <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={menuMove}>경로 이동</button>
             {/if}
             <button class="w-full text-left px-3 py-1.5 btn-plain hover-surface" on:click={menuRename}>이름 변경</button>

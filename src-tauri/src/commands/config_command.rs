@@ -1,4 +1,4 @@
-use super::workspace_command::{background, while_closed, Response, Shared};
+use super::workspace_command::{background, while_closed, with_workspace, Response, Shared};
 use crate::services::config_service::{
     self, get_download_path as get_dl_path, save_download_path as save_dl_path,
     save_plugin_local_path as save_plugin_path,
@@ -56,6 +56,9 @@ pub fn get_download_path() -> String {
 
 /// SSH 연결 상태 확인
 #[command]
-pub fn check_connection() -> bool {
-    crate::services::ssh_service::is_ssh_connected()
+pub async fn check_connection(state: Shared<'_>, id: String) -> Response<bool> {
+    with_workspace(state, id, |w| {
+        Ok(!w.info.remote || crate::services::ssh_service::is_ssh_connected())
+    })
+    .await
 }

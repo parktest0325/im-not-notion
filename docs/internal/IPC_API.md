@@ -13,21 +13,19 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 | 작업 명령 | 매개변수 | 결과와 처리 |
 | --- | --- | --- |
 | `workspace_sites` | 없음 | `SavedSite[]`. ID, 표시 이름과 최근 성공 여부를 돌려준다. 설정 화면에서만 사용한 임시 SSH 연결을 정리한다. |
-| `workspace_open_server` | `serverId` | B45. 연결 ID로 SSH 로그인 또는 로컬 폴더 탐색을 실행한다. 성공한 ID를 저장한다. `OpenedWorkspace.site.agent`는 실제로 프로토콜 확인에 성공했을 때만 참이다. `OpenedWorkspace.site.site_url`에는 B48에서 사용할 사이트 주소가 있으면 넣는다. |
+| `workspace_open_server` | `serverId` | B45. 연결 ID로 SSH 로그인 또는 로컬 폴더 탐색을 실행한다. 성공한 ID를 저장한다. `OpenedWorkspace.site.agent`는 실제로 프로토콜 확인에 성공했을 때만 참이다. `OpenedWorkspace.site.site_url`에는 B48에서 사용할 사이트 주소가 있으면 넣는다. B54의 `site.capabilities`가 지원 도구와 목록 방식을 정한다. |
 | `workspace_search` | `id, query, tags, matchAll` | B46. `WorkspaceMatch[]`에 상대 경로, 줄 번호, 일치한 원문과 Hugo 숨김 여부를 담는다. 빈 문구와 태그가 있으면 파일별로 필터용 경로를 반환한다. |
-| `workspace_mkdir` | `id, path` | B47. 비어 있는 새 폴더를 만든다. |
-| `workspace_move_folder` | `id, path, destination` | B47. 하위 글의 새 경로와 충돌을 검사하고 폴더를 이동한다. |
-| `workspace_remove` | `id, path, directory, revision?` | B47. 파일과 폴더를 구분해 삭제한다. 파일은 원문 지문을 비교한다. |
-| `workspace_close` | `id` | 열린 작업을 종료한다. |
-| `workspace_list` | `id, directory` | `WorkspaceEntry[]`. 루트는 빈 문자열이다. |
-| `workspace_read` | `id, path` | `WorkspaceDocument`. 경로, UTF-8 원문, 지문과 B48의 `hidden`, 선택적 `page_url`을 돌려준다. |
-| `workspace_create` | `id, path, title` | 엔진별 새 글을 저장하고 `WorkspaceDocument`를 돌려준다. |
+| `workspace_close` | `id` | 해당 작업의 터미널을 정리하고 연결을 닫는다. |
+| `workspace_list` | `id, directory` | B47·B54. `FileSystemNode[]`. 일반 폴더의 직계 항목 또는 등록된 Hugo의 전체 섹션 트리다. 루트는 빈 문자열이다. |
+| `workspace_read` | `id, path` | `WorkspaceDocument`. 경로, UTF-8 원문, 지문, `hidden`, `page_url?`과 B54의 `fields: PostField[]`를 반환한다. |
+| `workspace_create` | `id, path, directory, title?` | 실제로 생성한 글 또는 폴더의 상대경로를 반환한다. 일반 글에는 제목이 필요하다. |
+| `workspace_move` | `id, path, destination, directory, revision?` | 파일 또는 폴더를 이동한다. 성공하면 반환값이 없다. |
+| `workspace_remove` | `id, path, directory, revision?` | 파일 또는 폴더를 삭제한다. 성공하면 반환값이 없다. |
 | `workspace_save` | `id, path, revision, edits, manual` | B53. `WorkspaceSave`에 `revision, hidden, page_url?, synced`를 보낸다. 편집본과 저장 결과가 달라졌을 때만 `text`를 보낸다. |
-| `workspace_move` | `id, path, revision, destination` | 새 경로로 이동한 `WorkspaceDocument`를 반환한다. 등록된 Hugo는 기존 트리에서 이동한다. |
 | `workspace_attach` | `id, path, revision, bytes` | 이미지 저장 후 본문에 사용할 링크 문자열을 돌려준다. |
 | `workspace_image` | `id, path, link` | 현재 작업 폴더의 이미지 미리보기용 data URL을 반환한다. |
 
-`id`는 작업 폴더를 열 때마다 바뀐다. 등록한 서버의 `serverId`와 innk 글의 영구 UUID는 각기 별개다. `path`와 `directory`는 콘텐츠 폴더 기준 상대경로다. `revision`은 읽은 원문의 SHA-256 지문이다. B53의 `edits`는 `[시작 바이트, 끝 바이트, 새 문자열]` 배열이다. 모든 범위는 원본 UTF-8에서 끝을 제외하고 BOM·CRLF를 포함해 센다. [원격 프로토콜](../../inn-agent/README.md)은 IPC와 별개로 서버에서 기준 해시와 결과 해시를 확인한다.
+`id`는 작업 폴더를 열 때마다 바뀐다. 등록한 서버의 `serverId`와 innk 글의 영구 UUID는 각기 별개다. `path`와 `destination`은 콘텐츠 폴더 기준 상대경로다. `directory`는 목록에서 폴더 경로이고 생성·이동·삭제에서는 폴더 여부를 나타내는 불리언이다. `revision`은 읽은 원문의 SHA-256 지문이다. B53의 `edits`는 `[시작 바이트, 끝 바이트, 새 문자열]` 배열이다. 모든 범위는 원본 UTF-8에서 끝을 제외하고 BOM·CRLF를 포함해 센다. [원격 프로토콜](../../inn-agent/README.md)은 IPC와 별개로 서버에서 기준 해시와 결과 해시를 확인한다.
 
 | 설정 명령 | 매개변수 | 결과와 처리 |
 | --- | --- | --- |
@@ -37,25 +35,14 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 | `save_config` | `serverId, site` | 해당 서버의 `ServerConfig`를 검증하고 SFTP로 저장한 뒤 `AppConfig`를 돌려준다. |
 | `save_plugin_local_path`, `save_download_path` | `path` | 해당 PC 경로만 갱신한다. |
 | `get_download_path` | 없음 | 현재 다운로드 경로를 반환한다. |
-| `check_connection` | 없음 | SSH 연결 상태를 반환한다. |
+| `check_connection` | `id` | 현재 작업의 연결 상태를 반환한다. 로컬은 참이다. |
 
-## 등록된 Hugo 사이트의 파일 명령 (`file_command.rs`)
+## B54 · 트리와 등록된 Hugo의 추가 동작
 
-### `get_file_tree`
+[공통 호출](../../src/workspace/api.ts)은 모든 연결에 같은 네 가지 트리 명령을 보낸다. [with_tree](../../src-tauri/src/services/tree_service.rs)가 작업 ID 확인 후 구현을 선택한다.
 
-현재 작업 `id`로 `Vec<FileSystemNode>`를 요청한다. B53에서 `inn-agent`가 연결되면 `tree` 한 번으로 경로와 정렬 키를 받는다. 기본 연결에서는 기존 명령 또는 SFTP로 목록을 읽는다. 등록된 Hugo 섹션과 숨김 폴더를 깊이 5까지 병합한다.
-
-### `new_content_for_hugo`
-
-`id, filePath`를 받는다. 등록된 Hugo 연결에서 새 파일을 만들고 중복을 피한 실제 경로를 돌려준다.
-
-### `move_file_or_folder`
-
-`id, src, dst`를 받는다. 같은 Hugo 작업 안에서 SFTP로 파일·폴더와 이미지를 옮기고 참조를 갱신한다. 성공하면 빈 결과를 반환한다.
-
-### `remove_file`
-
-`id, path`를 받는다. Hugo의 일반·숨김 폴더에서 항목을 제거하고 해당 캐시를 지운다. 이미지는 유지한다.
+- `Folders`는 펼친 폴더별로 읽고 파일 이동·삭제에 `revision`을 요구한다. 폴더 이동은 하위 경로와 첨부 충돌을 확인한다.
+- `Sections`는 `directory: ""`로 등록한 섹션과 숨김 폴더를 병합한다. B53의 `inn-agent`가 연결되면 `tree` 한 번으로 정렬 키와 경로를 받는다. 새 폴더는 `_index.md`를 생성하고 이름 중복을 해소한 실제 경로를 돌려준다. 이동은 기존 이미지 참조 갱신과 복구 절차를 거친다. 섹션 이동·삭제는 기존 경로 기반 동작을 유지하며 글 지문을 요구하지 않는다.
 
 ### `toggle_hidden_file`
 
@@ -63,7 +50,7 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 
 ### `download_remote_files`
 
-원격 경로와 로컬 경로의 쌍을 `items` 배열로 전달한다. 각 항목의 다운로드 성공 여부를 같은 순서로 반환한다.
+작업 `id`와 원격 경로·로컬 경로의 쌍을 담은 `items` 배열을 전달한다. 각 항목의 다운로드 성공 여부를 같은 순서로 반환한다.
 
 ### `sync_pasted_refs`
 
@@ -71,24 +58,15 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 
 ---
 
-## SSH Commands (`ssh_command.rs`)
+## B54 · 서버 도구와 연결
 
-### `start_server`
-- **Parameters**: none
-- **Returns**: `Result<(), String>`
-- **Description**: Hugo dev server 시작 (`nohup hugo server`)
+[serverTools](../../src/workspace/serverTools.ts)가 열린 작업의 `id`를 각 요청에 넣는다. [with_tool](../../src-tauri/src/commands/workspace_command.rs)은 작업 잠금 안에서 활성 ID와 해당 기능의 지원 여부를 확인한다. 작업이 바뀌었거나 지원하지 않으면 요청을 실행하지 않고 `WorkspaceError`를 반환한다. 프런트엔드가 표시할 오류 문구는 `describe`가 고른다.
 
-### `kill_server`
-- **Parameters**: none
-- **Returns**: `Result<(), String>`
-- **Description**: Hugo dev server 중지 (`pkill -f`)
-
-### `execute_ssh`
-- **Parameters**: `cmd: String`
-- **Returns**: `String` (stdout + stderr)
-- **Description**: 임의의 SSH 명령 실행 (Terminal popup에서 사용)
-
----
+| 명령 | 매개변수 | 결과와 처리 |
+| --- | --- | --- |
+| `restart_server` | `id` | 등록된 Hugo에서 중지와 시작을 같은 작업 안에서 실행한다. |
+| `check_server` | `id` | 화면이 3초 후 같은 연결에 요청해 Hugo 상태 문자열을 받는다. 연결을 닫으면 예약된 확인을 취소한다. |
+| `execute_ssh` | `cmd` | 설정 단계에서 [HugoSetup](../../src/sidebar/HugoSetup.svelte)이 `echo ok`로 통신을 확인한다. |
 
 ## Setup Commands (`setup_command.rs`)
 
@@ -144,91 +122,41 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 
 ---
 
-## PTY Commands (`pty_command.rs`)
+## B54 · SSH 터미널과 원격 탐색기
 
-### `start_pty_cmd`
-- **Parameters**: `cols: u32`, `rows: u32`, `on_event: Channel<String>`
-- **Returns**: `Result<(), String>`
-- **Description**: SSH PTY 세션 시작 (streaming callback으로 출력 전달)
+[터미널](../../src-tauri/src/commands/pty_command.rs)은 시작 시 연결 기능을 검증한다. 이후 쓰기·크기 변경은 해당 ID의 터미널에만 적용한다. 이미 닫힌 터미널의 종료 요청은 다른 연결에 영향을 주지 않는다.
 
-### `write_pty_cmd`
-- **Parameters**: `data: String`
-- **Returns**: `Result<(), String>`
-- **Description**: PTY 세션에 데이터 쓰기
+| 명령 | 매개변수 | 결과와 처리 |
+| --- | --- | --- |
+| `start_pty_cmd` | `id, cols, rows, onEvent` | 전용 SSH 세션을 시작하고 `Channel<string>`으로 출력을 보낸다. |
+| `write_pty_cmd` | `id, data` | 터미널에 입력한다. |
+| `resize_pty_cmd` | `id, cols, rows` | 터미널 크기를 바꾼다. |
+| `stop_pty_cmd` | `id` | 해당 작업의 터미널을 닫는다. |
+| `remote_home_dir` | `id` | 홈 경로를 반환한다. |
+| `list_remote_dir` | `id, path` | `FsEntry[]`를 반환한다. |
+| `mkdir_remote_path` | `id, path` | 폴더를 만든다. |
+| `move_remote_path` | `id, src, dst` | 파일이나 폴더를 옮긴다. |
+| `delete_remote_paths` | `id, paths` | 선택한 경로를 삭제한다. |
+| `check_upload_conflicts` / `check_download_conflicts` | `id, localPaths, remoteDir` / `id, remotePaths, localDir` | `ConflictItem[]`을 반환한다. 검사 오류 시 전송을 시작하지 않는다. |
+| `upload_to_remote` / `download_to_local` | 각 충돌 검사와 같은 입력에 `policy`를 추가 | 전송 결과 문자열을 반환하고 `transfer:progress`로 진행 상황을 알린다. |
 
-### `resize_pty_cmd`
-- **Parameters**: `cols: u32`, `rows: u32`
-- **Returns**: `Result<(), String>`
-- **Description**: PTY 터미널 크기 변경
+[탐색기 명령](../../src-tauri/src/commands/transfer_command.rs)과 [화면](../../src/sidebar/FileExplorerPopup.svelte)에서 전송 대상과 충돌 처리 방식을 확인할 수 있다.
 
-### `stop_pty_cmd`
-- **Parameters**: none
-- **Returns**: `Result<(), String>`
-- **Description**: PTY 세션 종료
+## B54 · 등록된 Hugo의 플러그인
 
----
+[플러그인 명령](../../src-tauri/src/commands/plugin_command.rs) 중 서버 작업은 현재 작업을 확인한다. `list_plugins`는 설정 창에서 작업을 열기 전에만 `id`를 생략할 수 있다.
 
-## Plugin Commands (`plugin_command.rs`)
-
-### `list_plugins`
-
-`id?, localPath, compare?`로 설치된 플러그인과 로컬 매니페스트를 합친 `Vec<PluginInfo>`를 받는다. 편집기에서 `id`를 넘기면 글 목록과 같은 작업 잠금을 사용한다. 연결 설정 창은 열린 작업이 없을 때만 조회한다. `compare`가 참이고 로컬 경로가 있을 때만 동기화 비교용 해시를 계산한다.
-
-### `install_plugin`
-- **Parameters**: `local_path: String`, `name: String`
-- **Returns**: `Result<(), String>`
-- **Description**: 로컬 플러그인을 서버에 설치 (SFTP 업로드)
-
-### `uninstall_plugin`
-- **Parameters**: `name: String`
-- **Returns**: `Result<(), String>`
-- **Description**: 서버에서 플러그인 제거
-
-### `enable_plugin`
-- **Parameters**: `name: String`
-- **Returns**: `Result<(), String>`
-- **Description**: 플러그인 활성화 (`.disabled` 마커 제거)
-
-### `disable_plugin`
-- **Parameters**: `name: String`
-- **Returns**: `Result<(), String>`
-- **Description**: 플러그인 비활성화 (`.disabled` 마커 생성)
-
-### `run_plugin`
-- **Parameters**: `name: String`, `input: String`
-- **Returns**: `PluginResult`
-- **Description**: 플러그인 실행 — SSH 채널로 NDJSON 양방향 세션을 열고, 플러그인이 emit하는 `progress`/`prompt`는 `plugin:progress`/`plugin:prompt` Tauri 이벤트로 전달. `result` 메시지가 도착하면 그 내용을 반환. (`spawn_blocking`으로 실행되어 main thread 점유하지 않음)
-
-### `respond_to_plugin_prompt`
-- **Parameters**: `id: String`, `value: serde_json::Value`
-- **Returns**: `Result<(), String>`
-- **Description**: 진행 중인 plugin의 prompt 요청에 사용자 응답 전달 — Rust 내부 레지스트리에서 해당 id의 mpsc sender를 찾아 값을 보냄. 실행 중인 plugin이 stdin readline에서 깨어남.
-
-### `register_plugin_cron`
-- **Parameters**: `name: String`, `schedule: String`, `entry: String`, `label: String`
-- **Returns**: `Result<(), String>`
-- **Description**: 플러그인 cron 스케줄 등록 (서버 crontab)
-
-### `unregister_plugin_cron`
-- **Parameters**: `name: String`, `label: String`
-- **Returns**: `Result<(), String>`
-- **Description**: 플러그인 cron 스케줄 해제
-
-### `list_registered_crons`
-
-현재 Hugo 작업의 `id`로 등록된 예약 작업 목록 `Vec<String>`을 조회한다. 플러그인 창을 열고 활성 플러그인이 있을 때 요청한다.
-
-### `pull_plugin`
-- **Parameters**: `local_path: String`, `name: String`
-- **Returns**: `Result<(), String>`
-- **Description**: 서버 플러그인을 로컬로 동기화
-
-### `open_plugin_in_editor`
-- **Parameters**: `local_path: String`, `name: String`
-- **Returns**: `Result<(), String>`
-- **Description**: 플러그인 디렉토리를 VS Code 또는 기본 에디터로 열기
-
----
+| 명령 | 매개변수 | 결과와 처리 |
+| --- | --- | --- |
+| `list_plugins` | `id?, localPath, compare?` | `PluginInfo[]`. 비교를 요청하고 로컬 경로가 있을 때만 해시를 계산한다. |
+| `install_plugin` / `pull_plugin` | `id, localPath, name` | 서버에 설치하거나 PC로 가져온다. |
+| `uninstall_plugin` / `enable_plugin` / `disable_plugin` | `id, name` | 제거하거나 `.disabled` 마커를 변경한다. |
+| `run_plugin` | `id, name, input` | SSH로 실행하고 `plugin:progress`와 `plugin:prompt`를 발행한 뒤 `PluginResult`를 반환한다. |
+| `respond_to_plugin_prompt` | `id, value` | 여기의 `id`는 질문 ID다. 실행 중인 작업이 응답을 기다리므로 작업 잠금을 다시 얻지 않고 해당 채널로 전달한다. |
+| `register_plugin_cron` | `id, name, schedule, entry, label` | 서버에 예약 작업을 등록한다. |
+| `unregister_plugin_cron` | `id, name, label` | 예약 작업을 해제한다. |
+| `list_registered_crons` | `id` | 등록 목록을 문자열 배열로 반환한다. |
+| `open_plugin_in_editor` | `localPath, name` | PC의 편집기에서 로컬 디렉터리를 연다. |
 
 ## Tauri Events (Rust → Frontend)
 

@@ -15,7 +15,7 @@
   import PluginResultPopup from "./sidebar/PluginResultPopup.svelte";
   import PluginDownloadPopup from "./sidebar/PluginDownloadPopup.svelte";
   import { handleShortcutEvent, buildShortcutMap, registerAction, unregisterAction } from "./shortcut";
-  import { url, contentPaths, hiddenPath, relativeFilePath, openTabs, clearClosedTabs, fullFilePath, lastSavedAt, addToast, isConnected, activeServerName, selectedCursor, isEditingFileName, isEditingContent, renamingPath, gotoLine, treeContextMenu } from "./stores";
+  import { relativeFilePath, openTabs, clearClosedTabs, fullFilePath, lastSavedAt, addToast, isConnected, activeServerName, selectedCursor, isEditingFileName, isEditingContent, renamingPath, gotoLine, treeContextMenu } from "./stores";
   import { dispatchPluginActions } from "./pluginActions";
   import type { PluginAction, DownloadItem } from "./types/setting";
   import "./theme"; // Initialize theme on app startup
@@ -25,10 +25,6 @@
   export let opened: OpenedWorkspace | null;
   export let menu: ConnectionMenuState;
   export let change: (action: ConnectionAction) => Promise<void>;
-  const hugo = opened?.hugo;
-  url.set(hugo?.url ?? "");
-  contentPaths.set(hugo?.content_paths ?? []);
-  hiddenPath.set(hugo?.hidden_path ?? "");
 
   let leaving = false;
   let hasCode = false;
@@ -91,7 +87,7 @@
   });
 
   onMount(() => {
-    if (!tree) return;
+    if (!tree || !opened?.site.capabilities.plugins) return;
     const stop = listen<PluginAction>("plugin-hook-action", (event) => {
       dispatchPluginActions([event.payload], {
         refreshList: tree.refreshList,
@@ -168,11 +164,13 @@
   onClose={() => { showHookResult = false; }}
 />
 
-<PluginDownloadPopup
-  show={showHookDownload}
-  items={hookDownloadItems}
-  onClose={() => { showHookDownload = false; }}
-/>
+{#if opened?.site.capabilities.plugins}
+  <PluginDownloadPopup
+    show={showHookDownload}
+    items={hookDownloadItems}
+    onClose={() => { showHookDownload = false; }}
+  />
+{/if}
 
 <style>
   .idle { margin:auto; max-width:480px; padding:24px; text-align:center; line-height:1.75; font-size:14px; color:var(--reverse-secondary-color); overflow-wrap:anywhere; }

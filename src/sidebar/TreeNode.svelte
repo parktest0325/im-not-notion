@@ -16,6 +16,7 @@
     const dispatch = createEventDispatcher<{ open: void }>();
     const { site, tree, busy } = session();
     const { expanded } = tree;
+    const index = site.capabilities.section_index;
     let isEditing = false;
     let editableName = "";
     let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -26,9 +27,9 @@
     function onFileClick() {
         selectedCursor.set(filePath);
         if (!directory) relativeFilePath.set(filePath);
-        else if (site.hugo_tools) relativeFilePath.set(filePath + "/_index.md");
+        else if (index) relativeFilePath.set(childPath(filePath, index));
         else tree.expand(filePath, !opened);
-        if (!directory || site.hugo_tools) dispatch("open");
+        if (!directory || index) dispatch("open");
     }
 
     function onContextMenu(event: MouseEvent) {

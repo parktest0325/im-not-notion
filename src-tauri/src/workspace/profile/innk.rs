@@ -1,5 +1,8 @@
 //! CMS-06, B43. Keep innk-specific defaults and invariants beside one another.
-use super::{assets, read_dir, split, Layout, WorkspaceProfile};
+use super::{
+    assets, read_dir, split, yaml_title_date, BlogEngine, Layout, PostField, WorkspaceCapabilities,
+    WorkspaceProfile,
+};
 use anyhow::{bail, ensure, Context, Result};
 use chrono::NaiveDate;
 use phc::PasswordHash;
@@ -27,7 +30,7 @@ pub(super) fn layout(path: &str, table: &toml::Table) -> Result<Layout> {
         None => false,
     };
     Ok(Layout {
-        profile: WorkspaceProfile::Innk,
+        engine: &InnkEngine,
         content: read_dir(content)?,
         shared,
         config: Some(path.to_string()),
@@ -39,62 +42,149 @@ pub(super) fn layout(path: &str, table: &toml::Table) -> Result<Layout> {
     })
 }
 
-// B48. Keep this in sync with innk's posts::post_path and posts::parse.
-pub(super) fn page_path(path: &str) -> String {
-    let prefix = if project(path) { "" } else { "blog/" };
-    format!(
-        "{prefix}{}/",
-        crate::workspace::links::encode_path(slug(path))
-    )
-}
+// B54. File, project and publication conventions belong to the engine.
+struct InnkEngine;
 
-pub(super) fn draft(path: &str, common: &str) -> String {
-    let id = if project(path) {
-        String::new()
-    } else {
-        format!("id: {}\n", Uuid::new_v4())
-    };
-    format!("---\n{id}{common}visibility: draft\n---\n\n")
-}
+impl BlogEngine for InnkEngine {
+    fn profile(&self) -> WorkspaceProfile {
+        WorkspaceProfile::Innk
+    }
 
-pub(super) fn validate_path(path: &str, folder: bool) -> Result<()> {
-    ensure!(
-        !path
-            .split('/')
-            .any(|part| part.starts_with('_') || part.ends_with(".assets")),
-        "innk에서 글로 읽지 않는 경로입니다."
-    );
-    if !folder {
+    fn capabilities(&self) -> WorkspaceCapabilities {
+        WorkspaceCapabilities {
+            image_sizes: true,
+            ..WorkspaceCapabilities::default()
+        }
+    }
+
+    fn fields(&self, path: &str) -> Vec<PostField> {
+        use PostField::*;
+        let mut fields = vec![Title, Date, Visibility, Protected, Tags, Description];
+        if !project(path) {
+            fields.extend([Category, Series, SeriesOrder]);
+        }
+        fields.push(Id);
+        fields
+    }
+
+    fn skip_ignored_paths(&self) -> bool {
+        true
+    }
+
+    // B48. Keep this in sync with innk's posts::post_path and posts::parse.
+    fn page_path(&self, path: &str, _text: &str) -> Option<String> {
+        let prefix = if project(path) { "" } else { "blog/" };
+        Some(format!(
+            "{prefix}{}/",
+            crate::workspace::links::encode_path(slug(path))
+        ))
+    }
+
+    fn draft(&self, path: &str, title: &str) -> Result<String> {
+        let common = yaml_title_date(title)?;
+        let id = if project(path) {
+            String::new()
+        } else {
+            format!("id: {}\n", Uuid::new_v4())
+        };
+        Ok(format!("---\n{id}{common}visibility: draft\n---\n\n"))
+    }
+
+    fn validate_path(&self, path: &str, folder: bool) -> Result<()> {
         ensure!(
-            !matches!(slug(path), "blog" | "projects" | "guestbook"),
-            "예약된 메뉴 주소입니다."
+            !path
+                .split('/')
+                .any(|part| part.starts_with('_') || part.ends_with(".assets")),
+            "innk에서 글로 읽지 않는 경로입니다."
         );
+        if !folder {
+            ensure!(
+                !matches!(slug(path), "blog" | "projects" | "guestbook"),
+                "예약된 메뉴 주소입니다."
+            );
+        }
+        Ok(())
     }
-    Ok(())
-}
 
-// foo.md and foo/index.md would publish the same URL.
-pub(super) fn alternative(path: &str) -> String {
-    if path.ends_with("/index.md") {
-        format!("{}.md", slug(path))
-    } else {
-        format!("{}/index.md", slug(path))
+    // foo.md and foo/index.md would publish the same URL.
+    fn alternative(&self, path: &str) -> Option<String> {
+        Some(if path.ends_with("/index.md") {
+            format!("{}.md", slug(path))
+        } else {
+            format!("{}/index.md", slug(path))
+        })
     }
-}
 
-pub(super) fn validate_move(from: &str, to: &str) -> Result<()> {
-    ensure!(
-        project(from) == project(to),
-        "글과 프로젝트 사이에는 이동할 수 없습니다."
-    );
-    Ok(())
-}
+    fn validate_move(&self, from: &str, to: &str) -> Result<()> {
+        ensure!(
+            from != "projects" && to != "projects",
+            "프로젝트 최상위 폴더는 이동할 수 없습니다."
+        );
+        ensure!(
+            project(from) == project(to),
+            "글과 프로젝트 사이에는 이동할 수 없습니다."
+        );
+        Ok(())
+    }
 
-pub(super) fn validate_image(post: &str, name: &str) -> Result<()> {
-    let allowed = name.starts_with(&format!("{}/", assets(post)))
-        || (split(post).1 == "index.md" && !name.contains('/'));
-    ensure!(allowed, "글에 속한 이미지만 열 수 있습니다.");
-    Ok(())
+    fn validate_image(&self, post: &str, name: &str) -> Result<()> {
+        let allowed = name.starts_with(&format!("{}/", assets(post)))
+            || (split(post).1 == "index.md" && !name.contains('/'));
+        ensure!(allowed, "글에 속한 이미지만 열 수 있습니다.");
+        Ok(())
+    }
+
+    // B53. Report the generated byte range separately from user changes.
+    fn prepare_save(
+        &self,
+        path: &str,
+        old: &str,
+        text: &mut String,
+        shared: bool,
+    ) -> Result<Option<std::ops::Range<usize>>> {
+        let fields = metadata(text)?;
+        ensure!(!fields.title.trim().is_empty(), "제목을 입력하세요.");
+        ensure!(
+            fields.series_order.is_none() || fields.series.is_some_and(|s| !s.trim().is_empty()),
+            "시리즈 순서를 지정하려면 시리즈 이름을 입력하세요."
+        );
+        if let Some(hash) = fields.password_hash {
+            ensure!(
+                hash_valid(&hash),
+                "개별 비밀번호에는 innk hash-password로 만든 해시가 필요합니다."
+            );
+        } else if fields.protected {
+            ensure!(
+                shared,
+                "공통 비밀번호를 먼저 설정하거나 개별 password_hash를 입력하세요."
+            );
+        }
+        if !project(path) {
+            ensure!(
+                !fields.id.is_some_and(|id| id.is_nil()),
+                "빈 UUID는 사용할 수 없습니다."
+            );
+            if let Ok(original) = metadata(old) {
+                ensure!(
+                    original.id == fields.id,
+                    "기존 글의 ID를 변경할 수 없습니다."
+                );
+            }
+            if fields.id.is_none() {
+                let (_, start) = frontmatter(text)?;
+                let newline = if text[..start].ends_with("\r\n") {
+                    "\r\n"
+                } else {
+                    "\n"
+                };
+                let line = format!("id: {}{newline}", Uuid::new_v4());
+                text.insert_str(start, &line);
+                metadata(text)?;
+                return Ok(Some(start..start + line.len()));
+            }
+        }
+        Ok(None)
+    }
 }
 
 fn hash_valid(raw: &str) -> bool {
@@ -174,55 +264,4 @@ fn metadata(text: &str) -> Result<InnkFields> {
         let line = e.location().map_or(1, |loc| loc.line() + 1);
         anyhow::anyhow!("innk 머리말 {line}행의 필드 이름이나 값 형식을 확인하세요.")
     })
-}
-
-// B53. Report the generated byte range separately from user changes.
-pub(super) fn prepare(
-    path: &str,
-    old: &str,
-    text: &mut String,
-    shared: bool,
-) -> Result<Option<std::ops::Range<usize>>> {
-    let fields = metadata(text)?;
-    ensure!(!fields.title.trim().is_empty(), "제목을 입력하세요.");
-    ensure!(
-        fields.series_order.is_none() || fields.series.is_some_and(|s| !s.trim().is_empty()),
-        "시리즈 순서를 지정하려면 시리즈 이름을 입력하세요."
-    );
-    if let Some(hash) = fields.password_hash {
-        ensure!(
-            hash_valid(&hash),
-            "개별 비밀번호에는 innk hash-password로 만든 해시가 필요합니다."
-        );
-    } else if fields.protected {
-        ensure!(
-            shared,
-            "공통 비밀번호를 먼저 설정하거나 개별 password_hash를 입력하세요."
-        );
-    }
-    if !project(path) {
-        ensure!(
-            !fields.id.is_some_and(|id| id.is_nil()),
-            "빈 UUID는 사용할 수 없습니다."
-        );
-        if let Ok(original) = metadata(old) {
-            ensure!(
-                original.id == fields.id,
-                "기존 글의 ID를 변경할 수 없습니다."
-            );
-        }
-        if fields.id.is_none() {
-            let (_, start) = frontmatter(text)?;
-            let newline = if text[..start].ends_with("\r\n") {
-                "\r\n"
-            } else {
-                "\n"
-            };
-            let line = format!("id: {}{newline}", Uuid::new_v4());
-            text.insert_str(start, &line);
-            metadata(text)?;
-            return Ok(Some(start..start + line.len()));
-        }
-    }
-    Ok(None)
 }

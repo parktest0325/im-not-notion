@@ -341,6 +341,7 @@ fn sftp_section(sftp: &Sftp, path: &str, name: &str, hidden: bool, depth: usize)
 
 // B53. Query registered sections once. Only a site without an agent uses find/awk.
 pub fn build_file_tree(workspace: &Workspace) -> Result<Vec<FileSystemNode>> {
+    anyhow::ensure!(workspace.uses_sections(), "섹션 목록을 지원하지 않는 연결입니다.");
     let hugo_config = get_hugo_config()?;
     let mut all_paths = hugo_config.content_paths.clone();
     if !hugo_config.hidden_path.is_empty() {
@@ -401,29 +402,32 @@ pub fn build_file_tree(workspace: &Workspace) -> Result<Vec<FileSystemNode>> {
     Ok(sections)
 }
 
-/// CMS-07. Called only after a successful manual write in a configured Hugo workspace.
-pub fn after_hugo_save(workspace: &Workspace, document: &WorkspaceDocument) -> Result<bool> {
-    let (sftp, hugo_config) = sftp_and_config()?;
-    // CMS-07. Do not overwrite edits made while copying external images.
-    if let Err(e) = sync_images_on_save(&sftp, &hugo_config, workspace, document) {
-        if e.is::<Conflict>() { return Err(e); }
-        crate::emit_hook_actions(vec![crate::types::plugin::PluginResult {
-            success: false,
-            message: Some(format!("Image sync failed: {}", e)),
-            error: None,
-            actions: vec![crate::types::plugin::PluginAction::Toast {
-                message: format!("Image sync failed: {}", e),
-                toast_type: "warning".to_string(),
-            }],
-        }]);
-        return Ok(false);
+/// B54. Image synchronization and hooks can be enabled independently.
+pub fn after_manual_save(workspace: &Workspace, document: &WorkspaceDocument) -> Result<bool> {
+    if workspace.info.capabilities.sync_images {
+        let (sftp, hugo_config) = sftp_and_config()?;
+        // CMS-07. Do not overwrite edits made while copying external images.
+        if let Err(e) = sync_images_on_save(&sftp, &hugo_config, workspace, document) {
+            if e.is::<Conflict>() { return Err(e); }
+            crate::emit_hook_actions(vec![crate::types::plugin::PluginResult {
+                success: false,
+                message: Some(format!("Image sync failed: {}", e)),
+                error: None,
+                actions: vec![crate::types::plugin::PluginAction::Toast {
+                    message: format!("Image sync failed: {}", e),
+                    toast_type: "warning".to_string(),
+                }],
+            }]);
+            return Ok(false);
+        }
     }
-
-    if let Ok(results) = plugin_service::run_hooks(
-        HookEvent::AfterFileSave,
-        serde_json::json!({ "path": format!("/{}", document.path) }),
-    ) {
-        crate::emit_hook_actions(results);
+    if workspace.info.capabilities.plugins {
+        if let Ok(results) = plugin_service::run_hooks(
+            HookEvent::AfterFileSave,
+            serde_json::json!({ "path": format!("/{}", document.path) }),
+        ) {
+            crate::emit_hook_actions(results);
+        }
     }
     Ok(true)
 }
@@ -486,7 +490,7 @@ fn exists(sftp: &Sftp, path: &str) -> Result<bool> {
 }
 
 pub fn move_content(workspace: &Workspace, src: &str, dst: &str) -> Result<()> {
-    anyhow::ensure!(workspace.info.hugo_tools, "등록된 Hugo 연결이 필요합니다.");
+    anyhow::ensure!(workspace.uses_sections(), "등록된 Hugo 연결이 필요합니다.");
     let (sftp, config) = sftp_and_config()?;
     let mut candidates = vec![(config.content_abs(src), config.content_abs(dst))];
     if !config.hidden_path.trim_matches('/').is_empty() {

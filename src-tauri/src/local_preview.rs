@@ -176,7 +176,7 @@ mod tests {
         let innk = open(1)?;
         assert_eq!(hugo.info.profile, WorkspaceProfile::Hugo);
         assert_eq!(innk.info.profile, WorkspaceProfile::Innk);
-        assert!(!hugo.info.hugo_tools && !innk.info.hugo_tools);
+        assert!(!hugo.uses_sections() && !innk.uses_sections());
         assert_ne!(hugo.info.id, innk.info.id);
         assert!(relative_folder(dir, "missing").is_err());
         let post = "blog/test.md";

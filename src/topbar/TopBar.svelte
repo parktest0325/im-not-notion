@@ -1,17 +1,18 @@
 <script lang="ts">
   import { ExternalLink, ChevronRight, Pencil } from "lucide-svelte";
   import MarkdownIcon from "../resource/MarkdownIcon.svelte";
-  import { relativeFilePath, hiddenPath, fullFilePath, addToast, isEditingContent } from "../stores";
+  import { relativeFilePath, fullFilePath, addToast, isEditingContent } from "../stores";
   import { open } from "@tauri-apps/plugin-shell";
   import TabBar from "./TabBar.svelte";
   import { relative } from "../workspace/api";
   import { session } from "../workspace/session";
   const { site, tree, current, busy } = session();
+  const { hidden_dir: hiddenDir, section_index: index } = site.capabilities;
 
   // B48. During a tab switch neither the last document nor the homepage is the target.
   $: active = $current?.path === relative($relativeFilePath) ? $current : null;
   $: target = $relativeFilePath ? active?.page_url : site.site_url;
-  $: fullFilePath.set((active?.hidden ? "/" + $hiddenPath.replace(/^\/+|\/+$/g, "") : "") + $relativeFilePath);
+  $: fullFilePath.set((active?.hidden && hiddenDir ? "/" + hiddenDir : "") + $relativeFilePath);
 
   async function openPage() {
     if (!target) return;
@@ -40,7 +41,7 @@
   <div class="tabs-host"><TabBar /></div>
   <div class="actions">
     <slot />
-    {#if site.hugo_tools && active && $hiddenPath && !active.path.endsWith('_index.md')}
+    {#if hiddenDir && active && (!index || !active.path.endsWith("/" + index))}
       <button
         on:click={toggleHidden}
         disabled={$busy}

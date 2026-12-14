@@ -1,11 +1,10 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
   import { addToast } from "../stores";
-  import { hugoTree } from "../workspace/session";
-  const { refreshList } = hugoTree();
+  import { session } from "../workspace/session";
   import { dispatchPluginActions } from "../pluginActions";
   import type { PluginManifest, InputField, PluginResult } from "../types/setting";
 
+  const { tree: { refreshList }, tools: { plugins } } = session();
   export let show: boolean;
   export let plugin: PluginManifest | null = null;
   export let inputFields: InputField[] = [];
@@ -45,10 +44,7 @@
       // (getElementById로 DOM을 다시 읽으면 전역 id 충돌 시 엉뚱한 값을 읽는다)
       const formData: Record<string, string | boolean> = { trigger: "manual", ...values };
       const inputJson = JSON.stringify(formData);
-      const result: PluginResult = await invoke("run_plugin", {
-        name: plugin.name,
-        input: inputJson,
-      });
+      const result: PluginResult = await plugins.run(plugin.name, inputJson);
 
       if (result.success) {
         addToast(result.message ?? "Plugin executed.", "success");

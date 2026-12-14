@@ -1,13 +1,12 @@
 //! CMS-04, CMS-05. Keep blocking SFTP and disk I/O off the webview thread.
 use crate::services::{
     config_service,
-    file_service::after_hugo_save,
+    file_service::{after_manual_save, FileSystemNode},
+    tree_service::{self, ContentTree},
     workspace_service::{self, OpenedWorkspace, SavedSite},
 };
 use anyhow::{Context, Result};
-use im_not_notion::workspace::{
-    Conflict, Workspace, WorkspaceDocument, WorkspaceEntry, WorkspaceMatch,
-};
+use im_not_notion::workspace::{Conflict, Workspace, WorkspaceDocument, WorkspaceMatch};
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
 use tauri::{command, State};
@@ -73,6 +72,43 @@ pub(super) async fn with_workspace<T: Send + 'static>(
     .await
 }
 
+// B54. The opened workspace is the authority for server tools too. Waiting
+// for I/O must not let a subsequent connection inherit a previous request.
+#[derive(Clone, Copy)]
+pub(super) enum ServerTool {
+    Terminal,
+    Explorer,
+    Plugins,
+    Restart,
+}
+
+impl ServerTool {
+    fn check(self, workspace: &Workspace) -> Result<()> {
+        let caps = &workspace.info.capabilities;
+        let supported = match self {
+            Self::Terminal => caps.terminal,
+            Self::Explorer => caps.file_explorer,
+            Self::Plugins => caps.plugins,
+            Self::Restart => caps.server_restart,
+        };
+        anyhow::ensure!(supported, "이 연결에서 지원하지 않는 서버 도구입니다.");
+        Ok(())
+    }
+}
+
+pub(super) async fn with_tool<T: Send + 'static>(
+    state: Shared<'_>,
+    id: String,
+    tool: ServerTool,
+    task: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Response<T> {
+    with_workspace(state, id, move |workspace| {
+        tool.check(workspace)?;
+        task()
+    })
+    .await
+}
+
 // All site edits and connections share this lock with the editor. A late settings
 // request cannot repoint an open document at a different server.
 pub(super) async fn while_closed<T: Send + 'static>(
@@ -132,6 +168,7 @@ pub async fn workspace_close(state: Shared<'_>, id: String) -> Response<()> {
     background(move || {
         let mut active = shared.active.lock().unwrap_or_else(|p| p.into_inner());
         current(&active, &id)?;
+        crate::services::pty_service::stop_pty(Some(&id))?;
         *active = None;
         config_service::disconnect();
         Ok(())
@@ -139,13 +176,22 @@ pub async fn workspace_close(state: Shared<'_>, id: String) -> Response<()> {
     .await
 }
 
+// B54. Resolve the tree backend only after checking the workspace ID.
+async fn with_tree<T: Send + 'static>(
+    state: Shared<'_>,
+    id: String,
+    task: impl FnOnce(&dyn ContentTree) -> Result<T> + Send + 'static,
+) -> Response<T> {
+    with_workspace(state, id, move |w| tree_service::with_tree(w, task)).await
+}
+
 #[command]
 pub async fn workspace_list(
     state: Shared<'_>,
     id: String,
     directory: String,
-) -> Response<Vec<WorkspaceEntry>> {
-    with_workspace(state, id, move |w| w.list(&directory)).await
+) -> Response<Vec<FileSystemNode>> {
+    with_tree(state, id, move |tree| tree.list(&directory)).await
 }
 
 // B46, CMS-13. Search has the same workspace ID check as file reads.
@@ -163,20 +209,20 @@ pub async fn workspace_search(
     .await
 }
 
-// B47, CMS-14. Files use workspace_move so a rename preserves their attachments.
+// B47, B54. File and folder operations share one backend-specific policy.
 #[command]
-pub async fn workspace_mkdir(state: Shared<'_>, id: String, path: String) -> Response<()> {
-    with_workspace(state, id, move |w| w.create_directory(&path)).await
-}
-
-#[command]
-pub async fn workspace_move_folder(
+pub async fn workspace_move(
     state: Shared<'_>,
     id: String,
     path: String,
     destination: String,
+    directory: bool,
+    revision: Option<String>,
 ) -> Response<()> {
-    with_workspace(state, id, move |w| w.move_directory(&path, &destination)).await
+    with_tree(state, id, move |tree| {
+        tree.move_entry(&path, &destination, directory, revision.as_deref())
+    })
+    .await
 }
 
 #[command]
@@ -187,8 +233,8 @@ pub async fn workspace_remove(
     directory: bool,
     revision: Option<String>,
 ) -> Response<()> {
-    with_workspace(state, id, move |w| {
-        w.remove_entry(&path, directory, revision.as_deref())
+    with_tree(state, id, move |tree| {
+        tree.remove(&path, directory, revision.as_deref())
     })
     .await
 }
@@ -207,9 +253,13 @@ pub async fn workspace_create(
     state: Shared<'_>,
     id: String,
     path: String,
-    title: String,
-) -> Response<WorkspaceDocument> {
-    with_workspace(state, id, move |w| w.create(&path, &title)).await
+    directory: bool,
+    title: Option<String>,
+) -> Response<String> {
+    with_tree(state, id, move |tree| {
+        tree.create(&path, directory, title.as_deref())
+    })
+    .await
 }
 
 #[typeshare]
@@ -237,8 +287,8 @@ pub async fn workspace_save(
         // B53. The webview and workspace both retain the submitted text on success.
         let (mut document, submitted) = w.save_edits(&path, &revision, edits)?;
         let mut synced = true;
-        if manual && w.info.hugo_tools {
-            synced = match after_hugo_save(w, &document) {
+        if manual && (w.info.capabilities.sync_images || w.info.capabilities.plugins) {
+            synced = match after_manual_save(w, &document) {
                 Ok(synced) => synced,
                 Err(error) if error.is::<Conflict>() => return Err(error),
                 Err(_) => false,
@@ -255,20 +305,6 @@ pub async fn workspace_save(
             page_url: document.page_url,
             synced,
         })
-    })
-    .await
-}
-
-#[command]
-pub async fn workspace_move(
-    state: Shared<'_>,
-    id: String,
-    path: String,
-    revision: String,
-    destination: String,
-) -> Response<WorkspaceDocument> {
-    with_workspace(state, id, move |w| {
-        w.move_post(&path, &revision, &destination)
     })
     .await
 }
@@ -317,5 +353,27 @@ mod tests {
         assert!(current(&active, &old).is_err());
         assert!(current(&active, &active.as_ref().unwrap().info.id).is_ok());
         assert!(current(&None, &old).is_err());
+    }
+
+    #[test]
+    fn b54_tools_check_individual_capabilities_after_resolving_the_workspace() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut w = Workspace::open(Store::local(dir.path())?, WorkspaceProfile::Markdown, None)?;
+        use ServerTool::*;
+        for tool in [Explorer, Terminal, Plugins, Restart] {
+            assert!(tool.check(&w).is_err());
+        }
+        // A future engine could supply plugin hooks without process management.
+        w.info.capabilities.plugins = true;
+        w.info.capabilities.file_explorer = true;
+        Plugins.check(&w)?;
+        Explorer.check(&w)?;
+        assert!(Restart.check(&w).is_err());
+        assert!(Terminal.check(&w).is_err());
+        let id = w.info.id.clone();
+        let active = Some(w);
+        assert!(current(&active, "previous").is_err());
+        Plugins.check(current(&active, &id)?)?;
+        Ok(())
     }
 }

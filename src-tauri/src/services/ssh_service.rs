@@ -61,7 +61,9 @@ pub fn disconnect_ssh() {
     }
 }
 
-pub fn connect_ssh_with_config(ssh_config: &SshConfig) -> Result<()> {
+// B54. A terminal needs a dedicated socket, but must resolve the same host,
+// default port, and connection settings as its parent workspace.
+pub(super) fn open_session(ssh_config: &SshConfig, timeout: Duration) -> Result<Session> {
     let mut session = Session::new().context("Failed to create SSH session")?;
     let port = if ssh_config.port.trim().is_empty() { "22" } else { ssh_config.port.trim() };
     let addr = format!("{}:{}", ssh_config.host.trim(), port);
@@ -69,7 +71,7 @@ pub fn connect_ssh_with_config(ssh_config: &SshConfig) -> Result<()> {
         .context("Failed to resolve SSH address")?
         .next()
         .context("No address found for SSH host")?;
-    let tcp = TcpStream::connect_timeout(&sock_addr, TCP_CONNECT_TIMEOUT)
+    let tcp = TcpStream::connect_timeout(&sock_addr, timeout)
         .context("Failed to connect to SSH server (timeout)")?;
     session.set_timeout(15_000);
     session.set_tcp_stream(tcp);
@@ -82,6 +84,11 @@ pub fn connect_ssh_with_config(ssh_config: &SshConfig) -> Result<()> {
             .context("Failed to authenticate with password")?;
     }
 
+    Ok(session)
+}
+
+pub fn connect_ssh_with_config(ssh_config: &SshConfig) -> Result<()> {
+    let session = open_session(ssh_config, TCP_CONNECT_TIMEOUT)?;
     session.set_timeout(0);
     *SSH_CLIENT.lock().unwrap_or_else(|p| p.into_inner()) = Some(session);
     Ok(())

@@ -27,7 +27,7 @@ impl Agent {
         Ok(agent)
     }
 
-    pub fn request(&self, request: Request) -> Result<Reply> {
+    fn request(&self, request: Request) -> Result<Reply> {
         let input = serde_json::to_vec(&request)?;
         ensure!(
             input.len() as u64 <= MAX_MESSAGE,
@@ -95,6 +95,29 @@ impl Agent {
         );
         Ok(())
     }
+
+    // B54. Keep protocol v1's wire names in this adapter. Engines express
+    // traversal rules without constructing or parsing SSH messages.
+    pub fn search(
+        &self,
+        directory: &str,
+        query: &str,
+        tags: &[String],
+        all: bool,
+        skip_ignored_paths: bool,
+    ) -> Result<Vec<inn_agent::search::Hit>> {
+        let reply = self.request(Request::Search {
+            directory: directory.into(),
+            query: query.into(),
+            tags: tags.to_vec(),
+            all,
+            innk: skip_ignored_paths,
+        })?;
+        let Reply::Matches { matches } = reply else {
+            bail!("inn-agent 검색 응답이 올바르지 않습니다.");
+        };
+        Ok(matches)
+    }
 }
 
 impl super::Workspace {
@@ -105,10 +128,10 @@ impl super::Workspace {
         depth: u8,
     ) -> Result<Option<Vec<inn_agent::TreeEntry>>> {
         ensure!(
-            self.info.hugo_tools,
+            self.uses_sections(),
             "등록된 Hugo 사이트에서만 사용할 수 있습니다."
         );
-        let Some(agent) = &self.store.agent else {
+        let Some(agent) = self.store.agent() else {
             return Ok(None);
         };
         let reply = agent.request(Request::Tree {
@@ -120,7 +143,7 @@ impl super::Workspace {
             bail!("inn-agent 목록 응답이 올바르지 않습니다.");
         };
         for entry in &entries {
-            self.info.profile.path(&entry.path, entry.directory)?;
+            self.engine.path(&entry.path, entry.directory)?;
             ensure!(
                 sections
                     .iter()
@@ -133,16 +156,20 @@ impl super::Workspace {
         Ok(Some(entries))
     }
 
-    pub fn copy_hugo_images(&self, post: &str, sources: &[String]) -> Result<Vec<Option<String>>> {
-        self.info.profile.path(post, false)?;
+    // A missing accelerator lets the caller use SFTP. A failed operation
+    // propagates the error and is never silently replayed.
+    pub fn copy_hugo_images(
+        &self,
+        post: &str,
+        sources: &[String],
+    ) -> Result<Option<Vec<Option<String>>>> {
+        self.engine.path(post, false)?;
         let super::profile::ImageLayout::HugoSections(directory) = &self.images else {
             bail!("등록된 Hugo 사이트에서만 사용할 수 있습니다.");
         };
-        let agent = self
-            .store
-            .agent
-            .as_ref()
-            .context("inn-agent가 연결되지 않았습니다.")?;
+        let Some(agent) = self.store.agent() else {
+            return Ok(None);
+        };
         let reply = agent.request(Request::CopyImages {
             directory: directory.clone(),
             post: post.to_owned(),
@@ -159,6 +186,6 @@ impl super::Workspace {
             inn_agent::validate(name)?;
             ensure!(!name.contains('/'), "잘못된 이미지 이름입니다.");
         }
-        Ok(names)
+        Ok(Some(names))
     }
 }

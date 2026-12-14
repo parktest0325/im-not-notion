@@ -15,27 +15,26 @@ const { createContentTree, pathsWithParents, filterTree, childPath, relocate } =
   await vite.ssrLoadModule("/src/workspace/contentTree.ts");
 const { relativeFilePath, selectedCursor, openTabs, renameOpenTabs, closeTabsUnder, pushClosedTab, popClosedTab, clearClosedTabs } = await vite.ssrLoadModule("/src/stores.ts");
 
-function fixture() {
+function fixture(capabilities = {}) {
   const calls = [];
   const files = new Map([["", ["notes", "post.md"]], ["notes", ["part"]], ["notes/part", ["test.md"]]]);
   const api = {
     async list(dir) {
       calls.push(["list", dir]);
-      return (files.get(dir) ?? []).map(name => ({ directory: !name.endsWith(".md"), name }));
+      return (files.get(dir) ?? []).map(name => ({ type_: name.endsWith(".md") ? "File" : "Directory", name, is_hidden: false, children: [] }));
     },
     async search(query, tags, all) {
       calls.push(["search", query, tags, all]);
       return [{file_path:"notes/part/test.md", line_num:3, line_text:"abc", is_hidden:false}];
     },
     async read(path) { calls.push(["read", path]); return {path, revision:"second"}; },
-    async move(doc, dest) { calls.push(["move", doc.revision, dest]); },
-    async moveFolder(path, dest) { calls.push(["moveFolder", path, dest]); },
+    async move(path, dest, dir, revision) { calls.push(["move", path, dest, dir, revision]); },
     async remove(path, dir, rev) { calls.push(["remove", path, dir, rev]); },
   };
   const current = writable({path:"post.md", revision:"first"});
   const busy = writable(false);
   const dirty = writable(false);
-  const tree = createContentTree({hugo_tools:false, remote:false}, api, current, busy, dirty);
+  const tree = createContentTree({capabilities, remote:false}, api, current, busy, dirty);
   return {tree, api, current, busy, dirty, calls};
 }
 
@@ -67,7 +66,7 @@ test("B47 root drop, prefix-safe folder moves, revision checks and tab updates",
   await tree.move("/post.md", "/notes/post.md");
   off();
   assert.deepEqual(navigationLocks, [false, false]);
-  assert.deepEqual(calls[1], ["move", "first", "notes/post.md"]);
+  assert.deepEqual(calls[1], ["move", "post.md", "notes/post.md", false, "first"]);
   assert.equal(get(relativeFilePath), "/notes/post.md");
   assert.equal(get(selectedCursor), "/notes/post.md");
   await assert.rejects(tree.move("/notes", "/notes/part/new"));
@@ -75,7 +74,7 @@ test("B47 root drop, prefix-safe folder moves, revision checks and tab updates",
   await assert.rejects(tree.move("/notes", "/renamed"));
   dirty.set(false);
   await tree.move("/notes", "/renamed");
-  assert.ok(calls.some(call => call[0] === "moveFolder" && call[2] === "renamed"));
+  assert.ok(calls.some(call => call[0] === "move" && call[2] === "renamed" && call[3] === true));
   assert.deepEqual(get(openTabs), ["/renamed/post.md", "/renamed/part/test.md", "/notes2/other.md"]);
   assert.equal(get(relativeFilePath), "/renamed/post.md");
   await tree.remove("/post.md", false);
@@ -126,4 +125,102 @@ test("group hits by path and show matching source lines even with long Korean pr
   assert.equal(root.hidden, true);
   assert.equal(root.directory, "");
   assert.deepEqual(groupByFile([], ""), []);
+});
+
+test("B54 section trees use the common API and take the folder index from the workspace", async () => {
+  // No profile or Hugo flags. This layout deliberately has a different index name.
+  const { tree, api, calls, current } = fixture({ section_index: "start.md" });
+  api.list = async (dir) => {
+    calls.push(["list", dir]);
+    return [{ name: "docs", type_: "Directory", children: [
+      { name: "first.md", type_: "File", children: [] },
+      { name: "chapter", type_: "Directory", children: [{ name:"start.md", type_: "File", children: [] }] },
+    ] }];
+  };
+  api.create = async (name, folder) => { calls.push(["create", name, folder]); return "docs/chapter/start.md"; };
+  api.setHidden = async (path, state) => calls.push(["hidden", path, state]);
+  await tree.refreshList();
+  await tree.create("docs/chapter", true);
+  assert.equal(get(relativeFilePath), "/docs/chapter/start.md");
+  assert.equal(get(selectedCursor), "/docs/chapter");
+  assert.equal(tree.sectionOf("/docs/chapter/start.md"), "docs");
+  assert.equal(tree.cursorFor("/docs/chapter/_index.md"), "/docs/chapter/_index.md");
+  await tree.move("/docs/first.md", "/docs/second.md");
+  await tree.remove("/docs/second.md", false);
+  assert.deepEqual(calls.filter(row => row[0] !== "list"), [
+    ["create", "docs/chapter", true],
+    ["move", "docs/first.md", "docs/second.md", false, undefined],
+    ["remove", "docs/second.md", false, undefined],
+  ]);
+  current.set({ path:"docs/visible.md", fields:["title"], text:"body", revision:"old", hidden:false });
+  api.read = async () => ({ hidden:true, page_url:"https://example.test/hidden/", revision:"changed" });
+  await tree.setHidden("/docs/visible.md", false);
+  assert.deepEqual(calls.at(-1), ["hidden", "docs/visible.md", false]);
+  assert.equal(get(current).revision, "old");
+  assert.deepEqual(get(current).fields, ["title"]);
+  assert.equal(get(current).hidden, true);
+  tree.dispose();
+});
+
+test("B54 app commands carry the workspace which created the callback", async () => {
+  const { serverTools } = await vite.ssrLoadModule("/src/workspace/serverTools.ts");
+  const { workspaceApi } = await vite.ssrLoadModule("/src/workspace/api.ts");
+  const calls = [];
+  const original = globalThis.window;
+  try {
+    globalThis.window = { __TAURI_INTERNALS__: { invoke: async (name, args) => {
+      calls.push([name, args]);
+      if (name === "workspace_save") return { revision:"next", hidden:false, synced:true };
+      if (name === "check_server") throw { message: "workspace closed" };
+    } } };
+    const old = serverTools("old");
+    const next = serverTools("new");
+    const file = workspaceApi({ id:"new" });
+    await next.explorer.list("/site");
+    await old.plugins.run("fixture", "{}");
+    await old.terminal.stop();
+    await assert.rejects(old.checkServer(), /workspace closed/);
+    await file.create("note.md", false, "Title");
+    await file.move("note.md", "new.md", false, "base");
+    await file.remove("folder", true);
+    assert.deepEqual(calls.map(([command, { id }]) => [command, id]), [
+      ["list_remote_dir", "new"], ["run_plugin", "old"], ["stop_pty_cmd", "old"], ["check_server", "old"],
+      ["workspace_create", "new"], ["workspace_move", "new"], ["workspace_remove", "new"],
+    ]);
+    const doc = { path:"note.md", revision:"v1", text:"a", fields:["title", "tags"] };
+    const { document } = await file.save(doc, { edits:[[1, 1, "b"]], input:"ab" }, false);
+    assert.equal(document.text, "ab");
+    assert.equal(document.revision, "next");
+    assert.deepEqual(document.fields, doc.fields);
+    assert.deepEqual(Object.keys(calls.at(-1)[1]).sort(), ["edits", "id", "manual", "path", "revision"]);
+  } finally {
+    if (original === undefined) delete globalThis.window;
+    else globalThis.window = original;
+  }
+});
+
+test("B54 closing while a terminal connects finishes before reopening, even after an error", async () => {
+  const { serverTools } = await vite.ssrLoadModule("/src/workspace/serverTools.ts");
+  const calls = [];
+  let deny;
+  const original = globalThis.window;
+  try {
+    globalThis.window = { __TAURI_INTERNALS__: { invoke: async (name) => {
+      calls.push(name);
+      if (calls.length === 1) return new Promise((_, reject) => { deny = reject; });
+    } } };
+    const pty = serverTools("a").terminal;
+    const opening = pty.start(80, 24, {});
+    const closed = pty.stop();
+    const reopened = pty.start(120, 40, {});
+    await Promise.resolve();
+    assert.deepEqual(calls, ["start_pty_cmd"]);
+    deny("interrupted");
+    await assert.rejects(opening, /interrupted/);
+    await Promise.all([closed, reopened]);
+    assert.deepEqual(calls, ["start_pty_cmd", "stop_pty_cmd", "start_pty_cmd"]);
+  } finally {
+    if (original === undefined) delete globalThis.window;
+    else globalThis.window = original;
+  }
 });

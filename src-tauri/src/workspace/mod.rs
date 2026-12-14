@@ -10,15 +10,16 @@ mod search;
 mod store;
 
 use anyhow::{ensure, Result};
+use cache::Snapshot;
 use inn_agent::{frontmatter, revision, Edit};
-use profile::{ImageLayout, Layout};
+use profile::{BlogEngine, ImageLayout, Layout};
 use serde::Serialize;
 use std::sync::Mutex;
 use store::{join, Kind};
 use typeshare::typeshare;
 use uuid::Uuid;
 
-pub use profile::{hugo_image_dir, WorkspaceProfile};
+pub use profile::{hugo_image_dir, PostField, WorkspaceCapabilities, WorkspaceProfile};
 pub use search::WorkspaceMatch;
 pub use store::Store;
 
@@ -39,7 +40,7 @@ impl std::error::Error for Conflict {}
 pub struct WorkspaceInfo {
     pub id: String,
     pub server_id: Option<String>,
-    pub hugo_tools: bool,
+    pub capabilities: WorkspaceCapabilities,
     pub remote: bool,
     pub agent: bool,
     pub profile: WorkspaceProfile,
@@ -50,8 +51,7 @@ pub struct WorkspaceInfo {
     pub shared_password: bool,
 }
 
-#[typeshare]
-#[derive(Serialize, Debug)]
+#[derive(Debug)]
 pub struct WorkspaceEntry {
     pub name: String,
     pub path: String,
@@ -61,6 +61,7 @@ pub struct WorkspaceEntry {
 #[typeshare]
 #[derive(Serialize, Debug)]
 pub struct WorkspaceDocument {
+    pub fields: Vec<PostField>,
     pub path: String,
     pub text: String,
     pub revision: String,
@@ -73,7 +74,7 @@ pub struct Workspace {
     pub info: WorkspaceInfo,
     store: Store,
     images: ImageLayout,
-    hidden_dir: Option<String>,
+    engine: &'static dyn BlogEngine,
     cache: Mutex<cache::Cache>,
 }
 
@@ -99,9 +100,9 @@ impl Workspace {
                 id: Uuid::new_v4().to_string(),
                 server_id: None,
                 remote: store.is_remote(),
-                agent: store.agent.is_some(),
-                hugo_tools: matches!(layout.images, ImageLayout::HugoSections(_)),
-                profile: layout.profile,
+                agent: store.agent().is_some(),
+                capabilities: layout.capabilities(store.is_remote()),
+                profile: layout.engine.profile(),
                 content_dir: layout.content,
                 shared_password: layout.shared,
                 config_file: layout.config,
@@ -109,9 +110,14 @@ impl Workspace {
             },
             store,
             images: layout.images,
-            hidden_dir: layout.hidden_dir,
+            engine: layout.engine,
             cache: Mutex::default(),
         })
+    }
+
+    // B54. Section actions use a different tree and creation strategy.
+    pub fn uses_sections(&self) -> bool {
+        self.info.capabilities.section_index.is_some()
     }
 
     // B48. A portable port or registered Hugo connection overrides the site's TOML.
@@ -142,11 +148,11 @@ impl Workspace {
             .unwrap_or(source)
             .trim_start_matches('/');
         WorkspaceDocument {
+            fields: self.engine.fields(path),
             path: path.into(),
             hidden: published != path,
             page_url: self
-                .info
-                .profile
+                .engine
                 .page_url(self.info.site_url.as_deref(), published, &text),
             revision,
             text,
@@ -158,9 +164,9 @@ impl Workspace {
     }
 
     fn source(&self, path: &str) -> Result<String> {
-        self.info.profile.path(path, false)?;
+        self.engine.path(path, false)?;
         let visible = self.full(path);
-        if let Some(hidden) = &self.hidden_dir {
+        if let Some(hidden) = &self.info.capabilities.hidden_dir {
             let other = self.full(&join(hidden, path));
             if self.store.kind(&other)? == Some(Kind::File) {
                 self.store.vacant(&visible)?;
@@ -174,7 +180,7 @@ impl Workspace {
         let folder = if directory.is_empty() {
             self.info.content_dir.clone()
         } else {
-            self.info.profile.path(directory, true)?;
+            self.engine.path(directory, true)?;
             self.full(directory)
         };
         let mut entries = vec![];
@@ -187,7 +193,7 @@ impl Workspace {
             {
                 continue;
             }
-            if self.info.profile.path(&path, directory).is_ok() {
+            if self.engine.path(&path, directory).is_ok() {
                 entries.push(WorkspaceEntry {
                     name,
                     path,
@@ -202,30 +208,18 @@ impl Workspace {
     pub fn read(&self, path: &str) -> Result<WorkspaceDocument> {
         let source = self.source(path)?;
         // B53. An explicit reload fetches the full file only on a miss or a new hash.
-        if let Some(agent) = &self.store.agent {
-            let cached = self.cache().get(&source);
-            if let Some(snapshot) = cached {
-                if agent.hash(&source)? == snapshot.revision {
-                    return Ok(self.describe(
-                        path,
-                        &source,
-                        snapshot.text.to_string(),
-                        snapshot.revision,
-                    ));
-                }
-            }
+        let cached = self.cache().get(&source);
+        if let Some(snapshot) = self.store.confirmed(&source, cached, None)? {
+            return Ok(self.describe(path, &source, snapshot.text.to_string(), snapshot.revision));
         }
         Ok(self.document(path, &source, self.store.read(&source)?))
     }
 
     fn check_revision(&self, path: &str, expected: &str) -> Result<(String, String)> {
         let source = self.source(path)?;
-        if let Some(agent) = &self.store.agent {
-            let cached = self.cache().get(&source);
-            if let Some(snapshot) = cached.filter(|s| s.revision == expected) {
-                ensure!(agent.hash(&source)? == expected, Conflict);
-                return Ok((source, snapshot.text.to_string()));
-            }
+        let cached = self.cache().get(&source);
+        if let Some(snapshot) = self.store.confirmed(&source, cached, Some(expected))? {
+            return Ok((source, snapshot.text.to_string()));
         }
         let text = self.store.existing_text(&source)?.ok_or(Conflict)?;
         // A write precondition does not need to parse Hugo front matter or resolve a URL.
@@ -234,12 +228,12 @@ impl Workspace {
     }
 
     fn check_new_path(&self, path: &str) -> Result<()> {
-        self.info.profile.path(path, false)?;
+        self.engine.path(path, false)?;
         self.store.vacant(&self.full(path))?;
-        if let Some(hidden) = &self.hidden_dir {
+        if let Some(hidden) = &self.info.capabilities.hidden_dir {
             self.store.vacant(&self.full(&join(hidden, path)))?;
         }
-        if let Some(other) = self.info.profile.alternative(path) {
+        if let Some(other) = self.engine.alternative(path) {
             self.store.vacant(&self.full(&other))?;
         }
         Ok(())
@@ -247,7 +241,9 @@ impl Workspace {
 
     pub fn create(&self, path: &str, title: &str) -> Result<WorkspaceDocument> {
         self.check_new_path(path)?;
-        let text = self.info.profile.draft(path, title)?;
+        let title = title.trim();
+        ensure!(!title.is_empty(), "제목을 입력하세요.");
+        let text = self.engine.draft(path, title)?;
         let source = self.full(path);
         self.store.write(&source, text.as_bytes(), None)?;
         Ok(self.document(path, &source, text))
@@ -274,18 +270,6 @@ impl Workspace {
         })
     }
 
-    fn ensure_unchanged(&self, source: &str, expected: &str, current: &str) -> Result<()> {
-        if let Some(agent) = &self.store.agent {
-            ensure!(agent.hash(source)? == expected, Conflict);
-        } else {
-            ensure!(
-                self.store.existing_text(source)?.as_deref() == Some(current),
-                Conflict
-            );
-        }
-        Ok(())
-    }
-
     fn save_update(
         &self,
         path: &str,
@@ -294,47 +278,37 @@ impl Workspace {
     ) -> Result<(WorkspaceDocument, String)> {
         let source = self.source(path)?;
         let cached = self.cache().get(&source);
-        let current = match cached {
-            Some(s) => {
-                ensure!(s.revision == expected, Conflict);
-                s.text
-            }
+        let base = match cached {
+            Some(s) => s,
             None => {
                 let text = self.store.existing_text(&source)?.ok_or(Conflict)?;
-                ensure!(revision(&text) == expected, Conflict);
-                text.into()
+                Snapshot {
+                    revision: revision(&text),
+                    text: text.into(),
+                }
             }
         };
-        let (mut edits, mut text) = update(&current)?;
+        ensure!(base.revision == expected, Conflict);
+        let (mut edits, mut text) = update(&base.text)?;
         let submitted = revision(&text);
-        let target = match self.info.profile.prepare_save(
-            path,
-            &current,
-            &mut text,
-            self.info.shared_password,
-        ) {
-            Ok(None) => submitted.clone(),
-            Ok(Some(range)) => {
-                // B53. A generated ID at the top and typing at EOF are independent edits.
-                include_insertion(&mut edits, range.start, &text[range])?;
-                revision(&text)
-            }
-            Err(err) => {
-                // External changes take precedence even when the draft itself is invalid.
-                self.ensure_unchanged(&source, expected, &current)?;
-                return Err(err);
-            }
-        };
-        if current.as_ref() == text {
-            self.ensure_unchanged(&source, expected, &current)?;
-        } else if let Some(agent) = &self.store.agent {
-            // The server compares the base and applies the patch in one operation.
-            // Never repeat a failed patch as a blind full-file upload.
-            agent.patch(&source, expected, &target, edits)?;
-        } else {
-            // Local and SFTP publication still compare the full original immediately before rename.
-            self.store.write(&source, text.as_bytes(), Some(&current))?;
-        }
+        let target =
+            match self
+                .engine
+                .prepare_save(path, &base.text, &mut text, self.info.shared_password)
+            {
+                Ok(None) => submitted.clone(),
+                Ok(Some(range)) => {
+                    // B53. A generated ID at the top and typing at EOF are independent edits.
+                    include_insertion(&mut edits, range.start, &text[range])?;
+                    revision(&text)
+                }
+                Err(err) => {
+                    // External changes take precedence even when the draft itself is invalid.
+                    self.store.ensure_unchanged(&source, &base)?;
+                    return Err(err);
+                }
+            };
+        self.store.update(&source, &base, &target, &text, edits)?;
         self.cache().remember(&source, &target, &text);
         Ok((self.describe(path, &source, text, target), submitted))
     }

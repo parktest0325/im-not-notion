@@ -39,7 +39,7 @@ impl Workspace {
         match &self.images {
             ImageLayout::Adjacent => {
                 let relative = decode_path(raw)?;
-                self.info.profile.validate_image(post, &relative)?;
+                self.engine.validate_image(post, &relative)?;
                 Ok(self.full(&join(split(post).0, &relative)))
             }
             ImageLayout::HugoStatic(root) | ImageLayout::HugoSections(root) => {

@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { WorkspaceProfile as Profile, type WorkspaceInfo } from "../types/generated";
+  import { PostField, type WorkspaceInfo } from "../types/generated";
   import { fields, header, updateField, valueOf, type Field } from "./frontmatter";
 
   export let site: WorkspaceInfo;
-  export let path: string;
+  export let keys: PostField[];
   export let text: string;
   export let apply: (updated: string) => void;
   export let disabled: boolean;
   let error = "";
   $: doc = header(text);
-  $: schema = fields(site.profile, path);
+  $: schema = fields(keys);
   $: individual = doc?.map.has("password_hash") ?? false;
 
   function change(node: HTMLInputElement | HTMLSelectElement, field: Field) {
@@ -66,7 +66,7 @@
         {/if}
       {/each}
     </fieldset>
-    {#if site.profile === Profile.Innk && doc.map.has("id")}
+    {#if keys.includes(PostField.Id) && doc.map.has("id")}
       <details><summary>글 ID</summary><code>{String(doc.map.get("id"))}</code></details>
     {/if}
     {#if error}<p role="alert">{error}</p>{/if}

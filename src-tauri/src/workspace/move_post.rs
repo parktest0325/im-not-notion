@@ -10,12 +10,12 @@ use anyhow::{ensure, Context, Result};
 impl Workspace {
     pub fn move_post(&self, path: &str, revision: &str, dest: &str) -> Result<WorkspaceDocument> {
         ensure!(
-            !self.info.hugo_tools,
+            !self.uses_sections(),
             "서버의 Hugo 메뉴에서 글을 이동하세요."
         );
         let (source, current) = self.check_revision(path, revision)?;
         self.check_new_path(dest)?;
-        self.info.profile.validate_move(path, dest)?;
+        self.engine.validate_move(path, dest)?;
 
         let (dir, name) = split(path);
         let (target, next) = split(dest);

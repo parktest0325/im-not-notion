@@ -1,17 +1,18 @@
-//! CMS-02, CMS-05, CMS-07. Local and SFTP paths share the same relative namespace.
-use super::agent::Agent;
+//! B54, CMS-21. Only Store accepts caller paths. Backends receive paths relative
+//! to the selected root and implement just their own filesystem operations.
+mod local;
+mod sftp;
+
+use super::{agent::Agent, cache::Snapshot, Conflict};
 use anyhow::{bail, ensure, Context, Result};
-use ssh2::{ErrorCode, RenameFlags, Sftp};
-use std::{
-    fs,
-    io::{ErrorKind, Read, Write},
-    path::{Path, PathBuf},
-};
+use inn_agent::Edit;
+use local::LocalStorage;
+use sftp::SftpStorage;
+use std::path::Path;
 
 pub struct Store {
-    root: PathBuf,
-    remote: Option<Sftp>,
-    pub(super) agent: Option<Agent>,
+    storage: Box<dyn Storage>,
+    agent: Option<Agent>,
 }
 
 #[derive(PartialEq, Eq, Debug, Clone, Copy)]
@@ -35,110 +36,73 @@ pub(super) fn split(path: &str) -> (&str, &str) {
     path.rsplit_once('/').unwrap_or(("", path))
 }
 
-impl Store {
-    pub(super) fn is_remote(&self) -> bool {
-        self.remote.is_some()
-    }
+// The common namespace, link checks, and create-vs-replace policy apply equally
+// to both implementations. A backend owns the last check at publication time.
+trait Storage: Send {
+    fn remote(&self) -> bool;
+    fn stat(&self, path: &str) -> Result<Option<Kind>>;
+    fn entries(&self, path: &str) -> Result<Vec<(Option<String>, Kind)>>;
+    fn read_file(&self, path: &str) -> Result<Vec<u8>>;
+    fn publish(&self, path: &str, bytes: &[u8], expected: Option<&str>) -> Result<()>;
+    fn mkdir(&self, path: &str) -> Result<()>;
+    fn remove(&self, path: &str, kind: Kind) -> Result<()>;
+    fn rename(&self, from: &str, to: &str) -> Result<()>;
+}
 
-    pub fn local(root: &Path) -> Result<Self> {
-        ensure!(
-            root.is_absolute() && root.is_dir(),
-            "로컬 작업 폴더를 선택하세요."
-        );
-        Ok(Self {
-            root: root.canonicalize()?,
-            remote: None,
-            agent: None,
-        })
-    }
-
-    pub fn sftp(sftp: Sftp, root: &str) -> Result<Self> {
-        ensure!(
-            root.starts_with('/') && !root.contains('\\'),
-            "서버의 절대경로를 입력하세요."
-        );
-        let root = sftp.realpath(Path::new(root))?;
-        ensure!(sftp.stat(&root)?.is_dir(), "서버 폴더가 없습니다.");
-        Ok(Self {
-            root,
-            remote: Some(sftp),
-            agent: None,
-        })
-    }
-
-    // B53. Probe once on an opted-in site. SFTP-only servers never need a shell.
-    pub fn ssh(session: ssh2::Session, root: &str, enabled: bool) -> Result<Self> {
-        let mut store = Self::sftp(session.sftp()?, root)?;
-        if enabled && store.kind("inn-agent")? == Some(Kind::File) {
-            let site = store
-                .root
-                .to_str()
-                .context("블로그 경로가 UTF-8이 아닙니다.")?;
-            store.agent = Agent::connect(session, site).ok();
-        }
-        Ok(store)
-    }
-
-    // Only the selected root may be absolute. Every child component is checked with lstat.
-    fn absolute(&self, path: &str) -> PathBuf {
-        if self.remote.is_some() {
-            let root = self.root.to_string_lossy();
-            PathBuf::from(format!("{}/{}", root.trim_end_matches('/'), path))
-        } else {
-            self.root.join(path)
-        }
-    }
-
-    fn kind_at(&self, path: &Path) -> Result<Option<Kind>> {
-        if let Some(sftp) = &self.remote {
-            let stat = match sftp.lstat(path) {
-                Ok(stat) => stat,
-                Err(e) if matches!(e.code(), ErrorCode::SFTP(2 | 10)) => return Ok(None),
-                Err(e) => return Err(e.into()),
-            };
-            Ok(Some(if stat.is_dir() {
-                Kind::Directory
-            } else if stat.is_file() {
-                Kind::File
-            } else {
-                Kind::Other
-            }))
-        } else {
-            let meta = match fs::symlink_metadata(path) {
-                Ok(v) => v,
-                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-                Err(e) => return Err(e.into()),
-            };
-            #[cfg(windows)]
-            {
-                use std::os::windows::fs::MetadataExt;
-                if meta.file_attributes() & 0x400 != 0 {
-                    return Ok(Some(Kind::Other));
-                }
-            }
-            Ok(Some(if meta.is_dir() {
-                Kind::Directory
-            } else if meta.is_file() {
-                Kind::File
-            } else {
-                Kind::Other
-            }))
-        }
-    }
-
-    pub(super) fn kind(&self, path: &str) -> Result<Option<Kind>> {
-        if path.is_empty() {
-            return self.kind_at(&self.root);
-        }
+fn checked_kind(storage: &dyn Storage, path: &str) -> Result<Option<Kind>> {
+    if !path.is_empty() {
         validate(path)?;
         for (i, _) in path.match_indices('/') {
-            match self.kind_at(&self.absolute(&path[..i]))? {
+            match storage.stat(&path[..i])? {
                 Some(Kind::Directory) => (),
                 None => return Ok(None),
                 _ => bail!("하위 경로에 파일 또는 링크가 있습니다."),
             }
         }
-        self.kind_at(&self.absolute(path))
+    }
+    storage.stat(path)
+}
+
+impl Store {
+    fn new(storage: impl Storage + 'static) -> Self {
+        Self {
+            storage: Box::new(storage),
+            agent: None,
+        }
+    }
+
+    pub(super) fn is_remote(&self) -> bool {
+        self.storage.remote()
+    }
+
+    pub(super) fn agent(&self) -> Option<&Agent> {
+        self.agent.as_ref()
+    }
+
+    pub fn local(root: &Path) -> Result<Self> {
+        Ok(Self::new(LocalStorage::open(root)?))
+    }
+
+    pub fn sftp(sftp: ssh2::Sftp, root: &str) -> Result<Self> {
+        Ok(Self::new(SftpStorage::open(sftp, root)?))
+    }
+
+    // B53. Negotiate only at connection time and keep SFTP for ordinary files.
+    pub fn ssh(session: ssh2::Session, root: &str, enabled: bool) -> Result<Self> {
+        let storage = SftpStorage::open(session.sftp()?, root)?;
+        let agent = if enabled && checked_kind(&storage, "inn-agent")? == Some(Kind::File) {
+            Agent::connect(session, storage.site_root()?).ok()
+        } else {
+            None
+        };
+        Ok(Self {
+            storage: Box::new(storage),
+            agent,
+        })
+    }
+
+    pub(super) fn kind(&self, path: &str) -> Result<Option<Kind>> {
+        checked_kind(self.storage.as_ref(), path)
     }
 
     pub(super) fn list(&self, path: &str) -> Result<Vec<(String, Kind)>> {
@@ -155,42 +119,17 @@ impl Store {
             self.kind(path)? == Some(Kind::Directory),
             "폴더를 찾지 못했습니다."
         );
-        let dir = self.absolute(path);
         let mut entries = Vec::new();
-        if let Some(sftp) = &self.remote {
-            for (item, stat) in sftp.readdir(&dir)? {
-                let Some(name) = item.file_name().and_then(|n| n.to_str()) else {
-                    ensure!(!strict, "처리할 수 없는 파일 이름입니다.");
-                    continue;
-                };
-                ensure!(
-                    !strict || stat.is_dir() || stat.is_file(),
-                    "링크나 특수 파일이 있는 폴더입니다."
-                );
-                if stat.is_dir() || stat.is_file() {
-                    entries.push((
-                        name.into(),
-                        if stat.is_dir() {
-                            Kind::Directory
-                        } else {
-                            Kind::File
-                        },
-                    ));
-                }
+        for (name, kind) in self.storage.entries(path)? {
+            let Some(name) = name else {
+                ensure!(!strict, "처리할 수 없는 파일 이름입니다.");
+                continue;
+            };
+            if kind == Kind::Other {
+                ensure!(!strict, "링크나 특수 파일이 있는 폴더입니다.");
+                continue;
             }
-        } else {
-            for item in fs::read_dir(&dir)? {
-                let item = item?;
-                let Ok(name) = item.file_name().into_string() else {
-                    ensure!(!strict, "처리할 수 없는 파일 이름입니다.");
-                    continue;
-                };
-                if let Some(kind @ (Kind::File | Kind::Directory)) = self.kind_at(&item.path())? {
-                    entries.push((name, kind));
-                } else {
-                    ensure!(!strict, "링크나 특수 파일이 있는 폴더입니다.");
-                }
-            }
+            entries.push((name, kind));
         }
         Ok(entries)
     }
@@ -204,7 +143,7 @@ impl Store {
     // (for example a dropped SFTP connection) must reach the editor as errors.
     pub(super) fn existing_text(&self, path: &str) -> Result<Option<String>> {
         match self.kind(path)? {
-            Some(Kind::File) => Ok(Some(String::from_utf8(self.read_file(path)?)?)),
+            Some(Kind::File) => Ok(Some(String::from_utf8(self.storage.read_file(path)?)?)),
             None => Ok(None),
             _ => bail!("일반 파일이 아닙니다. {path}"),
         }
@@ -215,37 +154,20 @@ impl Store {
             self.kind(path)? == Some(Kind::File),
             "일반 파일이 아닙니다. {path}"
         );
-        self.read_file(path)
+        self.storage.read_file(path)
     }
 
-    fn read_file(&self, path: &str) -> Result<Vec<u8>> {
-        let full = self.absolute(path);
-        if let Some(sftp) = &self.remote {
-            let mut data = Vec::new();
-            sftp.open(&full)?.read_to_end(&mut data)?;
-            Ok(data)
-        } else {
-            Ok(fs::read(full)?)
-        }
-    }
-
-    fn prepare(&self, path: &str) -> Result<PathBuf> {
+    fn prepare(&self, path: &str) -> Result<()> {
         validate(path)?;
         for (i, _) in path.match_indices('/') {
-            let dir = self.absolute(&path[..i]);
-            match self.kind_at(&dir)? {
-                None => {
-                    if let Some(sftp) = &self.remote {
-                        sftp.mkdir(&dir, 0o755)?;
-                    } else {
-                        fs::create_dir(&dir)?;
-                    }
-                }
+            let dir = &path[..i];
+            match self.storage.stat(dir)? {
+                None => self.storage.mkdir(dir)?,
                 Some(Kind::Directory) => (),
                 _ => bail!("대상 경로에 파일 또는 링크가 있습니다."),
             }
         }
-        Ok(self.absolute(path))
+        Ok(())
     }
 
     pub(super) fn vacant(&self, path: &str) -> Result<()> {
@@ -256,40 +178,63 @@ impl Store {
         Ok(())
     }
 
-    // Write a sibling first. Do the last comparison immediately before publishing it.
     pub(super) fn write(&self, path: &str, bytes: &[u8], expected: Option<&str>) -> Result<()> {
-        let full = if expected.is_some() {
-            // B53. A cached base must never recreate a directory removed by another editor.
-            ensure!(self.kind(path)? == Some(Kind::File), super::Conflict);
-            self.absolute(path)
+        if expected.is_some() {
+            // B53. A cached base must never recreate a removed directory.
+            ensure!(self.kind(path)? == Some(Kind::File), Conflict);
         } else {
-            self.prepare(path)?
+            self.prepare(path)?;
+        }
+        self.storage.publish(path, bytes, expected)
+    }
+
+    // B53. Check a cached document with a digest only when supported. Without
+    // an agent both reads and preconditions still check the actual bytes.
+    pub(super) fn confirmed(
+        &self,
+        path: &str,
+        cached: Option<Snapshot>,
+        expected: Option<&str>,
+    ) -> Result<Option<Snapshot>> {
+        let (Some(agent), Some(snapshot)) = (&self.agent, cached) else {
+            return Ok(None);
         };
-        if let Some(sftp) = &self.remote {
-            return crate::sftp_file::write_checked(sftp, &full, bytes, expected, 0o644);
+        if expected.is_some_and(|hash| hash != snapshot.revision) {
+            return Ok(None);
         }
-        let mut tmp = tempfile::NamedTempFile::new_in(full.parent().context("폴더 누락")?)?;
-        tmp.write_all(bytes)?;
-        if expected.is_some() {
-            ensure!(self.kind_at(&full)? == Some(Kind::File), super::Conflict);
-            let permissions = fs::metadata(&full)?.permissions();
-            ensure!(!permissions.readonly(), "읽기 전용 파일입니다.");
-            tmp.as_file().set_permissions(permissions)?;
-        }
-        tmp.as_file().sync_all()?;
-        match expected {
-            Some(old) => ensure!(
-                self.existing_text(path)?.as_deref() == Some(old),
-                super::Conflict
-            ),
-            None => self.vacant(path)?,
-        }
-        if expected.is_some() {
-            tmp.persist(full)?;
+        let hash = agent.hash(path)?;
+        ensure!(expected.is_none_or(|value| hash == value), Conflict);
+        Ok((hash == snapshot.revision).then_some(snapshot))
+    }
+
+    pub(super) fn ensure_unchanged(&self, path: &str, base: &Snapshot) -> Result<()> {
+        if let Some(agent) = &self.agent {
+            ensure!(agent.hash(path)? == base.revision, Conflict);
         } else {
-            tmp.persist_noclobber(full)?;
+            ensure!(
+                self.existing_text(path)?.as_deref() == Some(base.text.as_ref()),
+                Conflict
+            );
         }
         Ok(())
+    }
+
+    pub(super) fn update(
+        &self,
+        path: &str,
+        base: &Snapshot,
+        target: &str,
+        text: &str,
+        edits: Vec<Edit>,
+    ) -> Result<()> {
+        if base.text.as_ref() == text {
+            self.ensure_unchanged(path, base)
+        } else if let Some(agent) = &self.agent {
+            // A lost response can mean the patch was applied. Never retry a full upload.
+            agent.patch(path, &base.revision, target, edits)
+        } else {
+            self.write(path, text.as_bytes(), Some(&base.text))
+        }
     }
 
     // B47. Only remove individual checked files and empty directories.
@@ -298,26 +243,17 @@ impl Store {
             !path.is_empty() && self.kind(path)? == Some(kind),
             "파일이나 폴더가 변경되었습니다."
         );
-        let full = self.absolute(path);
-        match (kind, &self.remote) {
-            (Kind::Directory, Some(sftp)) => sftp.rmdir(&full)?,
-            (Kind::File, Some(sftp)) => sftp.unlink(&full)?,
-            (Kind::Directory, None) => fs::remove_dir(full)?,
-            (Kind::File, None) => fs::remove_file(full)?,
-            (Kind::Other, _) => bail!("링크나 특수 파일은 삭제할 수 없습니다."),
-        }
-        Ok(())
+        ensure!(
+            kind != Kind::Other,
+            "링크나 특수 파일은 삭제할 수 없습니다."
+        );
+        self.storage.remove(path, kind)
     }
 
     pub(super) fn mkdir(&self, path: &str) -> Result<()> {
         self.vacant(path)?;
-        let full = self.prepare(path)?;
-        if let Some(sftp) = &self.remote {
-            sftp.mkdir(&full, 0o755)?;
-        } else {
-            fs::create_dir(full)?;
-        }
-        Ok(())
+        self.prepare(path)?;
+        self.storage.mkdir(path)
     }
 
     pub(super) fn rename(&self, from: &str, to: &str) -> Result<()> {
@@ -326,13 +262,7 @@ impl Store {
             "이동할 경로가 없습니다."
         );
         self.vacant(to)?;
-        let dest = self.prepare(to)?;
-        let src = self.absolute(from);
-        if let Some(sftp) = &self.remote {
-            sftp.rename(&src, &dest, Some(RenameFlags::empty()))?;
-        } else {
-            fs::rename(src, dest)?;
-        }
-        Ok(())
+        self.prepare(to)?;
+        self.storage.rename(from, to)
     }
 }

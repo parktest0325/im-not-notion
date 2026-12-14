@@ -1,6 +1,6 @@
 // B43, CMS-06/08. Preserve front matter when updating a field or inserting an image.
 import { isMap, isScalar, isSeq, parseDocument } from "yaml";
-import { WorkspaceProfile } from "../types/generated";
+import { PostField } from "../types/generated";
 
 type Kind = "text" | "tags" | "number" | "date" | "visibility" | "boolean";
 export interface Field {
@@ -55,31 +55,25 @@ export function imageChange(text: string, from: number, to: number, link: string
   return { from: start, to: end, insert: prefix + "![](" + link + ")" + suffix };
 }
 
-const title: Field = { key: "title", label: "제목", kind: "text" };
-const tags: Field = { key: "tags", label: "태그", kind: "tags", hint: "쉼표로 구분" };
+// B54. Rust chooses the fields for this document. Only presentation lives here.
+// The dictionary must handle every generated field, including read-only ones.
+const inputs: Record<PostField, Field | null> = {
+  [PostField.Title]: { key: "title", label: "제목", kind: "text" },
+  [PostField.Date]: { key: "date", label: "작성일", kind: "date" },
+  [PostField.Timestamp]: { key: "date", label: "작성일", kind: "text", hint: "기존 시간대와 시각 유지" },
+  [PostField.Draft]: { key: "draft", label: "초안", kind: "boolean" },
+  [PostField.Visibility]: { key: "visibility", label: "공개 범위", kind: "visibility" },
+  [PostField.Protected]: { key: "protected", label: "공통 비밀번호 사용", kind: "boolean" },
+  [PostField.Tags]: { key: "tags", label: "태그", kind: "tags", hint: "쉼표로 구분" },
+  [PostField.Description]: { key: "description", label: "설명", kind: "text" },
+  [PostField.Category]: { key: "category", label: "카테고리", kind: "text", hint: "예) 개발/Rust" },
+  [PostField.Series]: { key: "series", label: "시리즈", kind: "text" },
+  [PostField.SeriesOrder]: { key: "series_order", label: "시리즈 순서", kind: "number" },
+  [PostField.Id]: null,
+};
 
-export function fields(profile: WorkspaceProfile, path: string): Field[] {
-  if (profile === WorkspaceProfile.Markdown) return [];
-  if (profile === WorkspaceProfile.Hugo) {
-    return [
-      title, { key: "date", label: "작성일", kind: "text", hint: "기존 시간대와 시각 유지" },
-      { key: "draft", label: "초안", kind: "boolean" }, tags,
-    ];
-  }
-  const base: Field[] = [
-    title, { key: "date", label: "작성일", kind: "date" },
-    { key: "visibility", label: "공개 범위", kind: "visibility" },
-    { key: "protected", label: "공통 비밀번호 사용", kind: "boolean" }, tags,
-    { key: "description", label: "설명", kind: "text" },
-  ];
-  if (!path.startsWith("projects/")) {
-    base.push(
-      { key: "category", label: "카테고리", kind: "text", hint: "예) 개발/Rust" },
-      { key: "series", label: "시리즈", kind: "text" },
-      { key: "series_order", label: "시리즈 순서", kind: "number" },
-    );
-  }
-  return base;
+export function fields(keys: PostField[]): Field[] {
+  return keys.map(key => inputs[key]).filter((field): field is Field => !!field);
 }
 
 export function header(text: string) {

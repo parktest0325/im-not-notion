@@ -1,0 +1,207 @@
+"""B54, CMS-21. Use only disposable content and loopback in the release WebView."""
+import json
+import os
+import threading
+
+from playwright.sync_api import expect, sync_playwright
+
+from loopback_sftp import Account, fixture
+from windows_editor import BINARY, editor, seed, test_workspace
+
+
+class Tools:
+    """Respond to known fixture messages only. Never start a shell or Hugo server."""
+
+    def __init__(self, root):
+        self.root = root
+        self.created = []
+        self.terminal_closed = threading.Event()
+        self.errors = []
+
+    def account(self):
+        test = self
+
+        class Site(Account):
+            def check_channel_pty_request(self, channel, term, width, height, *rest):
+                return term == b"xterm-256color" and width > 0 and height > 0
+
+            def check_channel_shell_request(self, channel):
+                threading.Thread(target=test.terminal, args=(channel,), daemon=True).start()
+                return True
+
+            def check_channel_exec_request(self, channel, command):
+                if command == b"echo $HOME":
+                    reply = b"/site\n"
+                else:
+                    names = ("blog/new_file.md", "blog/new_file_1.md", "blog/new_folder/_index.md")
+                    allowed = {f"cd '/site' ; hugo new '{name}'".encode(): name for name in names}
+                    if command not in allowed:
+                        return False
+                    name = allowed[command]
+                    target = test.root / "site/content" / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with target.open("x", encoding="utf8") as file:
+                        file.write("---\ntitle: Fixture\ndraft: true\n---\nSection file\n")
+                    test.created.append(name)
+                    reply = b"created\n"
+                threading.Thread(target=test.reply, args=(channel, reply), daemon=True).start()
+                return True
+
+        return Site()
+
+    def reply(self, channel, data):
+        try:
+            channel.sendall(data)
+            channel.send_exit_status(0)
+        except Exception as error:
+            self.errors.append(error)
+        finally:
+            channel.close()
+
+    def terminal(self, channel):
+        try:
+            channel.settimeout(10)
+            channel.sendall(b"INN-test-terminal\r\n")
+            while data := channel.recv(128):
+                if b"\x04" in data:
+                    self.terminal_closed.set()
+                    break
+        except Exception as error:
+            self.errors.append(error)
+        finally:
+            channel.close()
+
+
+def buttons(ui, remote=False, registered=False):
+    for name, enabled in (("터미널", remote), ("원격 파일 탐색기", remote),
+                          ("플러그인", registered), ("Hugo 재시작", registered)):
+        expect(ui.button(name)).to_be_enabled(enabled=enabled)
+
+
+def properties(ui, kind):
+    ui.button("글 속성").click()
+    panel = ui.page.locator("aside[aria-label='글 속성']")
+    expect(panel).to_be_visible()
+    expect(panel.get_by_label("작성일", exact=True)).to_have_attribute("type", "text" if kind == "hugo" else "date")
+    expect(panel.get_by_label("초안", exact=True)).to_have_count(int(kind == "hugo"))
+    expect(panel.get_by_label("시리즈", exact=True)).to_have_count(int(kind == "post"))
+    expect(panel.get_by_role("combobox", name="공개 범위", exact=True)).to_have_count(int(kind != "hugo"))
+    ui.button("글 속성").click()
+    ui.page.locator(".cm-content").press("Escape")
+    expect(ui.page.locator(".preview-body")).to_be_visible()
+
+
+def switch_during_restart(ui):
+    """Mock only the two process commands. No server is restarted by this test."""
+    ui.page.evaluate("""() => {
+        const original = window.fetch.bind(window);
+        window.rebootRequests = [];
+        window.fetch = (resource, init) => {
+            const url = new URL(resource instanceof Request ? resource.url : resource, location.href);
+            if (url.hostname === 'ipc.localhost' && ['/restart_server', '/check_server'].includes(url.pathname)) {
+                window.rebootRequests.push({name: url.pathname, scoped: !!JSON.parse(init.body).id});
+                return Promise.resolve(new Response("null", {
+                    headers: {'Content-Type': 'application/json', 'Tauri-Response': 'ok'}
+                }));
+            }
+            return original(resource, init);
+        };
+    }""")
+    ui.button("Hugo 재시작").click()
+    ui.button("Yes").click()
+    expect(ui.page.get_by_text("Server starting...", exact=True)).to_be_visible()
+    ui.choose("innk")
+    ui.connected("innk")
+    buttons(ui)
+    # Let the old 3 s status timer expire so we can detect a stray follow-up.
+    ui.page.wait_for_timeout(3150)
+    assert ui.page.evaluate("window.rebootRequests") == [{"name": "/restart_server", "scoped": True}]
+
+
+def check(ui, folder, port, legacy_port, remote, legacy):
+    ui.connected("innk")
+    buttons(ui)
+    ui.item("entry.md").click()
+    properties(ui, "post")
+    ui.item("projects").click()
+    ui.item("projects/tool.md").click()
+    properties(ui, "project")
+    ui.choose("Hugo")
+    ui.connected("Hugo")
+    buttons(ui)
+    ui.item("entry.md").click()
+    properties(ui, "hugo")
+    expect(ui.tree.get_by_role("button", name="이동·이름 변경")).to_be_visible()
+    ui.register("개발 서버", port)
+    buttons(ui, remote=True)
+    ui.button("터미널").click()
+    term = ui.page.locator(".terminal-popup")
+    expect(term.locator(".xterm-rows")).to_contain_text("INN-test-terminal")
+    term.get_by_role("button", name="닫기").click()
+    expect(term.locator(".terminal-container")).to_have_count(0)
+    assert remote.terminal_closed.wait(timeout=2)
+    remote.terminal_closed.clear()
+    ui.button("터미널").click()
+    expect(term.locator(".xterm-rows")).to_contain_text("INN-test-terminal")
+    # The first window's 1 s fallback must not close this new terminal.
+    ui.page.wait_for_timeout(1150)
+    expect(term.locator(".terminal-container")).to_be_visible()
+    term.get_by_role("button", name="닫기").click()
+    expect(term.locator(".terminal-container")).to_have_count(0)
+    assert remote.terminal_closed.wait(timeout=2)
+    ui.button("원격 파일 탐색기").click()
+    explorer = ui.page.get_by_role("dialog", name="File explorer")
+    expect(explorer.get_by_role("row").filter(has_text="config.toml")).to_be_visible()
+    explorer.get_by_role("button", name="✕", exact=True).click()
+    ui.button("새 글").click()
+    dialog = ui.page.get_by_role("dialog", name="새 글")
+    dialog.get_by_label("제목").fill("원격 생성")
+    dialog.get_by_label("파일 경로").fill("made")
+    ui.button("만들기").click()
+    expect(ui.selected).to_have_attribute("title", "/made.md")
+    post = folder / "remote/site/content/made.md"
+    assert "visibility: draft" in post.read_text(encoding="utf8")
+    ui.register("기존 서버", legacy_port)
+    buttons(ui, remote=True, registered=True)
+    ui.button("플러그인").click()
+    expect(ui.page.get_by_role("heading", name="Plugins")).to_be_visible()
+    ui.page.locator(".popup-close").click()
+    expect(ui.tree.get_by_role("button", name="이동·이름 변경")).to_have_count(0)
+    for path in ("blog/new_file.md", "blog/new_file_1.md", "blog/new_folder/_index.md"):
+        ui.button("새 폴더" if path.endswith("_index.md") else "새 글").click()
+        expect(ui.selected).to_have_attribute("title", "/" + path)
+        expect(ui.page.locator(".preview-body")).to_contain_text("Section file")
+        assert legacy.created[-1] == path
+    expect(ui.button("Hide")).to_have_count(0)
+    ui.item("blog/new_file_1.md").click(button="right")
+    ui.button("삭제").click()
+    ui.button("삭제").click()
+    expect(ui.item("blog/new_file_1.md")).to_have_count(0)
+    assert not (legacy.root / "site/content/blog/new_file_1.md").exists()
+    assert (legacy.root / "site/content/blog/new_file.md").is_file()
+    switch_during_restart(ui)
+
+
+def main():
+    if os.name != "nt" or not BINARY.is_file():
+        raise SystemExit("Build the Windows release first.")
+    with test_workspace() as folder:
+        seed(folder)
+        project = folder / "innk/content/projects/tool.md"
+        project.parent.mkdir()
+        project.write_text("---\ntitle: Project\nvisibility: draft\n---\nTool", encoding="utf8")
+        remote, legacy = Tools(folder / "remote"), Tools(folder / "legacy")
+        binding = legacy.root / ".inn_server_config.json"
+        data = json.loads(binding.read_text(encoding="utf8"))
+        data["cms_config"]["hugo_config"]["hugo_cmd_path"] = "hugo"
+        binding.write_text(json.dumps(data), encoding="utf8")
+        with fixture(remote.root, account=remote.account) as port, \
+                fixture(legacy.root, account=legacy.account) as legacy_port, sync_playwright() as pw:
+            with editor(pw, folder) as ui:
+                check(ui, folder, port, legacy_port, remote, legacy)
+            assert not remote.errors and not legacy.errors, (remote.errors, legacy.errors)
+    print("B54 Windows OK - fields, connection tools, terminal I/O, remote listing, creation, sections, timer cleanup")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,6 +1,7 @@
 import { getContext, setContext, onDestroy } from "svelte";
 import { writable } from "svelte/store";
 import { workspaceApi } from "./api";
+import { serverTools } from "./serverTools";
 import { createContentTree } from "./contentTree";
 import type { WorkspaceDocument, OpenedWorkspace } from "../types/generated";
 
@@ -18,6 +19,7 @@ export function provideSession({ site, plugin_local_path }: OpenedWorkspace) {
     site,
     tree,
     pluginPath: plugin_local_path,
+    tools: serverTools(site.id),
     api,
     current,
     dirty,
@@ -31,10 +33,4 @@ export function provideSession({ site, plugin_local_path }: OpenedWorkspace) {
 
 export function session() {
   return getContext<ReturnType<typeof provideSession>>(key);
-}
-
-export function hugoTree() {
-  const { site, tree } = session();
-  if (!site.hugo_tools) throw new Error("등록된 Hugo 사이트에만 섹션 트리가 있습니다.");
-  return tree;
 }

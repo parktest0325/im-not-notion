@@ -1,36 +1,52 @@
 <script lang="ts">
   import Popup from "../component/Popup.svelte";
   import PluginResultPopup from "./PluginResultPopup.svelte";
-  import { invoke } from "@tauri-apps/api/core";
+  import { session } from "../workspace/session";
   import { addToast } from "../stores";
+  import { onDestroy } from "svelte";
+
+  const { tools } = session();
   export let show: boolean;
   export let closeReboot: () => void;
 
   let showError = false;
   let errorBody = "";
 
-  function sleep(ms: number) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+  // B54. A delayed status check belongs to the workspace that restarted Hugo.
+  let disposed = false;
+  let timer: number | undefined;
+  let restarting = false;
+  onDestroy(() => {
+    disposed = true;
+    window.clearTimeout(timer);
+  });
+
+  async function checkServer() {
+    try {
+      await tools.checkServer();
+      if (!disposed) addToast("Server is running.", "success");
+    } catch (error) {
+      if (disposed) return;
+      errorBody = String(error);
+      showError = true;
+      addToast("Server failed to start.");
+    } finally {
+      restarting = false;
+    }
   }
 
   async function handleReboot() {
+    if (restarting) return;
+    restarting = true;
     try {
-      await invoke("kill_server");
-      await invoke("start_server");
+      await tools.restart();
+      if (disposed) return;
       addToast("Server starting...", "success");
       closeReboot();
-
-      // Wait for hugo to start, then verify
-      await sleep(3000);
-      try {
-        await invoke("check_server");
-        addToast("Server is running.", "success");
-      } catch (nohupContent) {
-        errorBody = String(nohupContent);
-        showError = true;
-        addToast("Server failed to start.");
-      }
+      timer = window.setTimeout(checkServer, 3000);
     } catch (error) {
+      if (disposed) return;
+      restarting = false;
       console.error("Failed to reboot the server:", error);
       addToast("Failed to reboot server.");
       closeReboot();
@@ -44,6 +60,7 @@
   <div class="flex justify-end space-x-2 mt-4">
     <button
       class="btn-danger font-bold py-2 px-4 rounded"
+      disabled={restarting}
       on:click={handleReboot}>Yes</button>
     <button
       class="btn-cancel font-bold py-2 px-4 rounded"

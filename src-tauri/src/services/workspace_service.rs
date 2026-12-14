@@ -2,7 +2,7 @@
 use super::{config_service, ssh_service::workspace_session};
 use crate::local_preview::resolve_folder;
 use crate::types::config::{
-    cms_config::{HugoConfig, InnkConfig, SiteEngine},
+    cms_config::{InnkConfig, SiteEngine},
     AppConfig,
 };
 use anyhow::{ensure, Context, Result};
@@ -42,7 +42,6 @@ pub struct OpenedWorkspace {
     pub site: WorkspaceInfo,
     pub root: String,
     pub shortcuts: HashMap<String, Vec<String>>,
-    pub hugo: Option<HugoConfig>,
     pub plugin_local_path: String,
 }
 
@@ -54,7 +53,7 @@ pub fn search(
     tags: &[String],
     all: bool,
 ) -> Result<Vec<WorkspaceMatch>> {
-    if workspace.info.hugo_tools && !workspace.info.agent {
+    if workspace.uses_sections() && !workspace.info.agent {
         if let Ok(results) = super::ssh_service::search_content(query, tags, all) {
             return Ok(results);
         }
@@ -92,7 +91,6 @@ pub fn open_server(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
             site: workspace.info.clone(),
             root: root.to_string_lossy().into_owned(),
             shortcuts: local.shortcuts.clone(),
-            hugo: None,
             plugin_local_path: String::new(),
         };
         (workspace, opened)
@@ -106,11 +104,10 @@ pub fn open_server(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
 fn open_remote(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
     let active = config_service::connect_saved_server(server_id)?;
     let site = active.cms_config;
-    let (mut workspace, root, hugo) = match site.engine {
+    let (mut workspace, root) = match site.engine {
         SiteEngine::Innk => (
             open_innk(&site.innk_config, site.use_agent)?,
             site.innk_config.base_path,
-            None,
         ),
         SiteEngine::Hugo => {
             ensure!(
@@ -119,27 +116,22 @@ fn open_remote(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
             );
             let hugo = site.hugo_config;
             let store = Store::ssh(workspace_session()?, &hugo.base_path, site.use_agent)?;
-            (
-                Workspace::configured_hugo(store, &hugo.hidden_path, &hugo.image_path)?,
-                hugo.base_path.clone(),
-                Some(hugo),
-            )
+            let mut workspace =
+                Workspace::configured_hugo(store, &hugo.hidden_path, &hugo.image_path)?;
+            workspace.set_site_url(&hugo.url);
+            (workspace, hugo.base_path)
         }
     };
-    if let Some(binding) = &hugo {
-        workspace.set_site_url(&binding.url);
-    }
     workspace.info.server_id = Some(server_id.into());
     let opened = OpenedWorkspace {
         site: workspace.info.clone(),
         root,
         shortcuts: active.shortcuts,
-        plugin_local_path: if hugo.is_some() {
+        plugin_local_path: if workspace.info.capabilities.plugins {
             active.plugin_local_path
         } else {
             String::new()
         },
-        hugo,
     };
     Ok((workspace, opened))
 }
@@ -309,8 +301,19 @@ mod tests {
         assert_eq!(config.active_server, "hugo");
         assert!(open_server("missing").is_err());
         let (legacy, info) = open_server("hugo")?;
-        assert!(info.site.hugo_tools);
-        assert_eq!(info.hugo.unwrap().content_paths, ["blog"]);
+        // B54. The UI receives resolved capabilities, not the server configuration.
+        let caps = &info.site.capabilities;
+        assert_eq!(caps.section_index.as_deref(), Some("_index.md"));
+        assert!(
+            caps.plugins
+                && caps.server_restart
+                && caps.sync_images
+                && caps.terminal
+                && caps.file_explorer
+        );
+        assert!(!caps.image_sizes && caps.hidden_dir.is_none());
+        assert!(serde_json::to_value(&info)?.get("hugo").is_none());
+        assert_eq!(config_service::get_hugo_config()?.content_paths, ["blog"]);
         assert_eq!(legacy.read("blog/same.md")?.text, "Hugo");
         // B46. The fixture exposes SFTP but explicitly denies shell requests.
         let matches = search(&legacy, "Hugo", &[], false)?;
@@ -319,7 +322,14 @@ mod tests {
             .any(|m| m.file_path == "blog/same.md" && !m.is_hidden));
 
         // CMS-08, B43. Legacy sites may omit both image_path and hidden_path.
-        use crate::services::file_service::{move_content, sync_pasted_refs};
+        use crate::services::{file_service::sync_pasted_refs, tree_service::with_tree};
+        with_tree(&legacy, |tree| {
+            let list = tree.list("")?;
+            assert_eq!(list[0].name, "blog");
+            assert!(list[0].children.contains_key("same.md"));
+            assert!(tree.list("blog").is_err());
+            Ok(())
+        })?;
         let post = legacy.create("blog/old name.md", "Hugo images")?;
         let url = legacy.attach(&post.path, &post.revision, b"\x89PNG\r\n\x1a\n")?;
         let sample = format!("![pic]({url}#center)");
@@ -327,7 +337,9 @@ mod tests {
         legacy.save(&post.path, &post.revision, text)?;
         let copied = sync_pasted_refs(&legacy, "/blog/second.md", &sample)?;
         assert!(copied.starts_with("![pic](/blog/second.md/"));
-        move_content(&legacy, "/blog/old name.md", "/blog/new #1.md")?;
+        with_tree(&legacy, |tree| {
+            tree.move_entry("blog/old name.md", "blog/new #1.md", false, None)
+        })?;
         let moved = legacy.read("blog/new #1.md")?;
         let new_url = url.replace("old%20name", "new%20%231");
         assert!(moved.text.contains(&format!("({new_url}#center)")));
@@ -335,7 +347,10 @@ mod tests {
             .image(&moved.path, &new_url)?
             .starts_with("data:image/png;"));
         // The test server refuses the second rewrite. The first and both paths must recover.
-        assert!(move_content(&legacy, "/blog/group", "/blog/retry").is_err());
+        assert!(with_tree(&legacy, |tree| {
+            tree.move_entry("blog/group", "blog/retry", true, None)
+        })
+        .is_err());
         for file in ["a", "blocked"] {
             let restored = legacy.read(&format!("blog/group/{file}.md"))?;
             assert!(restored.text.contains("/blog/group/"));
@@ -345,8 +360,20 @@ mod tests {
 
         let (workspace, info) = open_server("innk")?;
         assert_eq!(info.site.profile, WorkspaceProfile::Innk);
-        assert!(!info.site.hugo_tools && info.hugo.is_none());
+        let caps = &info.site.capabilities;
+        assert!(caps.terminal && caps.file_explorer && caps.image_sizes);
+        assert!(!caps.plugins && !caps.server_restart && !caps.sync_images);
+        assert!(caps.section_index.is_none() && caps.hidden_dir.is_none());
         assert_eq!(workspace.read("blog/same.md")?.text, "innk");
+        with_tree(&workspace, |tree| {
+            assert!(tree.list("blog")?.iter().any(|item| item.name == "same.md"));
+            tree.create("blog/demo.md", false, Some("B54"))?;
+            let doc = workspace.read("blog/demo.md")?;
+            tree.move_entry(&doc.path, "blog/test.md", false, Some(&doc.revision))?;
+            tree.remove("blog/test.md", false, Some(&doc.revision))?;
+            assert!(workspace.read("blog/test.md").is_err());
+            Ok(())
+        })?;
         assert!(config_service::get_hugo_config().is_err());
         assert!(crate::services::setup_service::validate_hugo_project("/site").is_err());
         assert!(crate::services::plugin_service::list_all_plugins("", false).is_err());

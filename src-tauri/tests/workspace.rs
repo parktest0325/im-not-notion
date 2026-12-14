@@ -613,3 +613,87 @@ fn b53_edits_generated_metadata_and_deleted_parent() {
     assert!(error.is::<Conflict>());
     assert!(!path.exists());
 }
+
+// B54, CMS-21. Metadata selection is a server contract, including when two
+// layouts share the same disk backend. Never leak a site config to the editor.
+#[test]
+fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::Result<()> {
+    use im_not_notion::workspace::{PostField::*, WorkspaceCapabilities};
+    let (root, innk) = site();
+    fs::write(root.path().join("hugo.toml"), "contentDir = 'articles'\n")?;
+    let hugo = Workspace::discover(Store::local(root.path())?, Some("hugo.toml"))?;
+    let plain = Workspace::open(Store::local(root.path())?, Markdown, None)?;
+    let post = innk.create("note.md", "A")?;
+    let project = innk.create("projects/tool.md", "B")?;
+    let page = hugo.create("z.md", "C")?;
+    let note = plain.create("readme.md", "D")?;
+    assert_eq!(
+        post.fields,
+        [
+            Title,
+            Date,
+            Visibility,
+            Protected,
+            Tags,
+            Description,
+            Category,
+            Series,
+            SeriesOrder,
+            Id
+        ]
+    );
+    assert_eq!(
+        project.fields,
+        [Title, Date, Visibility, Protected, Tags, Description, Id]
+    );
+    assert_eq!(page.fields, [Title, Timestamp, Draft, Tags]);
+    assert!(note.fields.is_empty());
+    assert_eq!(note.text, "# D\n\n");
+    assert!(page.text.contains("draft: true"));
+    assert!(!project.text.contains("id: "));
+    assert!(post.text.contains("visibility: draft"));
+    assert_eq!(serde_json::to_value(&post)?["fields"][8], "series_order");
+    let saved = innk.save(&post.path, &post.revision, format!("{}본문", post.text))?;
+    assert_eq!(saved.fields, post.fields);
+    assert_eq!(innk.read(&post.path)?.fields, post.fields);
+    assert_eq!(
+        innk.info.capabilities,
+        WorkspaceCapabilities {
+            image_sizes: true,
+            ..Default::default()
+        }
+    );
+    for workspace in [&hugo, &plain] {
+        assert_eq!(
+            workspace.info.capabilities,
+            WorkspaceCapabilities::default()
+        );
+        assert!(!workspace.info.remote && !workspace.info.agent);
+        assert!(workspace.toggle_hugo_hidden("z.md", false).is_err());
+        assert!(workspace.hugo_sections(&[], 1).is_err());
+        assert!(workspace.copy_hugo_images("z.md", &[]).is_err());
+    }
+    Ok(())
+}
+
+// B54. No section index is ever movable into the hidden directory.
+#[test]
+fn b54_registered_layout_keeps_its_index_and_normalizes_the_hidden_directory() -> anyhow::Result<()>
+{
+    let folder = tempdir()?;
+    let root = folder.path();
+    fs::create_dir_all(root.join("content/posts"))?;
+    fs::write(root.join("content/posts/_index.md"), "# Section")?;
+    fs::write(root.join("content/posts/post.md"), "Post")?;
+    let site = Workspace::configured_hugo(Store::local(root)?, "/hidden/", "")?;
+    let caps = &site.info.capabilities;
+    assert_eq!(caps.hidden_dir.as_deref(), Some("hidden"));
+    assert_eq!(caps.section_index.as_deref(), Some("_index.md"));
+    assert!(!caps.plugins && !caps.server_restart && !caps.terminal && !caps.file_explorer);
+    assert!(site.toggle_hugo_hidden("posts/_index.md", false).is_err());
+    assert!(root.join("content/posts/_index.md").is_file());
+    site.toggle_hugo_hidden("posts/post.md", false)?;
+    assert!(site.read("posts/post.md")?.hidden);
+    assert!(root.join("content/hidden/posts/post.md").is_file());
+    Ok(())
+}

@@ -21,13 +21,13 @@ function readSize(attributes: string) {
   return size;
 }
 
-export function* inlineImages(text: string, innk: boolean): Generator<InlineImage> {
+export function* inlineImages(text: string, imageSizes: boolean): Generator<InlineImage> {
   const image = /!\[([^\]\n]*)\]\(([^)\s]+)(?:[ \t]+"[^"\n]*")?\)/g;
   const attributes = /\{([^{}\n]+)\}/y;
   for (let m; (m = image.exec(text));) {
     const token: InlineImage = { type: "img", from: m.index, raw: m[0], alt: m[1], src: m[2] };
     // Unrecognized suffixes stay in the text, including syntax from other engines.
-    if (innk && text[image.lastIndex] === "{") {
+    if (imageSizes && text[image.lastIndex] === "{") {
       attributes.lastIndex = image.lastIndex;
       const suffix = attributes.exec(text);
       const size = suffix && readSize(suffix[1]);

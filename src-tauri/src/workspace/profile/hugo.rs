@@ -1,5 +1,8 @@
 //! CMS-01/03. Legacy SSH installations provide a binding without a site TOML.
-use super::{read_dir, ImageLayout, Layout, WorkspaceProfile};
+use super::{
+    read_dir, yaml_title_date, BlogEngine, ImageLayout, Layout, PostField, WorkspaceCapabilities,
+    WorkspaceProfile,
+};
 use anyhow::{ensure, Context, Result};
 
 pub fn hugo_image_dir(images: &str) -> &str {
@@ -12,7 +15,7 @@ pub fn hugo_image_dir(images: &str) -> &str {
 pub(super) fn registered(hidden: &str, images: &str) -> Result<Layout> {
     let hidden = hidden.trim_matches('/');
     Ok(Layout {
-        profile: WorkspaceProfile::Hugo,
+        engine: &HugoEngine { registered: true },
         content: "content".into(),
         images: ImageLayout::HugoSections(read_dir(hugo_image_dir(images))?),
         hidden_dir: if hidden.is_empty() {
@@ -40,7 +43,7 @@ pub(super) fn layout(path: &str, table: &toml::Table) -> Result<Layout> {
         "innk 설정입니다. 서버의 사이트 설정을 확인하세요."
     );
     Ok(Layout {
-        profile: WorkspaceProfile::Hugo,
+        engine: &HugoEngine { registered: false },
         content: directory(table, "contentDir", "content")?,
         images: ImageLayout::HugoStatic(directory(table, "staticDir", "static")?),
         config: Some(path.to_string()),
@@ -65,13 +68,45 @@ fn directory(config: &toml::Table, key: &str, default: &str) -> Result<String> {
     }
 }
 
-pub(super) fn draft(common: &str) -> String {
-    format!("---\n{common}draft: true\n---\n\n")
+// B54. A Hugo TOML on disk and a registered Hugo site share the same
+// document rules. Only the registered site has section tools and hooks.
+struct HugoEngine {
+    registered: bool,
+}
+
+impl BlogEngine for HugoEngine {
+    fn profile(&self) -> WorkspaceProfile {
+        WorkspaceProfile::Hugo
+    }
+
+    fn capabilities(&self) -> WorkspaceCapabilities {
+        WorkspaceCapabilities {
+            section_index: self.registered.then(|| "_index.md".to_owned()),
+            plugins: self.registered,
+            server_restart: self.registered,
+            sync_images: self.registered,
+            ..WorkspaceCapabilities::default()
+        }
+    }
+
+    fn fields(&self, _path: &str) -> Vec<PostField> {
+        use PostField::*;
+        vec![Title, Timestamp, Draft, Tags]
+    }
+
+    fn draft(&self, _path: &str, title: &str) -> Result<String> {
+        let common = yaml_title_date(title)?;
+        Ok(format!("---\n{common}draft: true\n---\n\n"))
+    }
+
+    fn page_path(&self, path: &str, text: &str) -> Option<String> {
+        Some(page_path(path, text))
+    }
 }
 
 // B48. Hugo's default pretty URLs. A section index names its folder, while
 // a leaf bundle's slug replaces the last folder, just like a regular filename.
-pub(super) fn page_path(path: &str, text: &str) -> String {
+fn page_path(path: &str, text: &str) -> String {
     let fields = crate::workspace::frontmatter::parse(text);
     let field = |key: &str| {
         let value = fields.as_ref()?.get(key)?.as_str()?.trim();

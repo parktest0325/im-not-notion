@@ -1,5 +1,4 @@
 // B46/B47, CMS-13/14. One sidebar and one set of actions for each opened connection.
-import { invoke } from "@tauri-apps/api/core";
 import { get, writable, type Writable } from "svelte/store";
 import { addToast, isConnected, openTabs, relativeFilePath, renameOpenTabs, selectedCursor } from "../stores";
 import { NodeType, type FileSystemNode, type WorkspaceDocument, type WorkspaceInfo, type WorkspaceMatch } from "../types/generated";
@@ -47,7 +46,12 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   const expanded = writable(new Set<string>());
   const loading = writable(false);
   const changes = writable(0);
-  const sections = site.hugo_tools;
+  // B54. Only the presentation of the result depends on the tree layout.
+  const index = site.capabilities.section_index;
+  const sections = !!index;
+  const sectionOf = (path: string) => sections ? relative(path).split("/")[0] : "";
+  const cursorFor = (path: string) => index && path.endsWith("/" + index)
+    ? parentPath(path) : path;
   let closed = false;
   let generation = 0;
   const cache = new Map<string, FileSystemNode[]>();
@@ -57,12 +61,8 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     if (closed || version !== generation) return;
     let children = cache.get(dir);
     if (!children) {
-      const entries = await api.list(relative(dir));
+      children = await api.list(relative(dir));
       if (closed || version !== generation) return;
-      children = entries.map(item => ({
-        name: item.name, is_hidden: false, children: [],
-        type_: item.directory ? NodeType.Directory : NodeType.File,
-      }));
       cache.set(dir, children);
     }
     for (const child of children) {
@@ -83,7 +83,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     loading.set(true);
     try {
       if (sections) {
-        const data = await invoke<FileSystemNode[]>("get_file_tree", { id: site.id });
+        const data = await api.list("");
         if (version !== generation) return;
         const valid = new Set<string>();
         walk(data, "/", (node, path) => { if (node.type_ === NodeType.File) valid.add(path); });
@@ -101,7 +101,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     } catch (error) {
       if (version !== generation) return;
       if (site.remote) {
-        const connected = await invoke<boolean>("check_connection").catch(() => false);
+        const connected = await api.connected().catch(() => false);
         if (version !== generation) return;
         isConnected.set(connected);
       }
@@ -153,9 +153,22 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     finally { busy.set(false); }
   }
 
-  async function document(path: string) {
+  async function revisionFor(path: string, directory: boolean) {
+    // Folder and section operations work on paths. Direct post operations
+    // also need the original revision, including when the post is not open.
+    if (directory || sections) return undefined;
     const opened = get(current);
-    return opened?.path === relative(path) ? opened : api.read(relative(path));
+    const name = relative(path);
+    return opened?.path === name ? opened.revision : (await api.read(name)).revision;
+  }
+
+  async function create(path: string, directory: boolean, title?: string) {
+    const result = await write(() => api.create(path, directory, title));
+    const next = "/" + result;
+    reveal(next);
+    selectedCursor.set(cursorFor(next));
+    if (!directory || index) relativeFilePath.set(next);
+    await refreshList();
   }
 
   function isDirectory(path: string) {
@@ -176,9 +189,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     const folder = get(current)?.path === relative(src) ? false : isDirectory(src);
     if (below(dst, src)) throw new Error("자기 폴더 아래로 이동할 수 없습니다.");
     await write(async () => {
-      if (sections) await invoke("move_file_or_folder", { id: site.id, src, dst });
-      else if (folder) await api.moveFolder(relative(src), relative(dst));
-      else await api.move(await document(src), relative(dst));
+      await api.move(relative(src), relative(dst), folder, await revisionFor(src, folder));
     });
     // MainContent rejects navigation while a save/move is in progress. Publish
     // both path and tab changes together after releasing that lock.
@@ -194,8 +205,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
 
   async function remove(path: string, directory: boolean) {
     await write(async () => {
-      if (sections) await invoke("remove_file", { id: site.id, path });
-      else await api.remove(relative(path), directory, directory ? undefined : (await document(path)).revision);
+      await api.remove(relative(path), directory, await revisionFor(path, directory));
       expanded.update(set => new Set([...set].filter(dir => !below(dir, path))));
     });
   }
@@ -211,11 +221,10 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   }
 
   return { directoryStructure, expanded, loading, changes, refreshList, expand, expandAll, reveal, canChange,
-    write, move, remove, search, dispose,
-    createHugo: (filePath: string) => write(() => invoke<string>("new_content_for_hugo", { id: site.id, filePath })),
+    create, move, remove, search, dispose, sections, sectionOf, cursorFor,
     // B48. A legacy Hugo hide/show moves the backing file without changing its tab path.
     setHidden: (path: string, state: boolean) => write(async () => {
-      await invoke<void>("toggle_hidden_file", { id: site.id, path, state });
+      await api.setHidden(relative(path), state);
       const doc = get(current);
       if (doc?.path !== relative(path)) return;
       const moved = { ...doc, hidden: !state, page_url: undefined };

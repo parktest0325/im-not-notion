@@ -81,7 +81,7 @@ Hugo 프로젝트 (base_path: /home/user/mysite)
 
 ### 2.1 호출 순서
 
-등록된 Hugo 서버의 수동 저장은 `after_hugo_save`에서 `sync_images_on_save`를 호출한다. 붙여넣기와 이동에서도 같은 `sync_images`와 `sync_refs`로 참조를 처리한다. 한 번의 처리에서 같은 파일을 여러 번 가리켜도 복사나 다운로드는 한 번 시도하고 각 링크의 프래그먼트는 보존한다.
+등록된 Hugo 서버의 수동 저장은 `after_manual_save`에서 `sync_images_on_save`를 호출한다. 붙여넣기와 이동에서도 같은 `sync_images`와 `sync_refs`로 참조를 처리한다. 한 번의 처리에서 같은 파일을 여러 번 가리켜도 복사나 다운로드는 한 번 시도하고 각 링크의 프래그먼트는 보존한다.
 
 ### 2.2 다른 글의 이미지
 
@@ -114,7 +114,7 @@ B53 [inn-agent](../../inn-agent/README.md)를 사용하면 `image_spans`가 Mark
 ### 2.6 실행 흐름
 
 1. `workspace_save`에서 `Workspace::save_edits`가 원본 지문과 숨김 경로를 확인하고 파일을 쓴다.
-2. 등록된 Hugo 서버의 수동 저장인 경우에만 `after_hugo_save`가 이미지 참조를 분석하고 복사나 외부 이미지 다운로드로 링크가 바뀌면 본문을 갱신한다.
+2. 등록된 Hugo 서버의 수동 저장인 경우에만 `after_manual_save`가 이미지 참조를 분석하고 복사나 외부 이미지 다운로드로 링크가 바뀌면 본문을 갱신한다.
 3. 동기화가 성공하면 `AfterFileSave` 훅을 시도한다. `Workspace::read`로 최종 버전을 확인한다. 에이전트에서는 해시가 달라졌을 때만 SFTP로 다시 읽는다. 응답에는 `synced`와 최신 지문을 넣고 제출한 내용과 달라졌을 때만 원문을 포함한다.
 4. `synced`가 거짓이면 글은 저장됐지만 이미지 동기화에 실패한 상태다. 글 쓰기 자체가 실패하면 편집본을 유지하고 오류를 표시한다.
 

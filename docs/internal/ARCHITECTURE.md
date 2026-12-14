@@ -47,6 +47,7 @@
 im-not-notion/
 ├── src/                    # Frontend (Svelte + TypeScript)
 ├── src-tauri/              # Backend (Rust + Tauri 2.x)
+├── inn-agent/              # Optional SSH helper and common protocol
 ├── public/                 # Static assets (SVGs)
 ├── plugins/                # Plugin source (local development)
 ├── docs/                   # Documentation
@@ -71,6 +72,7 @@ src/
 │   ├── WorkspaceHost.svelte, ConnectionMenu.svelte, ConnectionFields.svelte
 │   ├── session.ts           # Editor state scoped to one workspace
 │   ├── api.ts               # IPC via workspace ID and document revision
+│   ├── serverTools.ts       # Commands bound to the opened workspace
 │   ├── PathDialog.svelte    # New files, directories and moves
 │   ├── contentTree.ts       # Shared per-session tree, filters and operations
 │   └── Properties.svelte, frontmatter.ts      # YAML editing by source range
@@ -142,14 +144,21 @@ src-tauri/
     ├── main.rs             # Entry: Tauri builder + IPC handler registration
     ├── lib.rs              # Shared editor library
     ├── sftp_file.rs        # Checked remote replacement for posts and site settings
-    ├── workspace/          # mod.rs, store.rs, assets.rs, profile.rs and profile/{hugo,innk}.rs
+    ├── workspace/
+    │   ├── mod.rs           # Opened site, reads, edits and revision checks
+    │   ├── profile.rs       # BlogEngine, WorkspaceCapabilities and PostField
+    │   ├── profile/         # markdown.rs, hugo.rs and innk.rs
+    │   ├── store.rs         # Common checks, storage and agent selection
+    │   ├── store/           # local.rs and sftp.rs implement Storage
+    │   └── agent.rs         # Optional SSH protocol for B53
     │
     ├── commands/           # Tauri IPC command handlers (frontend에서 invoke)
     │   ├── mod.rs
     │   ├── config_command.rs   # Settings dialog and server connections
     │   ├── workspace_command.rs # Workspace ID, revision checks, file operations
-    │   ├── file_command.rs     # Hugo sections, archetype, move, remove, toggle
-    │   ├── ssh_command.rs      # start_server, kill_server, execute_ssh
+    │   ├── file_command.rs     # Hugo hidden paths, pasted images, plugin downloads
+    │   ├── transfer_command.rs # Remote explorer
+    │   ├── ssh_command.rs      # restart_server, check_server, execute_ssh
     │   ├── setup_command.rs    # check_prerequisites ~ install_theme (10 commands)
     │   ├── pty_command.rs      # start/write/resize/stop PTY
     │   └── plugin_command.rs   # list/install/uninstall/enable/disable/run plugins + cron
@@ -159,7 +168,8 @@ src-tauri/
     │   ├── config_service.rs   # Config load/save (local + remote SFTP)
     │   ├── workspace_service.rs # Saved server ID to opened site
     │   ├── ssh_service.rs      # SSH session singleton (Mutex), channel/SFTP operations
-    │   ├── file_service.rs     # File tree, read/write, image sync, tree merge
+    │   ├── tree_service.rs     # ContentTree, Folders and Sections
+    │   ├── file_service.rs     # Registered Hugo operations and post-save hooks
     │   ├── setup_service.rs    # Hugo installation, site creation, theme install
     │   ├── pty_service.rs      # PTY session management over SSH
     │   └── plugin_service.rs   # Plugin discovery, execution, hooks, cron
@@ -224,11 +234,11 @@ WorkspaceHost
 
 ### 5.2 파일 목록
 
-`contentTree`가 작업별로 목록·펼침 상태·진행 중 요청을 관리한다. 펼친 폴더는 `workspace_list`를 사용한다. 등록한 SSH Hugo는 `get_file_tree`를 통해 공개 섹션과 숨김 폴더를 병합한다. 셸을 사용할 수 없으면 SFTP로 섹션과 검색 결과를 읽는다.
+`contentTree`가 작업별로 목록·펼침 상태·진행 중 요청을 관리한다. `workspace_list`는 [ContentTree](../../src-tauri/src/services/tree_service.rs)에 위임한다. 일반 폴더는 펼친 위치만 읽고 등록한 SSH Hugo는 공개 섹션과 숨김 폴더를 병합한다. 셸을 사용할 수 없으면 SFTP로 섹션과 검색 결과를 읽는다.
 
 ### 5.3 파일 편집과 저장
 
-`workspace_read`는 UTF-8 원문, SHA-256 지문, 숨김 여부와 현재 글의 주소를 반환한다. [탭 줄](../../src/topbar/TopBar.svelte)에 사이트 보기와 글 속성을 표시하고 저장 상태와 코드 줄 바꿈은 하단에 표시한다. CodeMirror 입력과 속성 양식은 같은 버퍼를 갱신한다. 5초 자동 저장과 수동 저장은 `workspace_save`를 사용한다. 등록한 Hugo 사이트의 수동 저장에서만 `after_hugo_save`로 이미지 동기화와 훅을 시도한다. [저장 충돌과 복구](WORKSPACES.md)에 실패 경로가 있다.
+`workspace_read`는 [엔진별 속성 목록](WORKSPACES.md), UTF-8 원문, SHA-256 지문, 숨김 여부와 현재 글의 주소를 반환한다. [탭 줄](../../src/topbar/TopBar.svelte)에 사이트 보기와 글 속성을 표시하고 저장 상태와 코드 줄 바꿈은 하단에 표시한다. CodeMirror 입력과 속성 양식은 같은 버퍼를 갱신한다. 5초 자동 저장과 수동 저장은 `workspace_save`를 사용한다. 등록한 Hugo 사이트의 수동 저장에서만 `after_manual_save`로 이미지 동기화와 훅을 시도한다. [저장 충돌과 복구](WORKSPACES.md)에 실패 경로가 있다.
 
 ### 5.4 숨김과 공개 범위
 

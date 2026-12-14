@@ -35,17 +35,17 @@
 
 ## CMS-14 · B47 파일 트리와 이동
 
-[treeDrag](../../src/sidebar/treeDrag.ts)가 포인터 이동, 자동 펼침과 빈 공간 드롭을 처리한다. [트리](../../src/workspace/contentTree.ts)의 `move`는 파일을 [move_post](../../src-tauri/src/workspace/move_post.rs), 폴더를 [move_directory](../../src-tauri/src/workspace/entries.rs)로 보낸다. SSH Hugo는 섹션용 `move_file_or_folder`를 사용한다. 작업 잠금이 풀리고 나서 [탭과 현재 경로](../../src/stores.ts)를 함께 갱신한다. [경로 대화상자](../../src/workspace/PathDialog.svelte)와 우클릭 메뉴도 같은 작업을 호출한다. `remove_entry`는 경로·파일 지문과 삭제 범위를 검사하고 개별 파일과 빈 폴더만 제거한다. [트리 테스트](../../tests/content-tree.test.mjs), [로컬](../../src-tauri/tests/workspace.rs)과 [SFTP](../../src-tauri/tests/sftp.rs) 검사가 동작을 확인한다.
+[treeDrag](../../src/sidebar/treeDrag.ts)가 포인터 이동, 자동 펼침과 빈 공간 드롭을 처리한다. [트리](../../src/workspace/contentTree.ts)의 `move`는 파일을 [move_post](../../src-tauri/src/workspace/move_post.rs), 폴더를 [move_directory](../../src-tauri/src/workspace/entries.rs)로 보낸다. 두 경우 모두 `workspace_move`를 호출한다. 등록한 SSH Hugo에서는 같은 명령이 [Sections::move_entry](../../src-tauri/src/services/tree_service.rs)를 통해 이미지 경로와 섹션도 갱신한다. 작업 잠금이 풀리고 나서 [탭과 현재 경로](../../src/stores.ts)를 함께 갱신한다. [경로 대화상자](../../src/workspace/PathDialog.svelte)와 우클릭 메뉴도 같은 작업을 호출한다. `remove_entry`는 경로·파일 지문과 삭제 범위를 검사하고 대상 글과 전용 첨부, 또는 검증한 폴더와 하위 글을 제거한다. 범위 밖의 파일이 있으면 삭제를 시작하지 않는다. [트리 테스트](../../tests/content-tree.test.mjs), [로컬](../../src-tauri/tests/workspace.rs)과 [SFTP](../../src-tauri/tests/sftp.rs) 검사가 동작을 확인한다.
 
 ## CMS-15 · B48 현재 글의 사이트 주소
 
-[open_server](../../src-tauri/src/services/workspace_service.rs)가 실제로 연 연결의 `site_url`을 정한다. [Workspace::document](../../src-tauri/src/workspace/mod.rs)는 실제 파일 위치에서 `hidden`과 `page_url`을 계산한다. [WorkspaceProfile::page_url](../../src-tauri/src/workspace/profile.rs)은 [innk의 글·프로젝트](../../src-tauri/src/workspace/profile/innk.rs) 또는 [Hugo 폴더·머리말](../../src-tauri/src/workspace/profile/hugo.rs) 규칙을 적용한다. [TopBar.openPage](../../src/topbar/TopBar.svelte)는 현재 경로가 활성 탭과 맞을 때만 문서의 주소를 연다. 주소가 없거나 문서를 읽는 중에는 이전 탭 주소를 사용하지 않는다.
+[open_server](../../src-tauri/src/services/workspace_service.rs)가 실제로 연 연결의 `site_url`을 정한다. [Workspace::document](../../src-tauri/src/workspace/mod.rs)는 실제 파일 위치에서 `hidden`과 `page_url`을 계산한다. [BlogEngine::page_url](../../src-tauri/src/workspace/profile.rs)은 [innk의 글·프로젝트](../../src-tauri/src/workspace/profile/innk.rs) 또는 [Hugo 폴더·머리말](../../src-tauri/src/workspace/profile/hugo.rs) 규칙을 적용한다. [TopBar.openPage](../../src/topbar/TopBar.svelte)는 현재 경로가 활성 탭과 맞을 때만 문서의 주소를 연다. 주소가 없거나 문서를 읽는 중에는 이전 탭 주소를 사용하지 않는다.
 
 [주소 테스트](../../src-tauri/tests/workspace.rs)와 [실제 엔진 검사](../../src-tauri/tests/render_sites.rs)에서 한글, 공백, 특수 문자, 이동, 보호 글과 프로젝트 주소를 확인한다.
 
 ## CMS-16 · B49 글 속성과 저장 상태
 
-[MainContent](../../src/content/MainContent.svelte)는 Hugo와 innk에서 글을 연 경우에만 탭의 글 작업 영역에 **글 속성**을 표시한다. `toggleProperties`는 읽기 중이면 `editFromStart`로 편집을 시작하고 [속성 패널](../../src/workspace/Properties.svelte)을 연다. 편집 중에는 패널만 전환한다. `applyProperties`가 바뀐 범위를 CodeMirror에 반영한다. `exitEditMode`에서 패널을 닫는다.
+[MainContent](../../src/content/MainContent.svelte)는 문서의 `fields`가 비어 있지 않을 때만 탭의 글 작업 영역에 **글 속성**을 표시한다. `toggleProperties`는 읽기 중이면 `editFromStart`로 편집을 시작하고 [속성 패널](../../src/workspace/Properties.svelte)을 연다. 편집 중에는 패널만 전환한다. `applyProperties`가 바뀐 범위를 CodeMirror에 반영한다. `exitEditMode`에서 패널을 닫는다.
 
 `handlePaste`는 클립보드의 이미지 파일을 `attach`에 넘긴다. 변경 내용은 5초 간격으로 `saveContent(false, currentFilePath)`에 전달한다. `Ctrl+S`로 저장을 확인하면 `saveContent(true, currentFilePath)`를 호출한다. [StatusBar](../../src/component/StatusBar.svelte)는 저장 여부와 시각을 표시한다. 충돌과 자동 저장 오류는 본문 위에서 안내한다. [App](../../src/App.svelte)이 본문의 코드 블록 유무를 상태바에 전달하며 `codeWrap`은 읽기와 편집에 함께 적용한다.
 
@@ -84,6 +84,18 @@
 - [Hugo 목록](../../src-tauri/src/services/file_service.rs)의 `build_file_tree`는 `hugo_sections`로 경로·날짜·정렬 순서를 받고 숨김 폴더를 병합한다. [플러그인](../../src-tauri/src/services/plugin_service.rs) 훅이나 시작 시 단축키 조회는 파일 해시를 계산하지 않는다. [이미지 복사](../../inn-agent/src/images.rs)는 같은 사이트 안에서만 동작한다.
 - [설치·제거와 프로토콜](../../inn-agent/README.md) · [100KiB 전송량과 충돌](../../tests/loopback_agent.py) · [Linux 바이너리 검사](../../tests/agent_binary.py) · [앱 검사](../../tests/windows_agent.py)
 
+## CMS-21 · B54 엔진과 저장소, 연결별 도구
+
+[기능 문서](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b54.md) · [명령과 인자](IPC_API.md) · [연결별 동작 검사](../../tests/windows_capabilities.py)
+
+1. [open_server](../../src-tauri/src/services/workspace_service.rs)가 연결 설정에서 루트와 저장소를 고른다. [Layout](../../src-tauri/src/workspace/profile.rs)은 [Markdown](../../src-tauri/src/workspace/profile/markdown.rs), [Hugo](../../src-tauri/src/workspace/profile/hugo.rs), [innk](../../src-tauri/src/workspace/profile/innk.rs) 중 하나의 `BlogEngine`을 보관한다. `WorkspaceProfile`은 연결 선택과 표시용이다. 초안, 필드, URL, 이동 제한과 저장 검사는 해당 구현에 위임한다.
+2. [Store](../../src-tauri/src/workspace/store.rs)는 경로와 파일 종류, 생성·교체 조건을 공통으로 확인한다. `Storage`의 [LocalStorage](../../src-tauri/src/workspace/store/local.rs)와 [SftpStorage](../../src-tauri/src/workspace/store/sftp.rs)가 실제 파일 작업을 수행한다. `Store::confirmed`와 `Store::update`는 B53의 선택적 에이전트가 있을 때 해시와 패치를 사용한다. 에이전트가 없어도 동일한 글 규칙이 적용된다.
+3. `Layout::capabilities`가 엔진 설정과 실제 접속 방식을 합친다. [세션](../../src/workspace/session.ts)은 `site.capabilities`와 작업 ID를 공유한다. [속성 양식](../../src/workspace/frontmatter.ts)은 `workspace_read`가 반환한 `fields`에서 표시 순서와 입력 방식을 정한다. Hugo의 `timestamp`와 innk의 `date`는 원문의 같은 `date` 키를 쓴다. innk 프로젝트는 카테고리·시리즈 필드를 받지 않는다. 일반 Markdown에는 양식이 없다.
+4. [workspaceApi](../../src/workspace/api.ts)는 목록·생성·이동·삭제를 같은 명령으로 요청한다. [with_tree](../../src-tauri/src/services/tree_service.rs)는 `section_index`를 기준으로 `Folders` 또는 `Sections`를 선택한다. 폴더 생성과 글 생성의 차이는 `directory`로 전달한다. 반환받은 실제 경로를 기준으로 트리와 탭을 갱신한다.
+5. [serverTools](../../src/workspace/serverTools.ts)는 작업 ID를 보관한다. [with_tool](../../src-tauri/src/commands/workspace_command.rs)이 현재 ID와 기능을 작업 잠금 안에서 확인한다. SSH의 터미널·원격 탐색기와 등록된 Hugo의 플러그인·재시작은 각각 독립된 플래그다. 플러그인의 질문에는 질문 ID로 별도 응답한다. 터미널을 닫고 다시 열 때 시작·종료 순서를 유지하고 [이전 창의 이벤트](../../src/sidebar/TerminalPopup.svelte)를 무시한다. [PTY 서비스](../../src-tauri/src/services/pty_service.rs)는 입력과 종료 대상의 작업 ID를 대조한다. 연결을 닫으면 해당 터미널과 SSH 세션을 정리하고 [재시작 상태 확인](../../src/sidebar/RebootPopup.svelte)의 타이머도 취소한다.
+
+설정 파일과 에이전트 프로토콜은 그대로 사용한다. 내부 IPC 인자와 반환 형식이 바뀌었으므로 WebView와 Rust 실행 파일은 함께 빌드한다. [트리 명령 테스트](../../src-tauri/src/services/tree_service.rs), [엔진 계약 테스트](../../src-tauri/tests/workspace.rs), [지연 응답과 터미널 테스트](../../tests/content-tree.test.mjs)가 이 경계를 검증한다.
+
 ## 설정과 세션
 
 1. [ClientConfig](../../src-tauri/src/types/config/client_config.rs)는 연결 목록·최근 성공 ID·환경 설정을 저장한다. 일반 앱의 경로는 `~/.inn_config.json`이다. `workspace_sites`에는 이름, ID와 최근 사용 여부만 전달한다. 연결 정보 전체는 설정 창에서 `load_config`로 조회한다.
@@ -102,7 +114,7 @@
 - 저장 중 추가로 입력한 글자는 저장 응답으로 덮지 않는다. 원격 파일의 동시 변경이나 삭제는 충돌로 분류하고 자동 저장을 중단한다. 통신 오류와 검증 실패는 별도로 표시한다.
 - `Layout`은 사이트를 열 때 한 가지 `ImageLayout`을 정한다. Markdown·innk는 `Adjacent`, 로컬 Hugo는 `HugoStatic`, 기존 서버 설정으로 연 Hugo는 `HugoSections`를 사용한다. `attach`와 `image`가 `image_file`에서 같은 저장 위치를 구한다. 확장자와 미리보기 형식은 `image_format`에서 함께 정한다. 링크에 들어가는 경로만 인코딩하며 파일명은 원래 문자를 유지한다.
 - 글을 이동할 때 `foo.md`와 `foo/index.md`의 URL 충돌, 기존 파일이나 첨부 폴더, 프로젝트와 일반 글의 구분을 확인한다. 단일 글의 전용 첨부 폴더에 다른 글이 없는지 `check_articles`로 확인한 뒤 함께 옮긴다. `change_links`가 Markdown 파서의 실제 링크와 참조 정의 위치만 바꾼다. 코드 예제, YAML, 너비 속성과 줄바꿈을 보존한다. 오류가 나면 원래 위치로 돌아가며 복구할 수 없으면 오류를 보고한다. `index.md` 묶음은 다른 글을 포함하지 않은 경우에 폴더 단위로 이동한다.
-- 등록된 Hugo는 기존 폴더 생성, 숨김, 이동과 [파일 서비스](../../src-tauri/src/services/file_service.rs)의 `after_hugo_save`를 유지한다. 붙여넣기와 수동 저장은 [sync_images](../../src-tauri/src/services/file_service/images.rs)를 공유한다. 자동 저장은 이 후처리와 훅을 건너뛴다. [글 이동과 복구](MOVE_CONTENT_OPTIMIZATION.md)는 원래 경로와 섹션이 생략된 이전 경로를 한 번에 갱신한다. 이동 중 여러 글을 고치는 작업은 `write_checked`와 기존 복구 절차를 사용한다. 수동 저장 중 생성된 이미지 참조는 `save_edits`로 수정한다. 로컬 Hugo와 innk에서는 이 경로를 사용하지 않는다.
+- 등록된 Hugo는 기존 폴더 생성, 숨김, 이동과 [파일 서비스](../../src-tauri/src/services/file_service.rs)의 `after_manual_save`를 유지한다. 붙여넣기와 수동 저장은 [sync_images](../../src-tauri/src/services/file_service/images.rs)를 공유한다. 자동 저장은 이 후처리와 훅을 건너뛴다. [글 이동과 복구](MOVE_CONTENT_OPTIMIZATION.md)는 원래 경로와 섹션이 생략된 이전 경로를 한 번에 갱신한다. 이동 중 여러 글을 고치는 작업은 `write_checked`와 기존 복구 절차를 사용한다. 수동 저장 중 생성된 이미지 참조는 `save_edits`로 수정한다. 로컬 Hugo와 innk에서는 이 경로를 사용하지 않는다.
 
 ## 검증
 
@@ -125,14 +137,18 @@ python tests/loopback_agent.py
 
 ### Windows 앱에서 다시 확인하기
 
-[tests/windows_editor.py](../../tests/windows_editor.py)는 별도의 임시 폴더에 릴리스 파일을 복사한 뒤 해당 앱의 WebView2를 조작한다. 두 임시 SFTP 홈과 로컬의 Hugo, innk, Markdown 폴더로 연결 등록, 재실행, 태그 필터, 결과 줄 이동, 우클릭, 드래그 직후 저장, 탭 전환과 숨김에 따른 실제 브라우저 호출 주소, 이미지 첨부와 상태 표시를 확인한다. 테스트 전용 웹뷰에서 브라우저 열기 요청만 기록하므로 사용자의 브라우저가 실행되지 않는다. 개인 설정이나 운영 서버를 사용하지 않는다. Windows에서 이 검사를 실행하려면 Python의 `playwright`와 `paramiko`가 필요하다.
+[tests/windows_editor.py](../../tests/windows_editor.py)는 별도의 임시 폴더에 릴리스 파일을 복사한 뒤 해당 앱의 WebView2를 조작한다. 두 임시 SFTP 홈과 로컬의 Hugo, innk, Markdown 폴더로 연결 등록, 재실행, 태그 필터, 결과 줄 이동, 우클릭, 드래그 직후 저장, 탭 전환과 숨김에 따른 실제 브라우저 호출 주소, 이미지 첨부와 상태 표시를 확인한다. 테스트 전용 웹뷰에서 브라우저 열기 요청만 기록하므로 사용자의 브라우저가 실행되지 않는다. [B54 검사](../../tests/windows_capabilities.py)는 터미널 재열기와 등록된 Hugo 섹션의 생성을 확인한다. 재시작 명령은 테스트 화면에서 응답을 대신 반환해 연결을 전환한 뒤 상태 확인 요청이 남는지 검사한다. 개인 설정이나 운영 서버를 사용하지 않는다. Windows에서 이 검사를 실행하려면 Python의 `playwright`와 `paramiko`가 필요하다.
 
 ```powershell
 npm run tauri build -- --no-bundle
 python tests/windows_editor.py
 python tests/windows_agent.py
+python tests/windows_capabilities.py
 ```
 
 ## 새로운 엔진을 연결할 때
 
-`SiteEngine`과 사이트 설정 타입, [서버 연결 서비스](../../src-tauri/src/services/workspace_service.rs)에 연결 방법을 추가한다. [프로필](../../src-tauri/src/workspace/profile.rs) 아래 엔진 모듈에서 콘텐츠 위치, 초안, 글·이미지 경로와 저장 검사를 정의한다. 설정 탭과 속성 양식에 필요한 차이를 기록하고 `npm run typeshare`로 타입을 재생성한다. 글 형식은 연결한 사이트가 결정한다. 로컬과 SFTP로 같은 글을 만들고 해당 엔진으로 렌더링하는 회귀 테스트를 추가한다.
+1. `SiteEngine`과 사이트 설정, [연결 서비스](../../src-tauri/src/services/workspace_service.rs)에 엔진을 등록한다. 기존 설정의 해석은 유지한다.
+2. [profile](../../src-tauri/src/workspace/profile.rs) 아래에 `BlogEngine`을 구현한다. 새 엔진의 콘텐츠 위치와 `ImageLayout`을 정하고 지원할 기능만 `capabilities`에서 켠다. 글별 차이는 `fields(path)`에서 결정한다.
+3. 새 입력 방식이 필요할 때 `PostField`와 [화면 필드 정의](../../src/workspace/frontmatter.ts)를 추가한다. `npm run typeshare`로 계약을 다시 생성한다. 저장소나 트리 방식이 같으면 기존 구현을 그대로 사용한다.
+4. 로컬과 SFTP에 같은 글을 만들고 실제 엔진의 출력과 비교한다. 연결을 바꾸면 메뉴와 속성이 교체되고 이전 연결에서 시작한 작업이 새 서버에서 실행되지 않는지도 확인한다.

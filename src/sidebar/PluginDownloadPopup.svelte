@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+  import { session } from "../workspace/session";
   import { open } from "@tauri-apps/plugin-dialog";
   import { addToast } from "../stores";
   import type { DownloadItem } from "../types/setting";
 
+  const { plugins } = session().tools;
   export let show: boolean;
   export let items: DownloadItem[] = [];
   export let onClose: () => void;
@@ -48,7 +49,7 @@
         item.path,
         `${dir}/${item.filename}`,
       ]);
-      const results: ({ Ok: null } | { Err: string })[] = await invoke("download_remote_files", { items: batch });
+      const results = await plugins.download(batch);
 
       let succeeded = 0;
       for (let i = 0; i < results.length; i++) {

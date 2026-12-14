@@ -1,10 +1,9 @@
 <script lang="ts">
   // B47. Creation and direct path moves share the same actions as the tree and drag-and-drop.
   import { tick } from "svelte";
-  import { selectedCursor, relativeFilePath } from "../stores";
   import { describe, relative } from "./api";
   import { session } from "./session";
-  const { site, api, busy, tree } = session();
+  const { site, busy, tree } = session();
   let dialog: HTMLDialogElement;
   let action: "file" | "directory" | "move" = "file";
   let source = "";
@@ -35,14 +34,7 @@
       if (action === "move") {
         await tree.move(source, next);
       } else {
-        await tree.write(async () => {
-          if (directory) await api.mkdir(name);
-          else await api.create(name, title);
-        });
-        tree.reveal(next);
-        selectedCursor.set(next);
-        if (!directory) relativeFilePath.set(next);
-        await tree.refreshList();
+        await tree.create(name, directory, title);
       }
       dialog.close();
     } catch (e) { error = describe(e); }

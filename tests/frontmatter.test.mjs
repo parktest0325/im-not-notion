@@ -12,7 +12,11 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const { fields, header, updateField, valueOf, bodyStart, imageChange } = await vite.ssrLoadModule("/src/workspace/frontmatter.ts");
-const field = (key, profile = "innk") => fields(profile, "blog/note.md").find(item => item.key === key);
+// B54. Match the field keys sent by the engine integration tests.
+const hugo = ["title", "timestamp", "draft", "tags"];
+const project = ["title", "date", "visibility", "protected", "tags", "description", "id"];
+const post = [...project, "category", "series", "series_order"];
+const field = (key, profile = "innk") => fields(profile === "hugo" ? hugo : post).find(item => item.key === key);
 const edit = (text, key, value, profile) => updateField(header(text), field(key, profile), value);
 
 test("a first attachment and a selection crossing the YAML header preserve all properties", () => {
@@ -49,12 +53,15 @@ test("Hugo JSON and TOML keep their full headers on the first image", () => {
   }
 });
 
-test("only the selected profile's properties are editable", () => {
-  assert.deepEqual(fields("markdown", "post.md"), []);
-  assert.deepEqual(fields("hugo", "post.md").map(f => f.key), ["title", "date", "draft", "tags"]);
+test("B54 the form follows the document field order and keeps ID read-only", () => {
+  assert.deepEqual(fields([]), []);
+  assert.deepEqual(fields(hugo).map(f => f.key), ["title", "date", "draft", "tags"]);
+  assert.equal(field("date", "hugo").kind, "text");
+  assert.equal(field("date").kind, "date");
+  assert.deepEqual(fields(["series", "id", "title"]).map(f => f.key), ["series", "title"]);
   assert.ok(field("visibility") && field("protected") && field("series_order"));
   assert.ok(!field("id") && !field("password_hash"));
-  assert.ok(!fields("innk", "projects/tool.md").some(f => f.key === "series"));
+  assert.ok(!fields(project).some(f => f.key === "series"));
 });
 
 test("editing one Hugo key preserves the BOM, CRLF, custom fields, comments and body", () => {

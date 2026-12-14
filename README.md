@@ -10,6 +10,8 @@ Hugo와 innk에서 탭 오른쪽의 **글 속성**을 누르면 제목과 날짜
 
 [코드 블록 편집](./docs/guide/WORKSPACES.md#코드-블록-편집) 중에는 커서가 있는 블록의 시작과 끝 표시만 보입니다. 다른 블록은 코드만 표시합니다.
 
+SSH로 연결하면 터미널과 원격 파일 탐색기를 사용할 수 있습니다. 서버 계정에서 해당 작업을 허용해야 합니다. 기존 플러그인과 Hugo 재시작은 SSH로 등록한 Hugo에서 지원합니다. [연결별 동작](./docs/internal/WORKSPACES.md)을 참고하세요.
+
 큰 글을 SSH로 자주 수정한다면 [inn-agent](./inn-agent/README.md)를 블로그 실행 폴더에 두고 **연결 관리 → 사이트 → inn-agent로 변경분 저장 및 검색**을 켜세요. 상태바에 `inn-agent`가 나타나면 같은 글을 다시 열 때 SHA-256을 확인하고 저장할 때 변경 구간만 보냅니다. 기본값은 일반 SFTP입니다.
 
 [서버 연결과 글 작성](./docs/guide/WORKSPACES.md) · [설치와 실행](./docs/guide/GETTING_STARTED.md) · [편집기 구조와 테스트](./docs/internal/WORKSPACES.md)

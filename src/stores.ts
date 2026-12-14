@@ -5,9 +5,6 @@ export const relativeFilePath = writable<string>("");
 export const selectedCursor = writable<string>("");
 export const isConnected = writable(false);
 export const activeServerName = writable<string>("");
-export const url = writable<string>("");
-export const contentPaths = writable<string[]>([]);
-export const hiddenPath = writable<string>("");
 export const fullFilePath = writable<string>("");
 export const draggingInfo = writable<{
   path: string;

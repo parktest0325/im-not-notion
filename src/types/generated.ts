@@ -100,6 +100,17 @@ export interface InputField {
 	default?: string;
 }
 
+export interface WorkspaceCapabilities {
+	section_index?: string;
+	hidden_dir?: string;
+	sync_images: boolean;
+	image_sizes: boolean;
+	plugins: boolean;
+	server_restart: boolean;
+	terminal: boolean;
+	file_explorer: boolean;
+}
+
 export enum WorkspaceProfile {
 	Markdown = "markdown",
 	Hugo = "hugo",
@@ -109,7 +120,7 @@ export enum WorkspaceProfile {
 export interface WorkspaceInfo {
 	id: string;
 	server_id?: string;
-	hugo_tools: boolean;
+	capabilities: WorkspaceCapabilities;
 	remote: boolean;
 	agent: boolean;
 	profile: WorkspaceProfile;
@@ -123,7 +134,6 @@ export interface OpenedWorkspace {
 	site: WorkspaceInfo;
 	root: string;
 	shortcuts: Record<string, string[]>;
-	hugo?: HugoConfig;
 	plugin_local_path: string;
 }
 
@@ -254,18 +264,28 @@ export interface TransferProgress {
 	error?: string;
 }
 
+export enum PostField {
+	Title = "title",
+	Date = "date",
+	Timestamp = "timestamp",
+	Draft = "draft",
+	Visibility = "visibility",
+	Protected = "protected",
+	Tags = "tags",
+	Description = "description",
+	Category = "category",
+	Series = "series",
+	SeriesOrder = "series_order",
+	Id = "id",
+}
+
 export interface WorkspaceDocument {
+	fields: PostField[];
 	path: string;
 	text: string;
 	revision: string;
 	hidden: boolean;
 	page_url?: string;
-}
-
-export interface WorkspaceEntry {
-	name: string;
-	path: string;
-	directory: boolean;
 }
 
 export interface WorkspaceError {

@@ -7,3 +7,4 @@ pub mod plugin_service;
 pub mod transfer_service;
 pub mod fs_service;
 pub mod workspace_service;
+pub mod tree_service;

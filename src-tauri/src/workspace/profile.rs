@@ -1,6 +1,8 @@
-//! CMS-03, CMS-06. Dispatch on the site's profile here, independently of disk and SFTP.
+//! B54, CMS-21. Choose the engine when opening the site. Editing never has
+//! to rediscover the profile or combine it with a transport.
 mod hugo;
 mod innk;
+mod markdown;
 pub use hugo::hugo_image_dir;
 
 use super::store::{split, validate, Kind, Store};
@@ -27,7 +29,7 @@ pub(super) enum ImageLayout {
 }
 
 pub(super) struct Layout {
-    pub profile: WorkspaceProfile,
+    pub engine: &'static dyn BlogEngine,
     pub content: String,
     pub config: Option<String>,
     pub site_url: Option<String>,
@@ -45,7 +47,7 @@ fn read_dir(raw: &str) -> Result<String> {
 impl Layout {
     fn plain() -> Self {
         Self {
-            profile: WorkspaceProfile::Markdown,
+            engine: &markdown::MarkdownEngine,
             content: String::new(),
             config: None,
             site_url: None,
@@ -142,77 +144,117 @@ pub(super) fn site_url(raw: &str) -> Option<String> {
     Some(base.into())
 }
 
-impl WorkspaceProfile {
+// B54. These keys describe the document. The UI owns their labels and inputs.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PostField {
+    Title,
+    Date,
+    Timestamp,
+    Draft,
+    Visibility,
+    Protected,
+    Tags,
+    Description,
+    Category,
+    Series,
+    SeriesOrder,
+    Id,
+}
+
+// CMS-21. Capabilities are resolved once, never accepted from a command payload.
+// A section index and a hidden directory carry the actual name used by the tree.
+#[typeshare]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct WorkspaceCapabilities {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub section_index: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hidden_dir: Option<String>,
+    pub sync_images: bool,
+    pub image_sizes: bool,
+    pub plugins: bool,
+    pub server_restart: bool,
+    pub terminal: bool,
+    pub file_explorer: bool,
+}
+
+impl Layout {
+    pub fn capabilities(&self, remote: bool) -> WorkspaceCapabilities {
+        let mut caps = self.engine.capabilities();
+        caps.hidden_dir.clone_from(&self.hidden_dir);
+        caps.terminal = remote;
+        caps.file_explorer = remote;
+        caps.plugins &= remote;
+        caps.server_restart &= remote;
+        caps
+    }
+}
+
+// Engine-specific rules are stateless. Configuration, storage and caches are per workspace.
+pub(super) trait BlogEngine: Sync {
+    fn profile(&self) -> WorkspaceProfile;
+    fn draft(&self, path: &str, title: &str) -> Result<String>;
+
+    fn fields(&self, _path: &str) -> Vec<PostField> {
+        Vec::new()
+    }
+    fn capabilities(&self) -> WorkspaceCapabilities {
+        WorkspaceCapabilities::default()
+    }
+    fn page_path(&self, _path: &str, _text: &str) -> Option<String> {
+        None
+    }
+    fn validate_path(&self, _path: &str, _folder: bool) -> Result<()> {
+        Ok(())
+    }
+    fn alternative(&self, _path: &str) -> Option<String> {
+        None
+    }
+    fn validate_move(&self, _from: &str, _to: &str) -> Result<()> {
+        Ok(())
+    }
+    fn validate_image(&self, _post: &str, _name: &str) -> Result<()> {
+        Ok(())
+    }
+    fn skip_ignored_paths(&self) -> bool {
+        false
+    }
+    fn prepare_save(
+        &self,
+        _path: &str,
+        _old: &str,
+        _text: &mut String,
+        _shared: bool,
+    ) -> Result<Option<std::ops::Range<usize>>> {
+        Ok(None)
+    }
+}
+
+impl dyn BlogEngine {
     // B48. Keep the configured host and base directory, even for a Hugo URL override.
-    pub(super) fn page_url(self, base: Option<&str>, path: &str, text: &str) -> Option<String> {
+    pub(super) fn page_url(&self, base: Option<&str>, path: &str, text: &str) -> Option<String> {
         let mut url = Url::parse(base?).ok()?;
-        let page = match self {
-            Self::Innk => innk::page_path(path),
-            Self::Hugo => hugo::page_path(path, text),
-            Self::Markdown => return None,
-        };
+        let page = self.page_path(path, text)?;
         let root = url.path().to_owned();
         url.set_path(&format!("{root}{page}"));
         url.path().starts_with(&root).then(|| url.into())
     }
 
-    pub(super) fn path(self, path: &str, folder: bool) -> Result<()> {
+    pub(super) fn path(&self, path: &str, folder: bool) -> Result<()> {
         validate(path)?;
         if !folder {
             ensure!(path.ends_with(".md"), "확장자가 .md인 파일을 선택하세요.");
         }
-        if self == Self::Innk {
-            innk::validate_path(path, folder)?;
-        }
-        Ok(())
+        self.validate_path(path, folder)
     }
+}
 
-    pub(super) fn alternative(self, path: &str) -> Option<String> {
-        (self == Self::Innk).then(|| innk::alternative(path))
-    }
-
-    pub(super) fn validate_move(self, from: &str, to: &str) -> Result<()> {
-        if self == Self::Innk {
-            innk::validate_move(from, to)?;
-        }
-        Ok(())
-    }
-
-    pub(super) fn validate_image(self, post: &str, name: &str) -> Result<()> {
-        if self == Self::Innk {
-            innk::validate_image(post, name)?;
-        }
-        Ok(())
-    }
-
-    pub(super) fn draft(self, path: &str, title: &str) -> Result<String> {
-        let title = title.trim();
-        ensure!(!title.is_empty(), "제목을 입력하세요.");
-        if self == Self::Markdown {
-            return Ok(format!("# {title}\n\n"));
-        }
-        let date = Local::now().date_naive();
-        let title = serde_json::to_string(title)?;
-        let common = format!("title: {title}\ndate: {date}\n");
-        match self {
-            Self::Hugo => Ok(hugo::draft(&common)),
-            Self::Innk => Ok(innk::draft(path, &common)),
-            Self::Markdown => unreachable!(),
-        }
-    }
-
-    pub(super) fn prepare_save(
-        self,
-        path: &str,
-        old: &str,
-        text: &mut String,
-        shared: bool,
-    ) -> Result<Option<std::ops::Range<usize>>> {
-        match self {
-            Self::Innk => innk::prepare(path, old, text, shared),
-            Self::Hugo | Self::Markdown => Ok(None),
-        }
-    }
+fn yaml_title_date(title: &str) -> Result<String> {
+    let title = serde_json::to_string(title)?;
+    let date = Local::now().date_naive();
+    Ok(format!("title: {title}\ndate: {date}\n"))
 }
 
 pub(super) fn assets(path: &str) -> String {

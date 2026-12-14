@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { session, hugoTree } from "../workspace/session";
-  const { refreshList } = hugoTree();
+  import { session } from "../workspace/session";
   import { invoke } from "@tauri-apps/api/core";
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import Popup from "../component/Popup.svelte";
@@ -21,7 +20,7 @@
 
   let plugins: PluginInfo[] = [];
   let isLoading = true;
-  const { site, pluginPath } = session();
+  const { pluginPath, tree: { refreshList }, tools: { plugins: pluginApi } } = session();
   let localPath = pluginPath;
   let searchQuery = "";
 
@@ -157,7 +156,7 @@
     isLoading = true;
     try {
       // B53. Startup only needs shortcuts. Compare plugin files when the panel opens.
-      const raw: PluginInfo[] = await invoke("list_plugins", { id: site.id, localPath, compare: show });
+      const raw: PluginInfo[] = await pluginApi.list(localPath, show);
       if (disposed) return;
       plugins = raw.sort((a, b) => {
         // server(installed) first, local-only second, then alphabetical
@@ -171,7 +170,7 @@
       // Cron 등록 상태 조회 (installed 플러그인이 있을 때만)
       if (show && plugins.some(p => p.installed && p.enabled)) {
         try {
-          const crons: string[] = await invoke("list_registered_crons", { id: site.id });
+          const crons: string[] = await pluginApi.crons();
           cronEnabled = new Set(crons);
         } catch (_) {
           cronEnabled = new Set();
@@ -199,7 +198,7 @@
 
   async function installPlugin(name: string) {
     try {
-      await invoke("install_plugin", { localPath, name });
+      await pluginApi.install(localPath, name);
       addToast(`Installed: ${name}`, "success");
       await loadPlugins();
     } catch (error) {
@@ -210,7 +209,7 @@
 
   async function uninstallPlugin(name: string) {
     try {
-      await invoke("uninstall_plugin", { name });
+      await pluginApi.uninstall(name);
       addToast(`Uninstalled: ${name}`, "success");
       await loadPlugins();
     } catch (error) {
@@ -222,10 +221,10 @@
   async function toggleEnabled(name: string, enable: boolean) {
     try {
       if (enable) {
-        await invoke("enable_plugin", { name });
+        await pluginApi.enable(name);
         addToast(`Enabled: ${name}`, "success");
       } else {
-        await invoke("disable_plugin", { name });
+        await pluginApi.disable(name);
         addToast(`Disabled: ${name}`, "info");
       }
       await loadPlugins();
@@ -246,10 +245,7 @@
       prompt = null;
       try {
         const inputJson = JSON.stringify({ trigger: "manual" });
-        const result: PluginResult = await invoke("run_plugin", {
-          name: plugin.manifest.name,
-          input: inputJson,
-        });
+        const result: PluginResult = await pluginApi.run(plugin.manifest.name, inputJson);
         if (result.success) {
           addToast(result.message ?? "Plugin executed.", "success");
         } else {
@@ -279,12 +275,12 @@
   async function toggleCron(name: string, schedule: string, entry: string, label: string, enable: boolean) {
     try {
       if (enable) {
-        await invoke("register_plugin_cron", { name, schedule, entry, label });
+        await pluginApi.register(name, schedule, entry, label);
         cronEnabled.add(cronKey(name, label));
         cronEnabled = cronEnabled;
         addToast(`Cron "${label}" enabled.`, "success");
       } else {
-        await invoke("unregister_plugin_cron", { name, label });
+        await pluginApi.unregister(name, label);
         cronEnabled.delete(cronKey(name, label));
         cronEnabled = cronEnabled;
         addToast(`Cron "${label}" disabled.`, "info");
@@ -297,7 +293,7 @@
 
   async function pullPlugin(name: string) {
     try {
-      await invoke("pull_plugin", { localPath, name });
+      await pluginApi.pull(localPath, name);
       addToast(`Pulled: ${name}`, "success");
       await loadPlugins();
     } catch (error) {

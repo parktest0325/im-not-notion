@@ -1,9 +1,7 @@
 <script lang="ts">
-  import { isConnected, relativeFilePath, selectedCursor, isEditingContent, addToast, gotoLine, lastSavedAt, url } from "../stores";
-  import { invoke } from "@tauri-apps/api/core";
+  import { isConnected, relativeFilePath, selectedCursor, isEditingContent, addToast, gotoLine, lastSavedAt } from "../stores";
   import { ask } from "@tauri-apps/plugin-dialog";
   import { Settings2 } from "lucide-svelte";
-  import { WorkspaceProfile } from "../types/generated";
   import { session } from "../workspace/session";
   import { encodeChanges } from "./documentChanges";
   import { bodyStart, imageChange } from "../workspace/frontmatter";
@@ -386,7 +384,7 @@
   function parseLine(line: string): LineSegment[] {
     const segments: LineSegment[] = [];
     let last = 0;
-    for (const image of inlineImages(line, site.profile === WorkspaceProfile.Innk)) {
+    for (const image of inlineImages(line, site.capabilities.image_sizes)) {
       if (image.from > last) segments.push({ type: "text", text: line.slice(last, image.from) });
       segments.push(image);
       last = image.from + image.raw.length;
@@ -527,8 +525,8 @@
         if (generation === request) image.src = src;
       } catch {
         if (generation !== request) return;
-        const base = get(url);
-        if (site.hugo_tools && base) {
+        const base = site.site_url;
+        if (site.capabilities.sync_images && base) {
           try { image.src = new URL(link, base).toString(); return; } catch { /* show Markdown */ }
         }
         image.dispatchEvent(new Event("error"));
@@ -633,7 +631,7 @@
     const finding = searchPanelOpen(state);
     for (const { from, to } of view.visibleRanges) {
       const text = state.doc.sliceString(from, to);
-      for (const token of inlineImages(text, site.profile === WorkspaceProfile.Innk)) {
+      for (const token of inlineImages(text, site.capabilities.image_sizes)) {
         const start = from + token.from;
         if (inCodeFence(state, start)) continue; // B52. Markdown examples are source code.
         const end = start + token.raw.length;
@@ -835,7 +833,7 @@
       attach(image, cmView);
       return true;
     }
-    if (!site.hugo_tools) return false;
+    if (!site.capabilities.sync_images) return false;
 
     // 텍스트 붙여넣기: 외부 이미지 참조가 있으면 가로채서 sync 후 삽입
     const pastedText = event.clipboardData?.getData("text/plain");
@@ -843,11 +841,7 @@
       event.preventDefault();
       (async () => {
         try {
-          const synced: string = await invoke("sync_pasted_refs", {
-            id: site.id,
-            filePath: currentFilePath,
-            pastedText,
-          });
+          const synced = await api.syncPastedRefs(currentFilePath, pastedText);
           if (view !== cmView) return;
           const pos = cmView.state.selection.main.head;
           cmView.dispatch({
@@ -934,7 +928,7 @@
 
 <!-- B49. The only document action in the tab strip is the properties panel. -->
 <TopBar>
-  {#if $current && site.profile !== WorkspaceProfile.Markdown}
+  {#if $current && $current.fields.length}
     <button class="editor-icon" aria-label="글 속성" title="글 속성" aria-pressed={$properties}
       on:click={toggleProperties}><Settings2 size={15}/></button>
   {/if}
@@ -1010,9 +1004,9 @@
 </div>
 </div>
 
-{#if editable && $properties && $current && site.profile !== WorkspaceProfile.Markdown}
+{#if editable && $properties && $current && $current.fields.length}
   <div class="inspector">
-    <Properties {site} path={$current.path} text={fileContent} apply={applyProperties} disabled={!!conflictMessage}/>
+    <Properties {site} keys={$current.fields} text={fileContent} apply={applyProperties} disabled={!!conflictMessage}/>
   </div>
 {/if}
 </div>

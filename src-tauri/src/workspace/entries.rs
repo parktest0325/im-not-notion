@@ -2,7 +2,7 @@
 use super::{
     profile::{assets, ImageLayout},
     store::{join, split, validate, Kind},
-    Workspace, WorkspaceProfile,
+    Workspace,
 };
 use anyhow::{ensure, Context, Result};
 
@@ -10,8 +10,14 @@ impl Workspace {
     // B48, B53. A visibility toggle moves the existing file, including its cache key.
     pub fn toggle_hugo_hidden(&self, path: &str, was_hidden: bool) -> Result<()> {
         let path = path.trim_start_matches('/');
-        self.info.profile.path(path, false)?;
+        self.engine.path(path, false)?;
+        ensure!(
+            self.info.capabilities.section_index.as_deref() != Some(split(path).1),
+            "섹션 인덱스는 숨길 수 없습니다."
+        );
         let dir = self
+            .info
+            .capabilities
             .hidden_dir
             .as_deref()
             .context("Hugo 숨김 폴더 설정을 확인하세요.")?;
@@ -34,7 +40,7 @@ impl Workspace {
     // A registered Hugo rename or removal can affect both section roots.
     pub fn update_hugo_cache(&self, path: &str, destination: Option<&str>) {
         let mut cache = self.cache();
-        for dir in std::iter::once("").chain(self.hidden_dir.as_deref()) {
+        for dir in std::iter::once("").chain(self.info.capabilities.hidden_dir.as_deref()) {
             let full = |name: &str| self.full(&join(dir, name.trim_matches('/')));
             let source = full(path);
             match destination {
@@ -45,8 +51,8 @@ impl Workspace {
     }
 
     fn check_directory(&self, path: &str) -> Result<()> {
-        ensure!(!self.info.hugo_tools, "등록된 Hugo 섹션 작업을 사용하세요.");
-        self.info.profile.path(path, true)?;
+        ensure!(!self.uses_sections(), "등록된 Hugo 섹션 작업을 사용하세요.");
+        self.engine.path(path, true)?;
         if matches!(self.images, ImageLayout::Adjacent) {
             ensure!(
                 !path.split('/').any(|part| part.ends_with(".assets")),
@@ -70,13 +76,7 @@ impl Workspace {
             source != dest && !dest.starts_with(&format!("{source}/")),
             "같은 폴더나 그 하위로 이동할 수 없습니다."
         );
-        if self.info.profile == WorkspaceProfile::Innk {
-            ensure!(
-                from != "projects" && to != "projects",
-                "프로젝트 최상위 폴더는 이동할 수 없습니다."
-            );
-            self.info.profile.validate_move(from, to)?;
-        }
+        self.engine.validate_move(from, to)?;
         self.store.vacant(&self.full(to))?;
         // Check every descendant before a single rename. Bundles and .assets stay together.
         let mut pending = vec![(from.to_owned(), to.to_owned())];
@@ -88,8 +88,8 @@ impl Workspace {
                 if kind == Kind::Directory {
                     pending.push((path, dest));
                 } else if name.ends_with(".md") {
-                    self.info.profile.path(&path, false)?;
-                    self.info.profile.validate_move(&path, &dest)?;
+                    self.engine.path(&path, false)?;
+                    self.engine.validate_move(&path, &dest)?;
                     self.check_new_path(&dest)?;
                 }
             }
@@ -120,7 +120,7 @@ impl Workspace {
                     }
                     pending.push((path.clone(), images || owned));
                 } else if !images && name.ends_with(".md") {
-                    self.info.profile.path(&path, false)?;
+                    self.engine.path(&path, false)?;
                 } else {
                     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
                     ensure!(
@@ -140,7 +140,7 @@ impl Workspace {
     }
 
     pub fn remove_entry(&self, path: &str, directory: bool, revision: Option<&str>) -> Result<()> {
-        ensure!(!self.info.hugo_tools, "등록된 Hugo 섹션 작업을 사용하세요.");
+        ensure!(!self.uses_sections(), "등록된 Hugo 섹션 작업을 사용하세요.");
         let plan = if directory {
             self.check_directory(path)?;
             self.deletion_plan(path, false)?

@@ -1,6 +1,7 @@
 <script lang="ts">
   import Popup from "../component/Popup.svelte";
-  import { invoke, Channel } from "@tauri-apps/api/core";
+  import { Channel } from "@tauri-apps/api/core";
+  import { session } from "../workspace/session";
   import { onDestroy, tick } from "svelte";
   import { addToast } from "../stores";
   import { darkTheme } from "../theme";
@@ -12,6 +13,7 @@
   export let show: boolean;
   export let closeTerminal: () => void;
 
+  const pty = session().tools.terminal;
   let termContainer: HTMLDivElement;
   let terminal: Terminal | null = null;
   let fitAddon: FitAddon | null = null;
@@ -60,15 +62,16 @@
   async function startTerminal() {
     if (started || terminal) return; // 이전 인스턴스가 남아있으면 중복 생성 금지
     await tick();
-    if (!termContainer) return;
+    if (!termContainer || !show || terminal) return;
 
-    terminal = new Terminal({
+    const screen = new Terminal({
       cursorBlink: true,
       fontSize: 14,
       fontFamily: "'D2Coding', 'Menlo', 'Monaco', 'Courier New', monospace",
       theme: terminalColors(),
     });
 
+    terminal = screen;
     fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
     terminal.open(termContainer);
@@ -76,7 +79,7 @@
     terminal.focus();
 
     inputController = new TerminalInputController(terminal, (data: string) => {
-      return invoke("write_pty_cmd", { data });
+      return started && screen === terminal ? pty.write(data) : Promise.resolve();
     });
     inputController.attach();
 
@@ -84,6 +87,7 @@
 
     const onEvent = new Channel<string>();
     onEvent.onmessage = (data: string) => {
+      if (terminal !== screen) return;
       if (data === "\x00__PTY_CLOSED__") {
         stopTerminal();
         if (show) closeTerminal();
@@ -94,24 +98,26 @@
     };
 
     try {
-      await invoke("start_pty_cmd", { cols, rows, onEvent });
+      await pty.start(cols, rows, onEvent);
+      if (terminal !== screen) return;
       started = true;
     } catch (e) {
+      if (terminal !== screen) return;
       terminal.write(`\r\nError: ${e}\r\n`);
       addToast("Failed to connect terminal.");
       return;
     }
 
     terminal.onResize(({ cols, rows }: { cols: number; rows: number }) => {
-      invoke("resize_pty_cmd", { cols, rows }).catch((e: unknown) => {
+      pty.resize(cols, rows).catch((e: unknown) => {
         console.error("resize_pty_cmd error:", e);
       });
     });
   }
 
   function stopTerminal() {
-    if (started) {
-      invoke("stop_pty_cmd").catch((e: unknown) => {
+    if (terminal) {
+      pty.stop().catch((e: unknown) => {
         console.error("stop_pty_cmd error:", e);
       });
     }
@@ -125,11 +131,13 @@
 
   /** 닫기 버튼: Ctrl+D(EOF) 전송 → 정상 종료 시도 → 폴백으로 강제 종료 */
   function handleCloseBtn() {
+    const closing = terminal;
     if (started) {
-      invoke("write_pty_cmd", { data: "\x04" }).catch(() => {});
+      pty.write("\x04").catch(() => {});
       // 셸이 EOF로 종료하면 __PTY_CLOSED__ 시그널이 와서 자동 정리됨.
       // 1초 안에 종료 안 되면 (vim 등) 강제 종료.
       setTimeout(() => {
+        if (terminal !== closing) return;
         if (started) stopTerminal();
         if (show) closeTerminal();
       }, 1000);

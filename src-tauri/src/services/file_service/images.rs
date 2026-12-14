@@ -365,14 +365,14 @@ fn sync_images(
         file_path,
         content,
         |post, sources| {
-            if workspace.info.agent {
-                workspace.copy_hugo_images(post, sources)
-            } else {
-                Ok(sources
-                    .iter()
-                    .map(|src| copy_local(sftp, config, post, src).ok())
-                    .collect())
-            }
+            Ok(workspace
+                .copy_hugo_images(post, sources)?
+                .unwrap_or_else(|| {
+                    sources
+                        .iter()
+                        .map(|src| copy_local(sftp, config, post, src).ok())
+                        .collect()
+                }))
         },
         |post, url| copy_external(sftp, config, post, url),
     )
@@ -397,7 +397,10 @@ pub fn sync_pasted_refs(
     file_path: &str,
     pasted_text: &str,
 ) -> Result<String> {
-    ensure!(workspace.info.hugo_tools, "등록된 Hugo 연결이 필요합니다.");
+    ensure!(
+        workspace.info.capabilities.sync_images,
+        "이미지 동기화를 지원하지 않는 연결입니다."
+    );
     if !file_path.ends_with(".md") {
         return Ok(pasted_text.to_owned());
     }
