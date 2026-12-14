@@ -312,11 +312,11 @@ src/sidebar/
 | goatcounter-setup | manual + cron | 방문자 분석기 설치/백업 |
 | verify-image-link | manual | Hugo·innk 이미지 참조 정합성 검증 |
 | fix-image-link | manual | 깨진 이미지 참조 자동 복구 |
-| wayback | manual | 외부 URL 단일 HTML 스냅샷 보관 (`monolith` 사용) |
+| wayback | manual | [B73](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b73.md) 공개 페이지 보관과 관리 (`monolith` 사용) |
 
 ---
 
-[플러그인 저장소](https://git.dongkim.dev/blog/im-not-notion-plugins/-/blob/main/README.md)의 `blog-backup`, `verify-image-link`, `deploy-theme`가 innk를 지원한다. 나머지는 기존 Hugo 전용이다.
+[플러그인 저장소](https://git.dongkim.dev/blog/im-not-notion-plugins/-/blob/main/README.md)의 `blog-backup`, `verify-image-link`, `deploy-theme`, `wayback`이 innk를 지원한다. 나머지는 기존 Hugo 전용이다.
 
 ## 파일 훅
 

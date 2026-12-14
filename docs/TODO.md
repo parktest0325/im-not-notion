@@ -44,6 +44,7 @@
 - [x] **CMS-36 · B70** [선택한 블로그 서버만 재시작하기](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b70.md) · [INN 버튼](../tests/windows_restart.py)
 - [x] **CMS-37 · B71** [플러그인 원본과 설치본 동기화](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b71.md) · [변경 중단·양방향 복사](../tests/windows_plugins.py)
 - [x] **CMS-38 · B72** [사이트별 테마 배포와 복구](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b72.md) · [Windows 양쪽 엔진](../tests/windows_deploy_theme.py)
+- [x] **CMS-39 · B73** [Wayback 페이지 보관과 관리](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b73.md) · [Windows 실행](../tests/windows_wayback.py)
 
 [사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 

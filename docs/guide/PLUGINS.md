@@ -21,8 +21,8 @@
 | 사이트 | 제공되는 작업 |
 | --- | --- |
 | SSH로 연결한 Hugo | 기존 Hugo 작업 9종 |
-| SSH로 연결한 innk | `blog-backup`, `verify-image-link`, `deploy-theme` |
-| 로컬 Hugo·innk | `blog-backup`, `verify-image-link`, `deploy-theme`의 즉시 실행 |
+| SSH로 연결한 innk | `blog-backup`, `verify-image-link`, `deploy-theme`, `wayback` |
+| 로컬 Hugo·innk | `blog-backup`, `verify-image-link`, `deploy-theme`, `wayback`의 즉시 실행 |
 | 일반 Markdown 폴더 | 플러그인 미지원 |
 
 ### B57 · 로컬에서 즉시 실행하기
@@ -78,7 +78,7 @@ PC에서 Python 3을 실행할 수 있어야 합니다. 두 엔진을 모두 시
 | deploy-theme | Python 3, 해당 엔진, Git 주소를 쓸 때만 Git |
 | remark42-setup | docker, curl |
 | goatcounter-setup | docker, curl |
-| wayback | python3, monolith (자동 다운로드) |
+| wayback | Python 3, monolith |
 
 ---
 
@@ -346,27 +346,12 @@ innk는 `글이름.assets/`, `index.md` 옆 파일과 `images/`를 검사합니�
 
 ---
 
-## 10. wayback — 외부 URL 아카이브
+## 10. wayback — 공개 URL 보관
 
-외부 페이지를 단일 HTML 스냅샷으로 저장 (CSS/이미지 base64 임베드). [monolith](https://github.com/Y2Z/monolith) 사용.
+3.0.0부터 Hugo와 innk 양쪽에서 수동으로 실행합니다. 실행할 PC 또는 SSH 서버에 Python 3과 [monolith](https://github.com/Y2Z/monolith)가 필요합니다. 사이트 폴더, 그 상위의 `bin`, 사용자 `.local/bin`·`.cargo/bin` 또는 PATH에 준비하세요. 테스트 버전은 2.12.0입니다.
 
-### 트리거
+1. **Archive URL**에 공개 주소와 선택 항목인 제목, 카테고리, 태그를 입력하세요. 로그인 정보 없이 요청합니다. 스타일과 이미지를 포함한 12 MiB 이하의 HTML을 저장합니다. 스크립트, 프레임, 비디오와 오디오는 제외합니다.
+2. Hugo는 `archive/<분류>/<이름>.md`와 정적 폴더의 `snapshot/<분류>/<이름>/index.html`을 만듭니다. **정적 보관본은 공개됩니다.** innk는 같은 폴더의 `index.md`와 `snapshot.html`을 만듭니다. 비공개로 시작하며 글에서 내려받을 수 있습니다. 직접 링크도 제한하려면 보호 속성을 켜세요.
+3. **Manage Archives**에서 글과 HTML 쌍을 선택하고 삭제를 확인하세요. 다른 첨부와 일반 글은 유지합니다.
 
-| 트리거 | 설명 |
-|---|---|
-| **Manual** — "Archive URL" | URL/제목/카테고리/태그 입력 → 스냅샷 + Hugo frontmatter 생성 |
-| **Manual** — "Manage Archives" | 보관 목록 조회 → 체크박스로 선택 삭제 |
-
-### 저장 구조
-
-```
-content/archive/<category>/<slug>.md        # Hugo frontmatter (title, source_url, tags, date 등)
-static/snapshot/<category>/<slug>/index.html # monolith 단일 HTML
-```
-
-- 마크다운 페이지 URL: `/archive/<category>/<slug>/`
-- 스냅샷 URL: `/snapshot/<category>/<slug>/` (frontmatter `archive_path` 참조)
-
-### monolith 자동 설치
-
-서버에 monolith가 없으면 첫 실행 시 GitHub Releases에서 플랫폼별 프리빌트 바이너리를 `~/.local/bin/monolith`로 자동 다운로드. 실패 시 수동 설치 가이드 표시.
+[서버 처리와 검증](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b73.md) · [Windows 보관과 관리 테스트](../../tests/windows_wayback.py)
