@@ -115,6 +115,18 @@ impl Workspace {
         })
     }
 
+    // B57. Use the actual opened root and TOML layout for local plugin requests.
+    pub fn local_root(&self) -> Option<&std::path::Path> {
+        self.store.local_root()
+    }
+
+    pub fn static_dir(&self) -> Option<&str> {
+        match &self.images {
+            ImageLayout::HugoStatic(dir) => Some(dir),
+            _ => None,
+        }
+    }
+
     // B54. Section actions use a different tree and creation strategy.
     pub fn uses_sections(&self) -> bool {
         self.info.capabilities.section_index.is_some()

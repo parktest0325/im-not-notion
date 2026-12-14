@@ -188,7 +188,10 @@ impl Layout {
         caps.hidden_dir.clone_from(&self.hidden_dir);
         caps.terminal = remote;
         caps.file_explorer = remote;
-        caps.plugins &= remote;
+        // B57. A local TOML site can run explicitly installed manual plugins.
+        if !remote {
+            caps.plugins = self.config.is_some();
+        }
         caps.server_restart &= remote;
         caps
     }

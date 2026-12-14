@@ -39,7 +39,9 @@ pub(super) fn split(path: &str) -> (&str, &str) {
 // The common namespace, link checks, and create-vs-replace policy apply equally
 // to both implementations. A backend owns the last check at publication time.
 trait Storage: Send {
-    fn remote(&self) -> bool;
+    fn local_root(&self) -> Option<&Path> {
+        None
+    }
     fn stat(&self, path: &str) -> Result<Option<Kind>>;
     fn entries(&self, path: &str) -> Result<Vec<(Option<String>, Kind)>>;
     fn read_file(&self, path: &str) -> Result<Vec<u8>>;
@@ -72,7 +74,11 @@ impl Store {
     }
 
     pub(super) fn is_remote(&self) -> bool {
-        self.storage.remote()
+        self.storage.local_root().is_none()
+    }
+
+    pub(super) fn local_root(&self) -> Option<&Path> {
+        self.storage.local_root()
     }
 
     pub(super) fn agent(&self) -> Option<&Agent> {

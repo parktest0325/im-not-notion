@@ -1,6 +1,6 @@
 # Plugin System
 
-> im-not-notion 플러그인 시스템 — 서버에서 스크립트를 실행하고 NDJSON 양방향 프로토콜로 호스트와 통신.
+> INN이 현재 사이트에 설치된 스크립트를 실행하고 NDJSON으로 통신한다.
 
 ## B55 · 사이트와 실행 위치
 
@@ -20,6 +20,14 @@ SSH로 연결한 Hugo와 innk가 같은 [플러그인 명령](../../src-tauri/sr
 | `~/.inn_plugins/.cron.lock` | 같은 계정의 예약 목록 변경을 직렬화하는 잠금 |
 
 `engines`를 생략한 매니페스트는 Hugo 전용이다. 두 엔진에서 공통으로 실행하려면 `["hugo", "innk"]`를 지정한다. 알 수 없는 엔진과 빈 목록은 거부한다. 입력란의 선택 필드 `engines`로 표시할 엔진을 한정할 수 있다. 예를 들어 백업의 `include_git`는 Hugo에서만 표시한다.
+
+## CMS-23 · B57 로컬 즉시 실행
+
+1. [Layout::capabilities](../../src-tauri/src/workspace/profile.rs)는 로컬 TOML 연결에 `plugins`를 허용한다. `cron`은 꺼져 있다. `after_event`는 로컬의 파일 변경을 처리하지 않는다.
+2. [PluginSite::from_local](../../src-tauri/src/services/plugin_service/site.rs)은 열린 저장소의 실제 경로와 설정 상대 경로, 엔진으로 `site_id`를 계산한다. `content_dir`와 Hugo의 `image_path`는 TOML을 열 때 확정한 값을 사용한다. `local_manual: true`와 수동 트리거, 현재 엔진, Python 진입점이 모두 필요하다.
+3. [LocalPlugins](../../src-tauri/src/services/plugin_service/local.rs)는 클라이언트 설정 파일 옆 `INN.plugins/<엔진>-<사이트 ID>/`를 쓴다. `installed/` 아래에서 실행본을 관리하고 `data/<이름>/`에 결과를 둔다. `replace_folder`가 설치·업데이트·가져오기 시 임시 디렉터리를 검증하고 기존 숨김 파일을 보존한다.
+4. `LocalPlugins::run`은 실행 잠금을 얻고 Python에 `INN_PLUGIN_DATA`를 지정한다. [exchange](../../src-tauri/src/services/plugin_service.rs)가 SSH와 같은 표준 입력과 출력 메시지를 처리한다. 입력의 `context`와 `trigger`는 INN이 다시 지정한다. 10분을 넘기거나 결과 없이 종료하면 실패를 알린다. `copy_result`는 현재 사이트의 결과 파일만 복사하고 같은 이름의 파일을 보존한다.
+5. `cargo test --locked --manifest-path src-tauri/Cargo.toml b57`은 엔진·설정 경로별 격리, 교체, 비활성화와 복사를 검증한다. Windows 빌드 후 `python tests/windows_local_plugins.py --plugins ../im-not-notion-plugins`로 [실제 설치·실행·백업 복원](../../tests/windows_local_plugins.py)을 확인한다. Playwright와 Paramiko가 필요하다.
 
 ## plugin.json 스펙
 
@@ -182,7 +190,7 @@ Host                              Plugin
 | `toast` | `{ message, toast_type: "success"\|"error"\|"info" }` | 알림 토스트 |
 | `open_file` | `{ path }` | 에디터에서 파일 열기 |
 | `show_result` | `{ title, body, pages? }` | 결과 팝업 (탭 + copy 블록 지원) |
-| `download_files` | `{ items: [{path, filename, size}] }` | 서버 파일을 로컬로 다운로드 (체크박스 UI) |
+| `download_files` | `{ items: [{path, filename, size}] }` | 현재 사이트의 결과를 선택한 폴더로 복사 |
 
 `show_result.body`는 일반 텍스트. `{{copy:Title}}...{{/copy}}` 블록을 포함하면 접을 수 있는 복사 영역이 됨. `pages`로 여러 탭 구성 가능.
 
@@ -338,7 +346,7 @@ src/sidebar/
 
 ## 보안
 
-- 플러그인 코드는 서버에서 SSH 유저 권한으로 실행 → 그 유저가 할 수 있는 모든 일을 할 수 있음
+- 스크립트는 로컬에서는 현재 사용자, SSH에서는 서버 계정의 권한으로 실행된다. 신뢰하는 소스만 설치한다.
 - base_path 외부 접근에 대한 샌드박싱 없음 — 신뢰할 수 있는 소스의 플러그인만 install
 - prompt 응답 라우팅의 timeout은 600초
 

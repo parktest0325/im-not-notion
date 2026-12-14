@@ -46,8 +46,8 @@ impl LocalStorage {
 }
 
 impl Storage for LocalStorage {
-    fn remote(&self) -> bool {
-        false
+    fn local_root(&self) -> Option<&Path> {
+        Some(&self.root)
     }
 
     fn stat(&self, path: &str) -> Result<Option<Kind>> {

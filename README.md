@@ -12,7 +12,7 @@ Hugo와 innk에서 탭 오른쪽의 **글 속성**을 누르면 제목과 날짜
 
 SSH로 연결하면 터미널과 원격 파일 탐색기를 사용할 수 있습니다. 서버 계정에서 해당 작업을 허용해야 합니다. 등록한 SSH Hugo는 재시작도 지원합니다. [연결별 동작](./docs/internal/WORKSPACES.md)을 참고하세요.
 
-[플러그인](./docs/guide/PLUGINS.md)은 SSH로 연결한 Hugo와 innk에서 사용할 수 있습니다. 설치한 작업 중 현재 사이트가 지원하는 항목만 표시합니다. innk에서는 이미지 링크 검사와 백업이 가능합니다. 수동 실행과 자동 훅은 편집기에서, 예약은 서버 계정의 cron에서 시작합니다. 예약에는 `crontab`, `flock`과 Python 3.8 이상이 필요합니다.
+[플러그인](./docs/guide/PLUGINS.md)은 로컬과 SSH의 Hugo·innk에서 사용할 수 있습니다. **플러그인 → Install**로 각 사이트에 설치한 뒤 **Verify Image Links** 또는 **Backup Now**를 누르세요. 로컬에서는 PC의 Python 3으로 직접 실행합니다. innk 백업에는 Python 3.11 이상 또는 `tomli`가 필요합니다. 파일 훅과 서버 cron 예약은 SSH에서만 사용합니다. 예약에는 `crontab`, `flock`과 Python 3.8 이상이 필요합니다.
 
 큰 글을 SSH로 자주 수정한다면 [inn-agent](./inn-agent/README.md)를 블로그 실행 폴더에 두고 **연결 관리 → 사이트 → inn-agent로 변경분 저장 및 검색**을 켜세요. 상태바에 `inn-agent`가 나타나면 같은 글을 다시 열 때 SHA-256을 확인하고 저장할 때 변경 구간만 보냅니다. 기본값은 일반 SFTP입니다.
 

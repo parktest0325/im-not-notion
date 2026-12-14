@@ -195,7 +195,7 @@ def install_cycle(ui, server):
 
 def check(ui, remote, legacy, port, other):
     ui.connected("innk")
-    expect(ui.button("플러그인")).to_be_disabled()
+    expect(ui.button("플러그인")).to_be_enabled()  # B57
     ui.register("개발 서버", port)
     ui.button("플러그인").click()
     switch = ui.page.get_by_role("switch", name="백업 (주간)", exact=True)

@@ -49,10 +49,6 @@ impl SftpStorage {
 }
 
 impl Storage for SftpStorage {
-    fn remote(&self) -> bool {
-        true
-    }
-
     fn stat(&self, path: &str) -> Result<Option<Kind>> {
         match self.sftp.lstat(&self.absolute(path)) {
             Ok(stat) => Ok(Some(Self::kind(&stat))),

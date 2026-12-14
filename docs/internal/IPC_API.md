@@ -50,7 +50,7 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 
 ### `download_remote_files`
 
-작업 `id`와 원격 경로·로컬 경로의 쌍을 담은 `items` 배열을 전달한다. 각 항목의 다운로드 성공 여부를 같은 순서로 반환한다.
+작업 `id`와 원본·저장 경로를 쌍으로 담은 `items`를 전달한다. B57부터 [PluginSite::download](../../src-tauri/src/services/plugin_service/local.rs)가 SSH에서는 SFTP로 가져오고 로컬에서는 현재 사이트의 `data/<플러그인>/`에 있는 결과만 새 파일로 복사한다. 각 항목의 성공 여부를 요청한 순서로 반환한다.
 
 ### `sync_pasted_refs`
 
@@ -142,16 +142,16 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 
 [탐색기 명령](../../src-tauri/src/commands/transfer_command.rs)과 [화면](../../src/sidebar/FileExplorerPopup.svelte)에서 전송 대상과 충돌 처리 방식을 확인할 수 있다.
 
-## B54, B55 · SSH Hugo와 innk의 플러그인
+## B54, B55, B57 · 로컬과 SSH Hugo·innk의 플러그인
 
 [플러그인 명령](../../src-tauri/src/commands/plugin_command.rs) 중 서버 작업은 현재 작업을 확인한다. `list_plugins`는 설정 창에서 작업을 열기 전에만 `id`를 생략할 수 있다. [실행 규칙](PLUGIN.md)에 따라 `capabilities.plugins`와 `capabilities.cron`을 독립적으로 확인한다.
 
 | 명령 | 매개변수 | 결과와 처리 |
 | --- | --- | --- |
 | `list_plugins` | `id?, localPath, compare?` | `PluginInfo[]`. 비교를 요청하고 로컬 경로가 있을 때만 해시를 계산한다. |
-| `install_plugin` / `pull_plugin` | `id, localPath, name` | 서버에 설치하거나 PC로 가져온다. |
+| `install_plugin` / `pull_plugin` | `id, localPath, name` | 현재 사이트에 설치하거나 지정한 원본 폴더로 가져온다. |
 | `uninstall_plugin` / `enable_plugin` / `disable_plugin` | `id, name` | 제거하거나 `.disabled` 마커를 변경한다. |
-| `run_plugin` | `id, name, input` | SSH로 실행하고 `plugin:progress`와 `plugin:prompt`를 발행한 뒤 `PluginResult`를 반환한다. |
+| `run_plugin` | `id, name, input` | 현재 연결의 로컬 Python 또는 SSH로 수동 실행하고 `plugin:progress`와 `plugin:prompt`를 발행한 뒤 `PluginResult`를 반환한다. |
 | `respond_to_plugin_prompt` | `id, value` | 여기의 `id`는 질문 ID다. 실행 중인 작업이 응답을 기다리므로 작업 잠금을 다시 얻지 않고 해당 채널로 전달한다. |
 | `register_plugin_cron` | `id, name, triggerId` | 설치본에서 실행 경로·일정을 찾아 서버에 등록한다. |
 | `unregister_plugin_cron` | `id, name, triggerId` | 현재 사이트의 한 작업만 해제한다. |

@@ -13,6 +13,9 @@ pub struct PluginManifest {
     // B55. Existing manifests predate engine selection and belong to Hugo.
     #[serde(default = "legacy_engines")]
     pub engines: Vec<SiteEngine>,
+    // B57. An SSH plugin must explicitly opt in to execution on the editor PC.
+    #[serde(default)]
+    pub local_manual: bool,
     pub triggers: Vec<Trigger>,
 }
 

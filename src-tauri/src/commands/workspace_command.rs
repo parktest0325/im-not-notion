@@ -310,7 +310,10 @@ pub async fn workspace_save(
         // B53. The webview and workspace both retain the submitted text on success.
         let (mut document, submitted) = w.save_edits(&path, &revision, edits)?;
         let mut synced = true;
-        if manual && (w.info.capabilities.sync_images || w.info.capabilities.plugins) {
+        if manual
+            && w.info.remote
+            && (w.info.capabilities.sync_images || w.info.capabilities.plugins)
+        {
             match after_manual_save(w, &document) {
                 Ok(PostSave::Unchanged) => (),
                 Ok(PostSave::Reload) => document = w.read(&path)?,

@@ -294,6 +294,6 @@ APP_HANDLE: OnceLock<AppHandle>              // Tauri app handle (for emit)
 - Scope: Machine-locked (cannot decrypt on different device)
 
 ### Plugin Security
-- 플러그인은 서버에서 유저 권한으로 실행 (SSH 접속 가능한 범위와 동일)
+- [플러그인](PLUGIN.md)은 로컬에서 PC 사용자, 원격에서 SSH 계정의 권한으로 실행한다. 로컬에서는 직접 요청한 작업만 실행한다.
 - JSON 프로토콜: stdin/stdout으로 데이터 교환
 - base_path 외부 접근 가능 (제한 없음) → 유저 책임

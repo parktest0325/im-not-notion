@@ -1,7 +1,9 @@
 //! B55. A durable plugin site is independent of window IDs and of the PC's connection name.
-use super::{validate_plugin_entry, validate_plugin_name, PluginManifest, Trigger};
+use super::{
+    local::LocalPlugins, validate_plugin_entry, validate_plugin_name, PluginManifest, Trigger,
+};
 use crate::services::config_service::get_app_config;
-use crate::types::config::{cms_config::SiteEngine, CmsConfig};
+use crate::types::config::{cms_config::SiteEngine, ClientConfig, CmsConfig};
 use anyhow::{ensure, Context, Result};
 use im_not_notion::workspace::{Workspace, WorkspaceProfile};
 use serde::Serialize;
@@ -25,6 +27,7 @@ pub(crate) struct PluginContext {
 pub(crate) struct PluginSite {
     pub context: PluginContext,
     pub cron: bool,
+    pub(super) local: Option<LocalPlugins>,
 }
 
 impl PluginSite {
@@ -32,11 +35,13 @@ impl PluginSite {
         let config = get_app_config()?;
         let info = &workspace.info;
         ensure!(
-            info.remote
-                && info.capabilities.plugins
+            info.capabilities.plugins
                 && info.server_id.as_deref() == Some(config.active_server.as_str()),
             "현재 플러그인 연결을 확인하세요."
         );
+        if !info.remote {
+            return Self::from_local(workspace, &ClientConfig::get_config_path()?);
+        }
         ensure!(
             matches!(
                 (info.profile, config.cms_config.engine),
@@ -54,6 +59,54 @@ impl PluginSite {
         site.context.config_path.clone_from(&info.config_file);
         site.cron = info.capabilities.cron;
         Ok(site)
+    }
+
+    // B57. Never trust a directory, engine or executable supplied with a click.
+    pub(super) fn from_local(workspace: &Workspace, client: &std::path::Path) -> Result<Self> {
+        let info = &workspace.info;
+        ensure!(
+            !info.remote && info.capabilities.plugins,
+            "로컬 사이트를 확인하세요."
+        );
+        let (engine, image_path) = match info.profile {
+            WorkspaceProfile::Hugo => (
+                SiteEngine::Hugo,
+                workspace
+                    .static_dir()
+                    .context("Hugo staticDir를 확인하세요.")?
+                    .to_owned(),
+            ),
+            WorkspaceProfile::Innk => (SiteEngine::Innk, String::new()),
+            WorkspaceProfile::Markdown => anyhow::bail!("블로그 사이트를 선택하세요."),
+        };
+        let root = workspace.local_root().context("열린 폴더를 확인하세요.")?;
+        let base_path = root.to_str().context("폴더 이름을 확인하세요.")?.to_owned();
+        let setting = info
+            .config_file
+            .as_deref()
+            .context("설정 경로를 확인하세요.")?;
+        let site_id = Self::id(engine, &base_path, setting)?;
+        Ok(Self {
+            local: Some(LocalPlugins::new(client, root, engine, &site_id)?),
+            cron: false,
+            context: PluginContext {
+                engine,
+                site_id,
+                base_path,
+                config_path: Some(setting.to_owned()),
+                content_dir: info.content_dir.clone(),
+                image_path,
+                content_paths: Vec::new(),
+                hidden_path: String::new(),
+            },
+        })
+    }
+
+    fn id(engine: SiteEngine, base_path: &str, setting: &str) -> Result<String> {
+        Ok(format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&(engine, base_path, setting))?)
+        ))
     }
 
     pub fn from_settings(config: CmsConfig) -> Result<Self> {
@@ -91,11 +144,9 @@ impl PluginSite {
         } else {
             setting
         };
-        let site_id = format!(
-            "{:x}",
-            Sha256::digest(serde_json::to_vec(&(engine, &base_path, setting))?)
-        );
+        let site_id = Self::id(engine, &base_path, setting)?;
         Ok(Self {
+            local: None,
             context: PluginContext {
                 engine,
                 site_id,
@@ -120,6 +171,12 @@ impl PluginSite {
     }
 
     pub fn visible_fields(&self, manifest: &mut PluginManifest) {
+        if self.local.is_some() {
+            // Show schedules as unavailable, just like an SSH server without cron.
+            manifest
+                .triggers
+                .retain(|trigger| !matches!(trigger, Trigger::Hook { .. }));
+        }
         for trigger in &mut manifest.triggers {
             if let Trigger::Manual { input, .. } = trigger {
                 input.retain(|field| {
@@ -134,6 +191,13 @@ impl PluginSite {
 
     pub fn supports(&self, manifest: &PluginManifest) -> bool {
         manifest.engines.contains(&self.context.engine)
+            && (self.local.is_none()
+                || (manifest.local_manual
+                    && manifest.entry.ends_with(".py")
+                    && manifest
+                        .triggers
+                        .iter()
+                        .any(|t| matches!(t, Trigger::Manual { .. }))))
     }
 
     pub fn require(&self, manifest: &PluginManifest) -> Result<()> {

@@ -1,6 +1,6 @@
 # Plugin Guide
 
-> B55 · [플러그인 저장소](https://git.dongkim.dev/blog/im-not-notion-plugins/-/blob/main/README.md) · [실행 구조](../internal/PLUGIN.md)
+> B55, B57 · [플러그인 저장소](https://git.dongkim.dev/blog/im-not-notion-plugins/-/blob/main/README.md) · [실행 구조](../internal/PLUGIN.md)
 
 ---
 
@@ -8,15 +8,27 @@
 
 ### 설치 / 관리
 
-1. SSH로 연결한 Hugo 또는 innk 사이트에서 **플러그인**을 엽니다. PC에 받은 플러그인 저장소의 루트 경로를 입력하고 **Scan**을 누릅니다.
-2. 원하는 플러그인에 **Install**을 누릅니다. 서버에 설치된 스크립트는 해당 서버 계정의 권한으로 동작합니다. 신뢰할 수 있는 코드인지 확인하세요.
+1. 로컬 또는 SSH로 연결한 Hugo 또는 innk 사이트에서 **플러그인**을 엽니다. PC에 받은 플러그인 저장소의 루트 경로를 입력하고 **Scan**을 누릅니다.
+2. 원하는 플러그인에 **Install**을 누릅니다. 스크립트는 로컬에서 PC 사용자, 원격에서 SSH 계정의 권한으로 실행됩니다. 신뢰할 수 있는 코드인지 확인하세요.
 3. 수동 실행 버튼을 누르거나 원하는 예약만 켭니다. 설치만으로 예약이 생기지는 않습니다. 연결 이름이 바뀌거나 INN을 꺼도 서버에 등록한 예약은 유지됩니다.
 
 | 사이트 | 제공되는 작업 |
 | --- | --- |
 | SSH로 연결한 Hugo | 기존 Hugo 작업 9종 |
 | SSH로 연결한 innk | `blog-backup`과 `verify-image-link` |
-| 로컬 Hugo·innk·Markdown | 서버 플러그인 설치와 실행은 지원하지 않음 |
+| 로컬 Hugo·innk | `blog-backup`과 `verify-image-link`의 즉시 실행 |
+| 일반 Markdown 폴더 | 플러그인 미지원 |
+
+### B57 · 로컬에서 즉시 실행하기
+
+PC에서 Python 3을 실행할 수 있어야 합니다. 두 엔진을 모두 시험할 때는 Python 3.11 이상을 권장합니다. 테스트 패키지에 `plugins/`가 동봉된 경우 저장한 원본 경로가 없으면 이 폴더를 먼저 표시합니다. 설치와 실행은 사이트마다 따로 요청합니다.
+
+1. **Verify Image Links → Execute**에서 글 수와 링크별 검사 결과를 봅니다.
+2. **Backup Now → Execute**를 누르면 새 아카이브를 저장하고 목록을 엽니다. **Download Backups**는 기존 목록만 엽니다. 복사할 때 같은 이름의 파일은 덮어쓰지 않습니다.
+3. INN 설정 파일 옆의 `INN.plugins/<엔진>-<사이트 ID>/`에 `installed/`와 `data/blog-backup/`이 있습니다. 플러그인을 제거해도 백업은 남습니다. 블로그 폴더나 설정 경로를 바꾸면 다른 사이트로 인식합니다.
+4. 로컬에서는 예약 스위치가 꺼져 있으며 글을 생성·저장·이동·삭제해도 훅을 실행하지 않습니다.
+
+### SSH 설치와 예약
 
 `inn-agent` 사용 여부와 관계없이 동작합니다. SSH 셸과 각 스크립트의 실행 환경이 필요합니다. 예약에는 서버 계정의 crontab 사용 권한, 실행 중인 cron 서비스, `flock`과 Python 3.8 이상의 `fcntl`이 필요합니다. 예약 기능을 사용할 수 없어도 수동 실행과 훅은 이용할 수 있습니다.
 
@@ -26,7 +38,7 @@
 
 | 동작 | 방법 |
 |------|------|
-| 설치 | Plugin Panel > Install (로컬 → 서버로 SFTP 업로드) |
+| 설치 | Plugin Panel > Install (로컬 복사 또는 서버로 SFTP 업로드) |
 | 활성화/비활성화 | Plugin Panel > 토글 (`.disabled` 마커) |
 | 제거 | Plugin Panel > Uninstall |
 | Cron 등록 | Cron 트리거 옆 [On/Off] 토글 → 서버 crontab에 등록/해제 |
@@ -54,7 +66,7 @@
 |----------|------------|
 | git-autopush | git |
 | git-autosquash | git |
-| blog-backup | Hugo는 tar, innk는 Python 3.11 이상 또는 tomli와 sqlite3 |
+| blog-backup | Hugo는 Python 3, innk는 Python 3.11 이상 또는 tomli와 sqlite3 |
 | verify-image-link | python3 |
 | fix-image-link | python3, requests (외부 URL 다운로드 시) |
 | deploy-theme | git |
@@ -195,7 +207,7 @@ Hugo는 사이트를 통째로 압축합니다. innk는 실행 폴더 아래의 
 
 ### 백업 위치
 
-innk는 `~/inn_backups/innk/<사이트 ID>/`에서 사이트별로 관리합니다. **Download Backups**로 기존 파일을 선택할 수 있습니다. 예약 실행은 테마를 포함하고 최근 5개를 유지합니다. 아래는 Hugo의 기존 위치입니다.
+로컬은 `INN.plugins/<엔진>-<사이트 ID>/data/blog-backup/`을 사용합니다. SSH innk는 `~/inn_backups/innk/<사이트 ID>/`에서 사이트별로 관리합니다. **Download Backups**로 기존 파일을 선택할 수 있습니다. 예약 실행은 테마를 포함하고 최근 5개를 유지합니다. 아래는 Hugo의 기존 위치입니다.
 
 ```
 ~/inn_backups/
@@ -214,7 +226,7 @@ innk는 `~/inn_backups/innk/<사이트 ID>/`에서 사이트별로 관리합니�
 
 글과 이미지 파일을 읽어 결과를 표시합니다. 원문은 수정하지 않습니다.
 
-innk는 `글이름.assets/`, `index.md` 옆 파일과 `images/`를 검사합니다. `ok`, `missing`, `unsupported`, `external`로 구분합니다. 외부 HTTPS 주소를 열지 않으며 코드 예시와 일반적인 참조형 링크를 구분합니다. 아래의 다섯 가지 분류와 자동 수정 플러그인은 Hugo용입니다.
+innk는 `글이름.assets/`, `index.md` 옆 파일과 `images/`를 검사합니다. `ok`, `missing`, `unsupported`, `external`로 구분합니다. 외부 HTTPS 주소를 열지 않으며 코드 예시와 일반적인 참조형 링크를 구분합니다. 로컬 Hugo도 같은 네 상태로 표시합니다. `/` 주소는 `staticDir`에서, 번들의 상대 주소는 해당 글 폴더에서 찾습니다. 아래의 다섯 가지 분류와 자동 수정 플러그인은 등록된 SSH Hugo용입니다.
 
 ### 트리거
 

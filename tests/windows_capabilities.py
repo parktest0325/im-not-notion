@@ -74,7 +74,7 @@ class Tools:
 
 def buttons(ui, remote=False, registered=False):
     for name, enabled in (("터미널", remote), ("원격 파일 탐색기", remote),
-                          ("플러그인", remote), ("Hugo 재시작", registered)):
+                          ("플러그인", True), ("Hugo 재시작", registered)):
         expect(ui.button(name)).to_be_enabled(enabled=enabled)
 
 

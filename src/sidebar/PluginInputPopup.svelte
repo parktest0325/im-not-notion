@@ -61,7 +61,7 @@
       onClose();
     } catch (error) {
       console.error("Plugin execution failed:", error);
-      addToast("Plugin execution failed.");
+      addToast("플러그인 실행 실패 · " + error);
     } finally {
       isExecuting = false;
       onComplete();

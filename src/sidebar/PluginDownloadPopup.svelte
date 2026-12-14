@@ -4,7 +4,7 @@
   import { addToast } from "../stores";
   import type { DownloadItem } from "../types/setting";
 
-  const { plugins } = session().tools;
+  const { site, tools: { plugins } } = session();
   export let show: boolean;
   export let items: DownloadItem[] = [];
   export let onClose: () => void;
@@ -20,6 +20,12 @@
   }
 
   $: selectedCount = checkedArr.filter(Boolean).length;
+
+  // B57. Keep native paths for file operations and show a path usable in Explorer.
+  function directory(item: DownloadItem): string {
+    const folder = item.path.slice(0, -item.filename.length);
+    return folder.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\(?=[a-z]:\\)/i, "");
+  }
 
   function toggle(index: number) {
     checkedArr[index] = !checkedArr[index];
@@ -53,9 +59,9 @@
 
       let succeeded = 0;
       for (let i = 0; i < results.length; i++) {
-        if ("Err" in results[i]) {
-          console.error(`Download failed: ${selected[i].filename}`, results[i]);
-          addToast(`Failed: ${selected[i].filename}`);
+        const result = results[i];
+        if ("Err" in result) {
+          addToast(selected[i].filename + " · " + result.Err);
         } else {
           succeeded++;
         }
@@ -88,6 +94,11 @@
         </button>
       </div>
 
+      {#if !site.remote && items.length}
+        <p class="text-xs opacity-80" style="overflow-wrap:anywhere; user-select:text">
+          저장 위치 · {directory(items[0])}
+        </p>
+      {/if}
       <div class="dl-list">
         {#each items as item, i}
           <!-- svelte-ignore a11y-click-events-have-key-events -->

@@ -659,14 +659,20 @@ fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::
     assert_eq!(
         innk.info.capabilities,
         WorkspaceCapabilities {
+            plugins: true,
             image_sizes: true,
             ..Default::default()
         }
     );
-    for workspace in [&hugo, &plain] {
+    // B57. Local TOML sites expose manual actions, plain Markdown stays independent.
+    assert_eq!(hugo.static_dir(), Some("static"));
+    for (workspace, plugins) in [(&hugo, true), (&plain, false)] {
         assert_eq!(
             workspace.info.capabilities,
-            WorkspaceCapabilities::default()
+            WorkspaceCapabilities {
+                plugins,
+                ..Default::default()
+            }
         );
         assert!(!workspace.info.remote && !workspace.info.agent);
         assert!(workspace.toggle_hugo_hidden("z.md", false).is_err());

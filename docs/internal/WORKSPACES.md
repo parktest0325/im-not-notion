@@ -100,6 +100,10 @@
 
 [PluginSite::opened](../../src-tauri/src/services/plugin_service/site.rs)가 사이트 정보와 설치 위치를 정한다. [with_plugins](../../src-tauri/src/commands/plugin_command.rs)는 작업 잠금 안에서 현재 연결을 검사한다. 기존 Hugo용 스크립트는 `engines`에 innk를 추가한 경우에만 innk에 보인다. [실행 순서와 예외 처리](PLUGIN.md)에 따라 서버 계정의 예약과 수동·파일 훅을 분리한다. [Linux 예약 테스트](../../tests/plugin_scheduler.py)와 [Windows 앱 테스트](../../tests/windows_plugins.py)로 검증한다.
 
+## CMS-23 · B57 로컬 플러그인
+
+로컬의 Hugo와 innk는 [LocalPlugins](../../src-tauri/src/services/plugin_service/local.rs)로 명시적으로 설치한 Python 스크립트를 즉시 실행한다. [실행 규칙](PLUGIN.md)과 [Windows 테스트](../../tests/windows_local_plugins.py)에서 사이트별 저장 공간, 설치와 다운로드, 예약과 파일 훅의 제외를 확인한다.
+
 ## 설정과 세션
 
 1. [ClientConfig](../../src-tauri/src/types/config/client_config.rs)는 연결 목록·최근 성공 ID·환경 설정을 저장한다. 일반 앱의 경로는 `~/.inn_config.json`이다. `workspace_sites`에는 이름, ID와 최근 사용 여부만 전달한다. 연결 정보 전체는 설정 창에서 `load_config`로 조회한다.

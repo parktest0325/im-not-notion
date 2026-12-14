@@ -163,6 +163,7 @@ export interface PluginManifest {
 	version: string;
 	entry: string;
 	engines: SiteEngine[];
+	local_manual?: boolean;
 	triggers: Trigger[];
 }
 

@@ -91,7 +91,11 @@ pub fn open_server(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
             site: workspace.info.clone(),
             root: root.to_string_lossy().into_owned(),
             shortcuts: local.shortcuts.clone(),
-            plugin_local_path: String::new(),
+            plugin_local_path: if workspace.info.capabilities.plugins {
+                super::plugin_service::source_path(config.plugin_local_path)?
+            } else {
+                String::new()
+            },
         };
         (workspace, opened)
     } else {

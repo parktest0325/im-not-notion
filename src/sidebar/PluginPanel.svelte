@@ -270,7 +270,7 @@
         });
       } catch (error) {
         console.error("Plugin execution failed:", error);
-        addToast("Plugin execution failed.");
+        addToast("플러그인 실행 실패 · " + error);
       } finally {
         fastPathRunning = false;
         progress = null;
@@ -357,6 +357,8 @@
   {#if loadError}<p role="alert">{loadError}</p>{/if}
   {#if cronError}
     <p role="alert">예약 상태를 읽을 수 없습니다. {cronError}</p>
+  {:else if !site.remote}
+    <p class="text-xs opacity-80">이 PC에서 직접 실행합니다. 신뢰하는 플러그인만 설치하세요. 로컬 실행에는 Python 3이 필요하며 예약과 파일 훅은 실행하지 않습니다.</p>
   {:else if !site.capabilities.cron}
     <p class="text-xs opacity-80">예약 실행에는 서버의 crontab, flock, Python 3.8 이상이 필요합니다. 수동 실행은 별도로 사용할 수 있습니다.</p>
   {/if}
@@ -389,10 +391,10 @@
             </div>
             <div class="flex gap-1">
               {#if p.local}
-                <span class="text-xs px-1.5 py-0.5 rounded" style="background-color: var(--badge-local-bg); color: var(--badge-local-text);">local</span>
+                <span class="text-xs px-1.5 py-0.5 rounded" style="background-color: var(--badge-local-bg); color: var(--badge-local-text);">{site.remote ? "local" : "source"}</span>
               {/if}
               {#if p.installed}
-                <span class="text-xs px-1.5 py-0.5 rounded" style="background-color: var(--badge-server-bg); color: var(--badge-server-text);">server</span>
+                <span class="text-xs px-1.5 py-0.5 rounded" style="background-color: var(--badge-server-bg); color: var(--badge-server-text);">{site.remote ? "server" : "installed"}</span>
               {/if}
             </div>
           </div>
@@ -428,14 +430,14 @@
                 </span>
               {/if}
               {#if p.local && p.installed && localPath}
-                <button class="icon-btn" title="Upload to server"
+                <button class="icon-btn" title={site.remote ? "Upload to server" : "설치본 업데이트"}
                   on:click={() => installPlugin(p.manifest.name)}
                 ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
                 </svg></button>
               {/if}
               {#if p.installed && localPath}
-                <button class="icon-btn" title="Download from server"
+                <button class="icon-btn" title={site.remote ? "Download from server" : "설치본을 원본 폴더로 복사"}
                   on:click={() => pullPlugin(p.manifest.name)}
                 ><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
@@ -492,7 +494,7 @@
                     <button class="toggle-btn" role="switch" aria-label={trigger.content.label}
                       aria-checked={enabled} class:toggle-on={enabled}
                       disabled={!site.capabilities.cron || pendingCron || !!cronError}
-                      title={enabled ? "예약 해제" : "예약 등록"}
+                      title={!site.capabilities.cron ? "이 연결은 예약을 지원하지 않습니다" : enabled ? "예약 해제" : "예약 등록"}
                       on:click={() => toggleCron(p.manifest.name, key, !enabled)}
                     ><span class="toggle-dot"></span></button>
                   </div>

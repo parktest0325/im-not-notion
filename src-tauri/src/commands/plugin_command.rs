@@ -10,7 +10,7 @@ use serde_json::Value;
 use tauri::ipc::InvokeError;
 
 // B55. Resolve the engine and site root only while the initiating workspace is current.
-async fn with_plugins<T: Send + 'static>(
+pub(super) async fn with_plugins<T: Send + 'static>(
     state: Shared<'_>,
     id: String,
     task: impl FnOnce(&PluginSite) -> anyhow::Result<T> + Send + 'static,

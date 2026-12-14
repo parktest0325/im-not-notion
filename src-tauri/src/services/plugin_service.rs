@@ -6,17 +6,18 @@ use anyhow::{anyhow, bail, ensure, Context, Result};
 use im_not_notion::workspace::Workspace;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use ssh2::Channel;
 use std::collections::HashMap;
 use std::io::{prelude::*, BufReader};
 use std::path::Path;
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::Duration;
 use tauri::Emitter;
+mod local;
 mod scheduler;
 mod site;
 use crate::services::file_service::{mkdir_recursive, rmrf_file};
 use crate::types::plugin::*;
+pub(crate) use local::source_path;
 pub use scheduler::{cron_available, CronScheduler};
 use site::parse_manifest;
 pub(crate) use site::PluginSite;
@@ -37,6 +38,9 @@ fn resolve_plugin_dir(site: &PluginSite) -> Result<String> {
 // B55. Only the installed manifest may authorize an action.
 fn installed(site: &PluginSite, name: &str, enabled: bool) -> Result<PluginManifest> {
     validate_plugin_name(name)?;
+    if let Some(local) = &site.local {
+        return local.installed(site, name, enabled);
+    }
     let dir = format!("\"$HOME/{}/{}\"", site.directory(), name);
     let guard = if enabled {
         format!("test ! -e {dir}/.disabled && ")
@@ -144,6 +148,9 @@ fn discover_server_plugins(
 
 /// 로컬 플러그인 디렉토리에서 manifest 목록 읽기
 fn discover_local_plugins(site: &PluginSite, local_path: &str) -> Result<Vec<PluginManifest>> {
+    if local_path.is_empty() {
+        return Ok(Vec::new());
+    }
     let local = Path::new(local_path);
     if !local.is_dir() {
         return Ok(Vec::new());
@@ -234,7 +241,11 @@ pub fn list_all_plugins(
     local_path: &str,
     compare: bool,
 ) -> Result<Vec<PluginInfo>> {
-    let server_plugins = discover_server_plugins(site, compare && !local_path.is_empty())?;
+    let compare = compare && !local_path.is_empty();
+    let server_plugins = match &site.local {
+        Some(local) => local.list(site, compare)?,
+        None => discover_server_plugins(site, compare)?,
+    };
     let local_plugins = discover_local_plugins(site, local_path)?;
 
     // 서버 플러그인을 name → (manifest, enabled, hash) 맵으로
@@ -336,6 +347,9 @@ pub fn install_plugin(site: &PluginSite, local_path: &str, plugin_name: &str) ->
     let local = Path::new(local_path).join(plugin_name);
     let manifest = check_folder(site, plugin_name, &local)?;
     let tar_data = create_tar_gz(&local)?;
+    if let Some(target) = &site.local {
+        return target.install(site, plugin_name, &tar_data);
+    }
     let mut sftp = get_sftp_session()?;
     let root = resolve_plugin_dir(site)?;
     let dest = format!("{root}/{plugin_name}");
@@ -405,6 +419,9 @@ pub fn install_plugin(site: &PluginSite, local_path: &str, plugin_name: &str) ->
 /// 서버에서 플러그인 삭제
 pub fn uninstall_plugin(site: &PluginSite, plugin_name: &str) -> Result<()> {
     let manifest = installed(site, plugin_name, false)?;
+    if let Some(local) = &site.local {
+        return local.uninstall(plugin_name);
+    }
     CronScheduler(site).remove_all(&manifest)?;
     let mut sftp = get_sftp_session()?;
     let remote_dir = format!("{}/{}", resolve_plugin_dir(site)?, plugin_name);
@@ -420,6 +437,9 @@ pub fn uninstall_plugin(site: &PluginSite, plugin_name: &str) -> Result<()> {
 /// 플러그인 활성화 (.disabled 마커 제거)
 pub fn enable_plugin(site: &PluginSite, plugin_name: &str) -> Result<()> {
     let manifest = installed(site, plugin_name, false)?;
+    if let Some(local) = &site.local {
+        return local.enable(plugin_name, true);
+    }
     let sftp = get_sftp_session()?;
     let marker = format!("{}/{}/.disabled", resolve_plugin_dir(site)?, plugin_name);
     if exists(&sftp, &marker)? {
@@ -438,6 +458,9 @@ pub fn enable_plugin(site: &PluginSite, plugin_name: &str) -> Result<()> {
 /// 플러그인 비활성화 (.disabled 마커 생성)
 pub fn disable_plugin(site: &PluginSite, plugin_name: &str) -> Result<()> {
     let manifest = installed(site, plugin_name, false)?;
+    if let Some(local) = &site.local {
+        return local.enable(plugin_name, false);
+    }
     let sftp = get_sftp_session()?;
     let marker = format!("{}/{}/.disabled", resolve_plugin_dir(site)?, plugin_name);
     let mut file = sftp.create(Path::new(&marker))?;
@@ -565,7 +588,7 @@ fn parse_prompt(plugin: &str, msg: &Value) -> Result<PluginPrompt> {
     })
 }
 
-fn handle_prompt(plugin: &str, msg: &Value, reader: &mut BufReader<Channel>) -> Result<()> {
+fn handle_prompt(plugin: &str, msg: &Value, writer: &mut impl Write) -> Result<()> {
     let prompt = parse_prompt(plugin, msg)?;
     let id = prompt.id.clone();
 
@@ -589,8 +612,8 @@ fn handle_prompt(plugin: &str, msg: &Value, reader: &mut BufReader<Channel>) -> 
         "id": id,
         "value": response,
     }))? + "\n";
-    reader.get_mut().write_all(line.as_bytes())?;
-    reader.get_mut().flush()?;
+    writer.write_all(line.as_bytes())?;
+    writer.flush()?;
     Ok(())
 }
 
@@ -601,7 +624,9 @@ fn run_ndjson_session(
     initial_input: Value,
 ) -> Result<PluginResult> {
     let plugin_name = &manifest.name;
-    let manual = initial_input["trigger"] == "manual";
+    if let Some(local) = &site.local {
+        return local.run(manifest, initial_input);
+    }
     let dir = site.directory();
     let locks = format!(".inn_plugins/jobs.d/{}", site.context.site_id);
     let mut channel = get_channel_session()?;
@@ -621,14 +646,24 @@ fn run_ndjson_session(
         fi; exec {program}"
     );
     channel.exec(&cmd)?;
+    exchange(plugin_name, initial_input, channel.clone(), channel)
+}
 
+// B57. SSH channels and the local interpreter speak exactly the same NDJSON protocol.
+fn exchange(
+    plugin_name: &str,
+    initial_input: Value,
+    mut writer: impl Write,
+    stdout: impl Read,
+) -> Result<PluginResult> {
+    let manual = initial_input["trigger"] == "manual";
     // 첫 입력 송신 (NDJSON 한 줄)
     let input_line = serde_json::to_string(&initial_input)? + "\n";
-    channel.write_all(input_line.as_bytes())?;
-    channel.flush()?;
+    writer.write_all(input_line.as_bytes())?;
+    writer.flush()?;
 
     // 메시지 루프
-    let mut reader = BufReader::new(channel);
+    let mut reader = BufReader::new(stdout);
     let mut buf = String::new();
     loop {
         buf.clear();
@@ -648,7 +683,7 @@ fn run_ndjson_session(
 
         match msg.get("type").and_then(|v| v.as_str()) {
             Some("progress") => handle_progress(plugin_name, &msg),
-            Some("prompt") if manual => handle_prompt(plugin_name, &msg, &mut reader)?,
+            Some("prompt") if manual => handle_prompt(plugin_name, &msg, &mut writer)?,
             Some("prompt") => bail!("자동 작업에서는 입력을 요청할 수 없습니다."),
             Some("result") => {
                 let mut clean = msg.clone();
@@ -697,7 +732,7 @@ pub fn execute_plugin(site: &PluginSite, name: &str, input_json: &str) -> Result
 // Called only after a successful mutation. A failed hook must not roll back a saved post.
 // The return value indicates whether a plugin could have changed its contents.
 pub fn after_event(workspace: &Workspace, event: HookEvent, data: Value) -> bool {
-    if !workspace.info.capabilities.plugins {
+    if !workspace.info.remote || !workspace.info.capabilities.plugins {
         return false;
     }
     match run_hooks(workspace, event, data) {
@@ -783,6 +818,10 @@ fn run_hooks(workspace: &Workspace, event: HookEvent, data: Value) -> Result<Vec
 pub fn pull_plugin(site: &PluginSite, local_path: &str, plugin_name: &str) -> Result<()> {
     installed(site, plugin_name, false)?;
     ensure!(!local_path.is_empty(), "플러그인 폴더를 지정하세요.");
+    if let Some(local) = &site.local {
+        let data = create_tar_gz(&local.installs().join(plugin_name))?;
+        return replace_folder(site, plugin_name, Path::new(local_path), &data);
+    }
     let sftp = get_sftp_session()?;
     let remote_base = resolve_plugin_dir(site)?;
     let remote_dir = format!("{}/{}", remote_base, plugin_name);
@@ -803,10 +842,14 @@ pub fn pull_plugin(site: &PluginSite, local_path: &str, plugin_name: &str) -> Re
     })();
     let _ = sftp.unlink(Path::new(&remote_tar));
     result?;
-    let parent = Path::new(local_path);
+    replace_folder(site, plugin_name, Path::new(local_path), &data)
+}
+
+// B57. Local installs and both pull paths share validation, sync and rollback.
+fn replace_folder(site: &PluginSite, plugin_name: &str, parent: &Path, data: &[u8]) -> Result<()> {
     let temp = tempfile::tempdir_in(parent)?;
     let stage = temp.path().join("new");
-    extract_tar_gz(&data, &stage)?;
+    extract_tar_gz(data, &stage)?;
     check_folder(site, plugin_name, &stage)?;
     let old = temp.path().join("previous");
     let dest = parent.join(plugin_name);

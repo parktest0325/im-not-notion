@@ -1,4 +1,5 @@
-use super::workspace_command::{with_tool, with_workspace, Response, ServerTool, Shared};
+use super::plugin_command::with_plugins;
+use super::workspace_command::{with_workspace, Response, Shared};
 use crate::services::file_service;
 
 #[tauri::command]
@@ -17,10 +18,8 @@ pub async fn download_remote_files(
     id: String,
     items: Vec<(String, String)>,
 ) -> Response<Vec<Result<(), String>>> {
-    with_tool(state, id, ServerTool::Plugins, move || {
-        Ok(file_service::download_remote_batch(items))
-    })
-    .await
+    // B57. Resolve the same installed site for downloads as for the run action.
+    with_plugins(state, id, move |site| Ok(site.download(items))).await
 }
 
 #[tauri::command]
