@@ -288,6 +288,12 @@ export interface VisitCountry {
 	views: number;
 }
 
+export interface VisitDestination {
+	latitude: number;
+	longitude: number;
+	city: string;
+}
+
 export interface VisitPoint {
 	country: string;
 	region?: string;
@@ -336,7 +342,9 @@ export interface VisitRow {
 export interface VisitReport {
 	available: boolean;
 	tracking: boolean;
-	retention: number;
+	details: boolean;
+	map_auto: boolean;
+	destination?: VisitDestination;
 	geo: boolean;
 	has_history: boolean;
 	all_views: number;

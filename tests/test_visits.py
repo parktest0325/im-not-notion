@@ -1,4 +1,4 @@
-"""B74. Synthetic data only. Exercise the same report that is sent to local and SSH Python."""
+"""B74/B75. Synthetic data only. Exercise the same report that is sent to local and SSH Python."""
 from contextlib import closing
 import hashlib
 import json
@@ -32,8 +32,10 @@ def sample(root, *, legacy=False, empty=False):
             con.execute("INSERT INTO post_views VALUES (?,71)", (ENTRY,))
             con.execute("INSERT INTO post_views VALUES (?,11)", (OTHER,))
         if not legacy:
-            con.execute("""CREATE TABLE visit_log(id INTEGER PRIMARY KEY,visited_at,expires_at,ip,country,
+            con.execute("""CREATE TABLE visit_log(id INTEGER PRIMARY KEY,visited_at,ip,country,
                         country_code,region,city,latitude,longitude,path,post_id,title,kind)""")
+            con.execute("CREATE TABLE visit_destination(id INTEGER PRIMARY KEY,latitude,longitude,city)")
+            con.execute("INSERT INTO visit_destination VALUES (1,37.56,126.98,'Seoul')")
             now = int(time.time())
             places = [
                 ("192.0.2.1", "South Korea", "KR", "서울", "Seoul", 37.56, 126.98),
@@ -52,10 +54,8 @@ def sample(root, *, legacy=False, empty=False):
                     elif kind in ("locked", "unlock"):
                         path, post_id, title = ("/blog/notes/guide/", OTHER, "서버 관리 노트")
                     stamp = now - (i * 600 if i < 30 else 8 * 86400 + i)
-                    con.execute("INSERT INTO visit_log VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                                (stamp, now + 86400, *places[i % 6], path, post_id, title, kind))
-                con.execute("INSERT INTO visit_log VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                            (now-9999, now-1, *places[0], "/expired/", ENTRY, "Expired", "post"))
+                    con.execute("INSERT INTO visit_log VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                (stamp, *places[i % 6], path, post_id, title, kind))
         con.commit()
     return db
 
@@ -69,14 +69,14 @@ class VisitReports(unittest.TestCase):
         (self.root / "content/entry.md").write_text(
             f'---\nid: "{ENTRY}"\ntitle: "이동한 글"\n---\nprivate-body', encoding="utf8")
 
-    def report(self, group="events", database=DATABASE, **filters):
+    def report(self, group="events", database=DATABASE, automatic=True, **filters):
         request = dict(root=str(self.root), content="content",
-                       config=dict(database=database, enabled=True, days=30, geo=True),
+                       config=dict(database=database, enabled=True, details=True, map_auto=automatic, geo=True),
                        query=dict({"group": group, "days": 0, "page": 0}, **filters))
         output = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", REPORT.read_text(encoding="utf8")],
                                 input=json.dumps(request), capture_output=True, encoding="utf8",
                                 timeout=10, check=True)
-        for value in ("not-in-report", "private-body", "/expired/"):
+        for value in ("not-in-report", "private-body"):
             self.assertNotIn(value, output.stdout)
         return json.loads(output.stdout)
 
@@ -96,6 +96,37 @@ class VisitReports(unittest.TestCase):
         self.assertEqual(self.report(path="/blog/entry/")["reads"], 9)
         self.assertEqual(self.report(country="missing")["total"], 0)
         self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), digest)
+
+    def test_b74_old_expiration_is_ignored_and_days_are_only_a_filter(self):
+        path = sample(self.root)
+        with closing(sqlite3.connect(path)) as con:
+            con.execute("ALTER TABLE visit_log ADD COLUMN expires_at INTEGER NOT NULL DEFAULT 0")
+            con.execute("UPDATE visit_log SET visited_at=1 WHERE id>30")
+            con.commit()
+        self.assertEqual(self.report(days=7)["events"], 30)
+        self.assertEqual(self.report(days=30)["events"], 30)
+        self.assertEqual(self.report(days=0)["events"], 36)
+        with closing(sqlite3.connect(path)) as con:
+            self.assertEqual(con.execute("SELECT count(*) FROM visit_log WHERE expires_at=0").fetchone(), (36,))
+
+    def test_b75_destination_is_independent_of_filters_and_points(self):
+        path = sample(self.root)
+        target = dict(latitude=37.56, longitude=126.98, city="Seoul")
+        local = self.report(ip="127.0.0.1")
+        self.assertEqual(local["points"], [])
+        self.assertEqual(local["destination"], target)
+        self.assertEqual(self.report(country="Japan")["destination"], target)
+        self.assertIsNone(self.report("regions")["destination"])
+        self.assertIsNone(self.report(automatic=False)["destination"])
+        with closing(sqlite3.connect(path)) as con:
+            con.execute("UPDATE visit_destination SET longitude=181")
+            con.commit()
+        self.assertIsNone(self.report()["destination"])
+        with closing(sqlite3.connect(path)) as con:
+            con.execute("DROP TABLE visit_destination")
+            con.commit()
+        self.assertIsNone(self.report()["destination"])
+        self.assertEqual(self.report()["events"], 36)
 
     def test_b74_legacy_statistics_and_missing_db(self):
         self.assertFalse(self.report()["available"])

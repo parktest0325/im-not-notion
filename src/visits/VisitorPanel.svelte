@@ -1,11 +1,12 @@
 <script lang="ts">
-  // B74. All state, including IP filters, belongs to this one workspace tab.
+  // B74/B75. All state, including IP filters, belongs to this one workspace tab.
   import { onDestroy, onMount, tick } from "svelte";
   import { RefreshCw, Search, X } from "lucide-svelte";
   import { session } from "../workspace/session";
   import { VisitGroup as Group, type VisitQuery, type VisitReport } from "../types/generated";
   import { countryName, placeName } from "./places";
   import VisitMap from "./VisitMap.svelte";
+  import type { Coordinates } from "./mapGeometry";
   import VisitTable from "./VisitTable.svelte";
 
   const { tools, site } = session();
@@ -17,9 +18,10 @@
   ];
   const aggregates = [{ group: Group.Posts, label: "글별 누적" }, { group: Group.Regions, label: "지역별 누적" }];
   const fmt = (n: number) => n.toLocaleString("ko-KR");
-  const initial: VisitQuery = { group: Group.Events, days: 0, page: 0 };
+  const initial: VisitQuery = { group: Group.Events, days: 7, page: 0 };
   let query = initial;
   let report: VisitReport | null = null;
+  let correction: Coordinates | undefined;
   let search = "";
   let busy = false;
   let error = "";
@@ -31,17 +33,12 @@
   $: max = countryList[0]?.views || 1;
   $: region = query.country ? placeName(query) : "";
 
-  async function load(next: VisitQuery, first = false, scrollToRows = false) {
+  async function load(next: VisitQuery, scrollToRows = false) {
     const current = ++revision;
     busy = true;
     error = "";
     try {
-      let data = await tools.visitors(next);
-      if (current !== revision) return;
-      if (first && !data.has_history && (data.all_views || data.all_reads)) {
-        next = { ...initial, group: data.all_reads ? Group.Posts : Group.Regions };
-        data = await tools.visitors(next);
-      }
+      const data = await tools.visitors(next);
       if (current !== revision) return;
       query = { ...next, page: data.page };
       report = data;
@@ -57,7 +54,7 @@
     }
   }
   function change(filter: Partial<VisitQuery>, scroll = false) {
-    load({ ...query, ...filter, page: 0 }, false, scroll);
+    load({ ...query, ...filter, page: 0 }, scroll);
   }
   function select(filter: Partial<VisitQuery>) {
     change({ ...filter, group: Group.Events });
@@ -70,7 +67,7 @@
     select({ country: place.country, region: place.city ? place.region || "" : undefined, city: place.city });
   }
   const origin = site.site_url?.replace(/^https?:\/\//, "").replace(/\/$/, "");
-  onMount(() => { load(initial, true); });
+  onMount(() => { load(initial); });
   onDestroy(() => { revision++; });
 </script>
 
@@ -82,14 +79,14 @@
       <div class="buttons">
         <select aria-label="통계 기간" value={lifetime ? "lifetime" : String(query.days)}
           disabled={busy || !report?.available} on:change={e => period(e.currentTarget.value)}>
-          <option value="0">보관 기간 전체</option>
           <option value="1">최근 24시간</option>
           <option value="7">최근 7일</option>
           <option value="30">최근 30일</option>
+          <option value="0">전체 기간</option>
           <option value="lifetime">누적 합계</option>
         </select>
         <button title="통계 새로고침" class="editor-icon" aria-label="통계 새로고침" disabled={busy}
-          on:click={() => load(query, !report)}><RefreshCw size={15}/></button>
+          on:click={() => load(query)}><RefreshCw size={15}/></button>
       </div>
     </header>
     {#if error}<p class="notice" role="alert">{error}</p>{/if}
@@ -97,12 +94,15 @@
       {#if busy}<p role="status">통계를 읽고 있습니다…</p>{/if}
     {:else if !report.available}
       <p class="notice">저장된 통계 DB가 없습니다. innk 설정에 <code>database</code> 경로와 <code>[features]</code>의
-        <code>visits = true</code>를 지정하고 서버를 실행하세요. IP별 내역은 설정 상단의 <code>visit_details_days</code>로 보관 일수를 정하면 기록됩니다.</p>
+        <code>visits = true</code>를 지정하고 서버를 실행하세요. IP별 내역은 설정 상단의 <code>visit_details = true</code>로 켤 수 있습니다.</p>
     {:else}
-      {#if !report.tracking || !report.retention}
+      {#if !report.tracking || !report.details}
         <p class="notice">{report.tracking ? "현재 누적 합계만 기록합니다." : "현재 방문 통계 수집이 꺼져 있습니다."}
-          IP와 경로를 기록하려면 설정 상단의 <code>visit_details_days</code>에 보관 일수를 지정하고
-          <code>[features]</code>의 <code>visits</code>를 켠 뒤 서버를 재시작하세요.</p>
+          IP와 경로를 기록하려면 설정 상단의 <code>visit_details = true</code>와
+          <code>[features]</code>의 <code>visits = true</code>를 지정하고 서버를 재시작하세요.</p>
+      {/if}
+      {#if !lifetime && !report.has_history && (report.all_views || report.all_reads)}
+        <p class="notice">저장된 상세 기록이 없습니다. 기간 메뉴의 <b>누적 합계</b>에서 이전 집계를 볼 수 있습니다.</p>
       {/if}
       <div class:pending={busy}>
         <div class="totals" class:lifetime>
@@ -111,7 +111,7 @@
           <div><span>{lifetime ? "누적 본문 조회" : "본문 조회"}</span><strong data-testid="article-views">{fmt(lifetime ? report.all_reads : report.reads)}</strong></div>
         </div>
         <div class="geography">
-          <VisitMap {report} {lifetime} focus={region} selectRegion={filterCountry}/>
+          <VisitMap {report} {lifetime} bind:correction focus={query.ip || region ? JSON.stringify([query.ip, region]) : ""} selectRegion={filterCountry}/>
           <div class="locations">
             <h2>{lifetime ? "국가별 누적 조회" : "국가별 활동"}</h2>
             {#each countryList as place}
@@ -124,9 +124,10 @@
             {/each}
             <p>
               {#if lifetime}누적 통계는 국가·도시 합계만 남아 있어 도시 좌표와 IP를 표시할 수 없습니다.
-              {:else if !report.geo}위치 DB가 설정되지 않았습니다. <code>geoip_db</code>를 설정하면 이후 접속 지역을 추정합니다.
-              {:else if !report.points.length}내부망과 위치 미확인 IP는 지도에 점을 찍지 않습니다.
-              {:else}점은 IP로 추정한 위치입니다. {report.truncated_map ? "활동량 상위 600개 지점을 표시합니다." : "점이나 국가를 선택해 기록을 좁힐 수 있습니다."}
+              {:else if !report.geo && !report.points.length}위치 DB가 설정되지 않았습니다. <code>geoip_db</code>를 설정하면 이후 접속 지역을 추정합니다.
+              {:else if !report.points.length}선택한 기간에 좌표가 있는 방문이 없습니다. 내부망과 위치 미확인 IP는 표에만 표시합니다.
+              {:else}주황색 점은 IP로 추정한 접속지입니다. {report.truncated_map ? "활동량 상위 600곳을 표시합니다." : "점이나 국가를 눌러 기록을 좁힐 수 있습니다."}
+                {#if report.destination || correction}빛의 궤적은 선택한 기간의 기록을 재생합니다.{/if}
               {/if}
             </p>
           </div>
@@ -153,11 +154,11 @@
             <button class="reset" on:click={() => load({...initial,days:query.days})}>필터 초기화</button>
           </div>
         {/if}
-        <VisitTable {query} {report} {select} turn={page => load({...query, page}, false, true)}/>
+        <VisitTable {query} {report} {select} turn={page => load({...query, page}, true)}/>
         <aside>
           {#if !lifetime}
             고유 IP는 같은 IP를 한 번만 셉니다. 여러 명이 한 IP를 공유할 수 있습니다.
-            {#if report.retention} 현재 보관 기간은 {report.retention}일입니다.{/if}
+            조회 기간을 바꿔도 기록은 삭제되지 않습니다.
             시간은 이 기기 기준입니다.
           {/if}
           페이지 조회에는 잠금 화면이 포함됩니다. 본문 조회는 글을 열었을 때만 셉니다.

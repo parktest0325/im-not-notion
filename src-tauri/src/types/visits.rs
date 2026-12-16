@@ -74,10 +74,22 @@ pub struct VisitRow {
 
 #[typeshare]
 #[derive(Serialize, Deserialize)]
+pub struct VisitDestination {
+    pub latitude: f64,
+    pub longitude: f64,
+    pub city: String,
+}
+
+// B75. Only the server's estimate travels with the report. Manual adjustments stay on the device.
+#[typeshare]
+#[derive(Serialize, Deserialize)]
 pub struct VisitReport {
     pub available: bool,
     pub tracking: bool,
-    pub retention: u16,
+    pub details: bool,
+    pub map_auto: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub destination: Option<VisitDestination>,
     pub geo: bool,
     pub has_history: bool,
     #[typeshare(serialized_as = "f64")]

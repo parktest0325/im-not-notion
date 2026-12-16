@@ -823,7 +823,25 @@ fn b74_statistics_use_only_the_open_innk_settings() -> anyhow::Result<()> {
     fs::write(&config, settings)?;
     let active = editor.visit_settings()?;
     assert!(active.enabled && active.geo);
-    assert_eq!(active.days, 10);
+    assert!(active.details && !active.map_auto);
+    // B74/B75. Both collection and server IP lookup are explicit, independent switches.
+    let current = settings.replace(
+        "visit_details_days=10",
+        "visit_details=true\nvisit_map_auto=true",
+    );
+    fs::write(&config, &current)?;
+    let switched = editor.visit_settings()?;
+    assert!(switched.details && switched.map_auto && switched.geo);
+    fs::write(&config, settings.replace("=10", "=0"))?;
+    assert!(!editor.visit_settings()?.details);
+    fs::write(
+        &config,
+        current.replace(
+            "visit_details=true",
+            "visit_details=true\nvisit_details_days=0",
+        ),
+    )?;
+    assert!(editor.visit_settings().is_err());
     assert_eq!(active.database.as_deref(), Some("data/blog.sqlite3"));
     let serialized = serde_json::to_string(&active)?;
     assert!(!serialized.contains("city.mmdb"));

@@ -46,6 +46,7 @@
 - [x] **CMS-38 · B72** [사이트별 테마 배포와 복구](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b72.md) · [Windows 양쪽 엔진](../tests/windows_deploy_theme.py)
 - [x] **CMS-39 · B73** [Wayback 페이지 보관과 관리](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b73.md) · [Windows 실행](../tests/windows_wayback.py)
 - [x] **CMS-40 · B74** [INN에서 방문 지도와 IP별 기록 보기](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b74.md) · [통계 화면](../tests/windows_visits.py)
+- [x] **CMS-41 · B75** [서버 위치와 방문 지도 경로 재생](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b75.md) · [지도](../src/visits/VisitMap.svelte) · [좌표와 휠](../tests/visit-map.test.mjs) · [실제 앱](../tests/windows_visits.py)
 
 [사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 

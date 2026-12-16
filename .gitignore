@@ -35,3 +35,8 @@ dist-ssr
 cms_config.json
 
 vite.config.ts.*
+
+# B75. Installed GeoIP data is separate from source and release packages.
+*.mmdb
+*.mmdb.gz
+dbip-city-*.csv*

@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 pub struct VisitSettings {
     pub database: Option<String>,
     pub enabled: bool,
-    pub days: u16,
+    pub details: bool,
+    pub map_auto: bool,
     pub geo: bool,
 }
 
@@ -15,8 +16,10 @@ pub struct VisitSettings {
 struct Config {
     database: Option<String>,
     geoip_db: Option<String>,
+    visit_details: Option<bool>,
+    visit_details_days: Option<u16>,
     #[serde(default)]
-    visit_details_days: u16,
+    visit_map_auto: bool,
     #[serde(default)]
     features: Features,
 }
@@ -42,6 +45,10 @@ impl Workspace {
         // A TOML parser's verbose error can include settings unrelated to the report.
         let config: Config = toml::from_str(text.trim_start_matches('\u{feff}'))
             .map_err(|_| anyhow::anyhow!("방문 통계 설정 형식을 확인하세요."))?;
+        ensure!(
+            config.visit_details.is_none() || config.visit_details_days.is_none(),
+            "visit_details_days 대신 visit_details 하나만 지정하세요."
+        );
         let database = config
             .database
             .map(|path| -> Result<_> {
@@ -53,7 +60,11 @@ impl Workspace {
         Ok(VisitSettings {
             database,
             enabled: config.features.visits,
-            days: config.visit_details_days,
+            // B74/B75. Read old settings, but the display range belongs to the report.
+            details: config
+                .visit_details
+                .unwrap_or(config.visit_details_days.is_some_and(|days| days > 0)),
+            map_auto: config.visit_map_auto,
             geo: config.geoip_db.is_some(),
         })
     }

@@ -90,10 +90,16 @@ def read_report(db, q, out):
     if "post_views" in tables:
         out["all_reads"] = db.execute("SELECT coalesce(sum(views),0) FROM post_views").fetchone()[0]
     if "visit_log" in tables:
-        out["has_history"] = db.execute(
-            "SELECT 1 FROM visit_log WHERE expires_at > ? LIMIT 1", (now,)).fetchone() is not None
-    where = ["expires_at > ?"]
-    params = [now]
+        out["has_history"] = db.execute("SELECT 1 FROM visit_log LIMIT 1").fetchone() is not None
+    # B75. The destination is inferred by innk itself and never selected from visitor IPs.
+    if (not lifetime and out["map_auto"] and out["tracking"] and out["details"]
+            and out["geo"] and "visit_destination" in tables):
+        destination = db.execute(
+            "SELECT latitude,longitude,city FROM visit_destination WHERE id=1"
+            " AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180").fetchone()
+        if destination:
+            out["destination"] = dict(destination)
+    params = []
     if lifetime:
         if "region_views" in tables:
             out["countries"] = rows(db, "SELECT country,sum(views) AS views FROM region_views GROUP BY country")
@@ -105,10 +111,10 @@ def read_report(db, q, out):
             order = "views DESC,country,city"
         else:
             return
-        params = []
     else:
         if not out["has_history"]:
             return
+        where = []
         if q["days"]:
             where.append("visited_at >= ?")
             params.append(now - 86400 * q["days"])
@@ -116,7 +122,7 @@ def read_report(db, q, out):
             if q.get(name) is not None:
                 where.append(("coalesce(region,'')" if name == "region" else name) + " = ?")
                 params.append(q[name])
-        source = " FROM visit_log WHERE " + " AND ".join(where)
+        source = " FROM visit_log" + (" WHERE " + " AND ".join(where) if where else "")
         totals = ("count(*) AS events,count(DISTINCT ip) AS visitors,"
                   "coalesce(sum(kind != 'unlock'),0) AS views,"
                   "coalesce(sum(kind IN ('post','unlock')),0) AS reads")
@@ -124,7 +130,8 @@ def read_report(db, q, out):
         out["countries"] = rows(db, "SELECT country,country_code,count(*) AS views" + source
                                 + " GROUP BY country,country_code ORDER BY views DESC,country", params)
         points = rows(db, "SELECT country,region,city,latitude,longitude,count(*) AS views" + source
-                      + " AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180"
+                      + (" AND " if where else " WHERE ")
+                      + "latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180"
                         " GROUP BY country,region,city,latitude,longitude ORDER BY views DESC,country,region,city"
                         " LIMIT ?", params + [MAX_POINTS + 1])
         out["truncated_map"] = len(points) > MAX_POINTS
@@ -152,7 +159,8 @@ def read_report(db, q, out):
 
 def report(args):
     cfg, q = args["config"], args["query"]
-    out = dict(available=False, tracking=cfg["enabled"], retention=cfg["days"], geo=cfg["geo"],
+    out = dict(available=False, tracking=cfg["enabled"], details=cfg["details"], geo=cfg["geo"],
+               map_auto=cfg["map_auto"], destination=None,
                has_history=False, all_views=0, all_reads=0, views=0, reads=0, visitors=0, events=0,
                total=0, page=0, page_size=PAGE_SIZE, countries=[], points=[], rows=[], truncated_map=False)
     if not cfg.get("database"):

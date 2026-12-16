@@ -218,6 +218,14 @@ python tests/windows_capabilities.py
 
 [VisitorPanel](../../src/visits/VisitorPanel.svelte)이 [serverTools.visitors](../../src/workspace/serverTools.ts)로 방문 기록과 집계를 요청한다. [visitor_report](../../src-tauri/src/commands/ssh_command.rs)는 현재 작업 ID와 `visitor_stats`를 확인한다. [visit_settings](../../src-tauri/src/workspace/visits.rs)가 열린 innk 설정의 사이트 내부 상대 경로와 수집 상태를 전달한다. 웹뷰는 DB 파일과 SQL을 지정할 수 없다.
 
-[visitor_service::report](../../src-tauri/src/services/visitor_service.rs)는 PC나 선택된 SSH 세션에서 [visitor_report.py](../../src-tauri/src/services/visitor_report.py)를 Python 3 격리 모드로 실행한다. 방문 조건은 표준 입력 JSON으로 전달한다. 읽기 전용 sqlite3 연결에서 만료된 기록을 제외하고 지도 600지점과 현재 페이지 25개 행까지 반환한다. 과거 집계만 있으면 누적 합계를 먼저 보여 준다. DB가 없으면 파일을 만들지 않고 설정 안내를 표시한다.
+[visitor_service::report](../../src-tauri/src/services/visitor_service.rs)는 PC나 선택된 SSH 세션에서 [visitor_report.py](../../src-tauri/src/services/visitor_report.py)를 Python 3 격리 모드로 실행한다. 방문 조건은 표준 입력 JSON으로 전달한다. 읽기 전용 sqlite3 연결에서 선택한 기간의 지도 600지점과 현재 페이지 25개 행까지 반환한다. 초기 조회는 최근 7일이다. 전체 기간에서는 날짜 조건이 없고 이전 DB의 만료 열도 참조하지 않는다. 상세 기록이 없으면 누적 합계를 안내한다. DB가 없으면 파일을 만들지 않고 설정 안내를 표시한다.
 
 [VisitMap](../../src/visits/VisitMap.svelte)에 쓰는 [지도 자료](../../tools/visit_map.py)는 Natural Earth 경계다. 지역 추정은 서버에 설치한 DB-IP MMDB에서 처리한다. [통계 검사](../../tests/test_visits.py)와 [앱 검사](../../tests/windows_visits.py)는 합성 데이터로 페이지 구분, IP 필터, 지도·국가 선택, 테마와 좁은 화면을 확인한다. [구현 문서](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b74.md)에 수집 기준과 보관 기간이 있다.
+
+## CMS-41 · B75 방문 지도와 도착 위치
+
+[read_report](../../src-tauri/src/services/visitor_report.py)는 innk가 서버 외부 IP로 추정한 `visit_destination`의 좌표와 도시를 `destination`으로 읽는다. 이 테이블이나 자동 조회 설정이 없으면 생략한다. 방문자 좌표와 IP는 선택한 사이트의 SQLite에 남는다. INN은 외부 IP 조회나 MMDB 다운로드를 하지 않는다.
+
+[MapDestination](../../src/visits/MapDestination.svelte)은 `server_id`별로 이 기기의 보정값을 읽고 숫자와 범위를 검사한 뒤 적용한다. [VisitMap](../../src/visits/VisitMap.svelte)은 지도 안에서 휠 이벤트를 받고 [scale](../../src/visits/mapGeometry.ts)로 커서 기준 확대율을 구한다. [VisitTrails](../../src/visits/VisitTrails.svelte)는 가려진 탭에서 멈추고 동작 줄이기 모드에서 정지한 선을 그린다. [drawTrails](../../src/visits/trails.ts)는 동시에 최대 5개 지점에서 서버로 향하는 궤적을 그린다.
+
+[구현과 설정](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b75.md) · [좌표와 재생 순서](../../tests/visit-map.test.mjs) · [이전 DB와 집계](../../tests/test_visits.py) · [WebView2 동작](../../tests/windows_visits.py)

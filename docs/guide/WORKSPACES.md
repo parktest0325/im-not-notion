@@ -95,6 +95,7 @@
 - 왼쪽 전원 버튼은 [선택한 innk 또는 Hugo](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b70.md)만 재시작합니다. Windows 테스트 묶음과 SSH에서 지원합니다. systemd 사용자 서비스로 운영하면 **연결 관리 → 수정 → 사이트**에 서비스 이름을 지정하세요.
 - 제목 오른쪽의 [숨기기와 숨김 해제](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b69.md)로 innk의 공개 범위를 바꾸거나 등록한 Hugo의 숨김 폴더로 옮깁니다. 글 목록에서도 숨김 표시를 확인할 수 있습니다. innk의 비공개 글은 직접 주소를 아는 사람이 열 수 있습니다. 비밀번호가 필요하면 보호도 설정하세요.
 - innk의 **방문 통계**는 고유 IP와 페이지·본문 조회 수를 보여 줍니다. 지도에서 국가와 도시를 선택하거나 표에서 IP, 경로를 눌러 내역을 좁히세요. [상세 수집과 보관](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b74.md)을 켜기 전의 기록은 누적치로만 확인할 수 있습니다.
+- **최근 7일**은 처음 여는 조회 범위입니다. 기록은 만료되지 않으며 **전체 기간**에서 모두 볼 수 있습니다. [방문 지도](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b75.md)의 주황색 점은 접속지, 청록색 링은 서버입니다. 휠로 확대하거나 드래그로 이동하세요. **도착 위치**에서 잘못 추정된 서버 좌표를 보정할 수 있습니다. 직접 입력한 위도와 경도는 이 기기의 현재 연결에만 저장됩니다.
 
 ![검색 결과에서 일치한 줄로 이동한 모습](../static/guide-search.png)
 
