@@ -1,4 +1,4 @@
-"""B43, B45–B52. Windows-only release check with isolated content, settings and two loopback SFTP homes.
+"""B43, B45–B52, B77. Windows-only release check with isolated content, settings and two loopback SFTP homes.
 
 Run 'npm run tauri build -- --no-bundle' first. Requires Python playwright and paramiko.
 Uses the application's own WebView2 runtime. No separate browser installation or real login.
@@ -594,6 +594,14 @@ def check_editor(ui, folder, port):
     expect(ui.item("notes")).to_have_count(0)
     ui.button("태그 모두 지우기").click()
     expect(ui.item("notes")).to_be_visible()
+    # B77. Folder activation leaves the current document in place. Only the arrow toggles.
+    ui.item("notes").locator(".folder").click()
+    expect(ui.item("notes/example.md")).to_be_visible()
+    ui.item("notes").click()
+    expect(ui.item("notes")).to_have_attribute("aria-expanded", "true")
+    expect(ui.selected).to_have_attribute("title", "/entry.md")
+    ui.button("notes 접기").click()
+    expect(ui.item("notes/example.md")).to_have_count(0)
     # B47. Test the actual pointer path, document, tabs and backing files together.
     content = folder / "innk/content"
     ui.drag("entry.md", "notes")
@@ -692,7 +700,7 @@ def check_editor(ui, folder, port):
     ui.check_site("http://127.0.0.1:8082/blog/entry/")
     # B50. Switching to Explorer directly must reveal a result in a collapsed folder.
     if ui.item("notes/example.md").is_visible():
-        ui.item("notes").click()
+        ui.button("notes 접기").click()
     expect(ui.item("notes/example.md")).not_to_be_visible()
     ui.button("검색 보기").click()
     ui.field("본문 검색").fill("예제")
@@ -771,6 +779,38 @@ def check_editor(ui, folder, port):
     ui.check_site("https://remote.example/blog/remote/")
 
 
+def check_section_folder(ui):
+    # B77. Expanding the section must not dismiss the narrow sidebar before choosing a child.
+    viewport = ui.page.evaluate("() => ({width: window.innerWidth, height: window.innerHeight})")
+    ui.page.set_viewport_size({"width": 620, "height": 480})
+    ui.button("탐색기").click()
+    folder = ui.item("blog/notes")
+    child = ui.item("blog/notes/chapter")
+    post = ui.item("blog/notes/chapter/child.md")
+    expect(folder).to_have_attribute("aria-expanded", "false")
+    folder.click()
+    expect(ui.selected).to_have_attribute("title", "/blog/notes/_index.md")
+    expect(ui.page.locator(".preview-body")).to_contain_text("Notes introduction")
+    expect(child).to_be_visible()
+    expect(post).to_have_count(0)
+    ui.button("notes 접기").click()
+    expect(child).to_have_count(0)
+    folder.press("Enter")
+    expect(child).to_be_visible()
+    child.press("Space")
+    expect(post).to_be_visible()
+    expect(ui.selected).to_have_attribute("title", "/blog/notes/_index.md")
+    post.click()
+    expect(ui.tree).not_to_be_visible()
+    expect(ui.selected).to_have_attribute("title", "/blog/notes/chapter/child.md")
+    ui.page.set_viewport_size(viewport)
+    expect(ui.tree).to_be_visible()
+    ui.button("notes 접기").click()
+    ui.button("notes 펼치기").click()
+    expect(post).to_be_visible()
+    expect(ui.selected).to_have_attribute("title", "/blog/notes/chapter/child.md")
+
+
 @contextmanager
 def test_workspace():
     tmp = tempfile.TemporaryDirectory(dir=ROOT / "src-tauri/target", prefix="editor-ui-")
@@ -796,6 +836,10 @@ def main():
         raise SystemExit("Build the Windows release first (npm run tauri build -- --no-bundle).")
     with test_workspace() as folder:
         seed(folder)
+        notes = folder / "legacy/site/content/blog/notes"
+        (notes / "_index.md").write_text("---\ntitle: Notes\n---\nNotes introduction", encoding="utf8")
+        (notes / "chapter").mkdir()
+        (notes / "chapter/child.md").write_text("Child article", encoding="utf8")
         with fixture(folder / "remote") as port, fixture(folder / "legacy") as legacy, sync_playwright() as pw:
             with editor(pw, folder) as ui:
                 check_editor(ui, folder, port)
@@ -808,6 +852,7 @@ def main():
                 expect(ui.button("원격 파일 탐색기")).to_be_enabled()
                 ui.register("기존 서버", legacy)
                 expect(ui.button("플러그인")).to_be_enabled()
+                check_section_folder(ui)
                 ui.find("Hugo hidden")
                 ui.check_site("https://hugo.example/Base/unlisted/blog/hidden/")
                 ui.button("숨김 해제").click()
@@ -825,7 +870,7 @@ def main():
             with editor(pw, folder) as ui:
                 ui.connected("기술 노트")
                 ui.find("일반 문서")
-    print("B43, B45–B52 Windows OK - connections, sidebar, find/replace, inline images, code fences, moves, URLs, tabs, saves and theme")
+    print("B43, B45–B52, B77 Windows OK - connections, sidebar, folder activation, find/replace, inline images, code fences, moves, URLs, tabs, saves and theme")
 
 
 if __name__ == "__main__":

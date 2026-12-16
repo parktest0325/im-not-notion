@@ -56,6 +56,8 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   let closed = false;
   let generation = 0;
   const cache = new Map<string, FileSystemNode[]>();
+  // B77. Keep the unfiltered section paths so a tag filter cannot hide an existing index.
+  const sectionFiles = new Set<string>();
 
   // Load only opened folders over SFTP. Each connection owns its cache and outstanding responses.
   async function load(dir: string, version: number, all = false): Promise<void> {
@@ -86,9 +88,9 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
       if (sections) {
         const data = await api.list("");
         if (version !== generation) return;
-        const valid = new Set<string>();
-        walk(data, "/", (node, path) => { if (node.type_ === NodeType.File) valid.add(path); });
-        openTabs.update(tabs => tabs.filter(tab => valid.has(tab)));
+        sectionFiles.clear();
+        walk(data, "/", (node, path) => { if (node.type_ === NodeType.File) sectionFiles.add(path); });
+        openTabs.update(tabs => tabs.filter(tab => sectionFiles.has(tab)));
         directoryStructure.set(data);
       } else {
         if (reset) cache.clear();
@@ -115,6 +117,14 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   function expand(path: string, open: boolean) {
     expanded.update(set => { if (open) set.add(path); else set.delete(path); return set; });
     if (!sections && open) void refreshList(false);
+  }
+
+  // B77. Activating a folder only opens it. The disclosure button still toggles it.
+  function openFolder(path: string): string | undefined {
+    if (!get(expanded).has(path)) expand(path, true);
+    if (!index) return;
+    const target = childPath(path, index);
+    return sectionFiles.has(target) ? target : undefined;
   }
 
   function expandAll(path: string, open: boolean) {
@@ -235,9 +245,10 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     closed = true;
     generation++;
     cache.clear();
+    sectionFiles.clear();
   }
 
-  return { directoryStructure, expanded, loading, changes, refreshList, expand, expandAll, reveal, canChange,
+  return { directoryStructure, expanded, loading, changes, refreshList, expand, openFolder, expandAll, reveal, canChange,
     create, move, remove, search, dispose, sections, sectionOf, cursorFor,
     // B48. A legacy Hugo hide/show moves the backing file without changing its tab path.
     setHidden: (path: string, state: boolean) => write(async () => {

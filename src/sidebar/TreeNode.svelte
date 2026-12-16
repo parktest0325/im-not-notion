@@ -14,9 +14,8 @@
     export let depth = 0;
     export let node: FileSystemNode;
     const dispatch = createEventDispatcher<{ open: void }>();
-    const { site, tree, busy, tabs } = session();
+    const { tree, busy, tabs } = session();
     const { expanded } = tree;
-    const index = site.capabilities.section_index;
     let isEditing = false;
     let editableName = "";
     let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -24,12 +23,14 @@
     $: directory = node.type_ === NodeType.Directory;
     $: opened = $expanded.has(filePath);
 
+    // B77. Select the folder even when it has no document to open.
     function onFileClick() {
         selectedCursor.set(filePath);
-        if (!directory) relativeFilePath.set(filePath);
-        else if (index) relativeFilePath.set(childPath(filePath, index));
-        else tree.expand(filePath, !opened);
-        if (!directory || index) { tabs.select(null); dispatch("open"); }
+        const target = directory ? tree.openFolder(filePath) : filePath;
+        if (!target) return;
+        relativeFilePath.set(target);
+        tabs.select(null);
+        if (!directory) dispatch("open");
     }
 
     function onContextMenu(event: MouseEvent) {
@@ -108,7 +109,7 @@
                 on:keydown={handleEdit} on:blur={finishEditing} />
         {:else}
             <button class="node-name" title={filePath} aria-current={$relativeFilePath === filePath ? "page" : undefined}
-                disabled={$busy} on:click={onFileClick}>
+                aria-expanded={directory ? opened : undefined} disabled={$busy} on:click={onFileClick}>
                 {#if directory}
                     <span class="folder">{#if opened}<FolderOpen size={16}/>{:else}<Folder size={16}/>{/if}</span>
                 {:else}

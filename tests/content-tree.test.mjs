@@ -127,6 +127,43 @@ test("group hits by path and show matching source lines even with long Korean pr
   assert.deepEqual(groupByFile([], ""), []);
 });
 
+test("B77 activating a folder opens only that level and keeps an open folder open", async () => {
+  const { tree, calls } = fixture();
+  await tree.refreshList();
+  assert.equal(tree.openFolder("/notes"), undefined);
+  tree.openFolder("/notes"); // A second click while the first listing is still in flight.
+  await new Promise(done => setImmediate(done));
+  assert.deepEqual([...get(tree.expanded)], ["/notes"]);
+  assert.equal(get(tree.directoryStructure)[0].children[0].children[0].name, "part");
+  tree.expand("/notes", false);
+  assert.equal(get(tree.expanded).has("/notes"), false);
+  tree.openFolder("/notes");
+  assert.equal(get(tree.expanded).has("/notes"), true);
+  assert.deepEqual(calls, [["list", ""], ["list", "notes"]]);
+  tree.dispose();
+});
+
+test("B77 a section opens its configured index only while it exists in the full listing", async () => {
+  const { tree, api } = fixture({ section_index: "start.md" });
+  const chapter = { name: "chapter", type_: "Directory", children: [
+    { name: "start.md", type_: "File", children: [] },
+    { name: "nested", type_: "Directory", children: [] },
+  ] };
+  api.list = async () => [{ name: "docs", type_: "Directory", children: [chapter] }];
+  await tree.refreshList();
+  const path = "/docs/chapter";
+  assert.equal(tree.openFolder(path), path + "/start.md");
+  assert.deepEqual([...get(tree.expanded)], [path]);
+  assert.equal(tree.openFolder(path + "/nested"), undefined);
+  assert.ok(get(tree.expanded).has(path + "/nested"));
+  tree.expand(path, false);
+  chapter.children.shift();
+  await tree.refreshList();
+  assert.equal(tree.openFolder(path), undefined);
+  assert.ok(get(tree.expanded).has(path));
+  tree.dispose();
+});
+
 test("B54 section trees use the common API and take the folder index from the workspace", async () => {
   // No profile or Hugo flags. This layout deliberately has a different index name.
   const { tree, api, calls, current } = fixture({ section_index: "start.md" });
