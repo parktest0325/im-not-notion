@@ -1,22 +1,19 @@
 <script lang="ts">
-  import { ExternalLink, ChevronRight, Pencil } from "lucide-svelte";
+  import { ExternalLink, ChevronRight, Pencil, Eye, EyeOff } from "lucide-svelte";
+  import PostVisibility from "./PostVisibility.svelte";
   import MarkdownIcon from "../resource/MarkdownIcon.svelte";
   import { relativeFilePath, fullFilePath, addToast, isEditingContent } from "../stores";
   import { open } from "@tauri-apps/plugin-shell";
   import TabBar from "./TabBar.svelte";
   import { relative, describe } from "../workspace/api";
-  import { publication } from "../workspace/frontmatter";
   import { session } from "../workspace/session";
   export let confirmClose: () => Promise<boolean>;
-  export let saveVisibility: () => Promise<boolean>;
+  export let saveMetadata: (change: (text: string) => string) => Promise<boolean>;
   const { site, tree, current, busy, tabs: { active: tool } } = session();
   const { hidden_dir: hiddenDir, section_index: index, metadata_visibility: byField } = site.capabilities;
 
   // B48. During a tab switch neither the last document nor the homepage is the target.
   $: active = $current?.path === relative($relativeFilePath) ? $current : null;
-  // B69. The action reflects the persisted version, including edits via the properties panel.
-  $: state = byField && active ? publication(active.text) : null;
-  $: blocked = byField && state !== "public" && state !== "private";
   $: target = $relativeFilePath ? active?.page_url : site.site_url;
   $: fullFilePath.set((active?.hidden && hiddenDir ? "/" + hiddenDir : "") + $relativeFilePath);
 
@@ -33,12 +30,8 @@
     if (!active || !tree.canChange()) return;
     const wasHidden = active.hidden;
     try {
-      if (byField) {
-        if (blocked || !await saveVisibility()) return;
-      } else {
-        await tree.setHidden($relativeFilePath, wasHidden);
-        await tree.refreshList();
-      }
+      await tree.setHidden($relativeFilePath, wasHidden);
+      await tree.refreshList();
       addToast(wasHidden ? "글 숨김을 해제했습니다." : "글을 숨겼습니다.", "success");
     } catch (error) {
       addToast(describe(error));
@@ -52,23 +45,24 @@
   <div class="actions">
     <slot />
     {#if (hiddenDir || byField) && active && (!index || !active.path.endsWith("/" + index))}
-      <button
-        on:click={toggleHidden}
-        disabled={$busy || blocked}
-        title={blocked ? "글 속성에서 공개 범위를 선택하세요." : byField
-          ? active.hidden ? "목록·검색·RSS에 공개" : "목록·검색·RSS에서 숨김 · 주소로 접근 가능"
-          : undefined}
-        class="vis-btn"
-        class:btn-visible={!active.hidden}
-        class:btn-hidden={active.hidden}
-      >
-        {blocked ? state === "draft" ? "초안" : "공개 범위 확인" : active.hidden ? "숨김 해제" : "숨기기"}
-      </button>
+      {#if byField}
+        {#key active.path}
+          <PostVisibility doc={active} {saveMetadata} />
+        {/key}
+      {:else}
+        <button class="editor-icon" on:click={toggleHidden} disabled={$busy}
+          aria-label={active.hidden ? "숨김 해제" : "숨기기"} aria-pressed={active.hidden}>
+          {#if active.hidden}<EyeOff size={16}/>{:else}<Eye size={16}/>{/if}
+        </button>
+      {/if}
     {/if}
+    <slot name="protection" />
     {#if site.site_url}
-      <button class="vis-btn preview" title={target} aria-label="사이트 보기" disabled={!target} on:click={openPage}>
-        <ExternalLink size={14}/><span>사이트 보기</span>
+      <button class="editor-icon" data-hint={target} aria-label="사이트 보기" aria-describedby="site-link-hint"
+        disabled={!target} on:click={openPage}>
+        <ExternalLink size={16}/>
       </button>
+      <span id="site-link-hint" hidden>{target}</span>
     {/if}
   </div>
   {/if}
@@ -98,18 +92,38 @@
     box-shadow:inset 0 -1px var(--border-color);
   }
   .tabs-host { flex:1; min-width:0; display:flex; }
-  .actions { display:flex; align-items:center; gap:3px; padding:0 8px; flex:none; }
-  .vis-btn {
-    padding:3px 7px;
-    font-size:12px;
+  .actions { position:relative; display:flex; align-items:center; gap:3px; padding:0 8px; flex:none; }
+  .actions > :global(.editor-icon:not([aria-expanded=true]):is(:hover, :focus-visible))::after {
+    content:attr(aria-label);
+    position:absolute;
+    right:8px;
+    top:calc(100% + 3px);
+    z-index:25;
+    pointer-events:none;
+    width:max-content;
+    max-width:min(320px, 85vw);
+    padding:4px 8px;
+    background:var(--secondary-color);
+    color:var(--reverse-primary-color);
+    border:1px solid var(--border-color);
     border-radius:3px;
-    border:1px solid transparent;
-    background:none;
-    box-shadow:none;
+    box-shadow:0 2px 6px #0002;
+    font:12px/1.5 var(--font-ui);
+    text-align:left;
+    white-space:normal;
+    overflow-wrap:anywhere;
+    animation:show-tip .12s .35s backwards;
   }
-  .preview { display:flex; align-items:center; gap:5px; color:var(--reverse-secondary-color); }
-  .preview:hover { background:var(--button-hover-bg-color); }
-  .preview:disabled { opacity:.5; }
+  .actions > :global(.editor-icon[data-hint]:not([aria-expanded=true]):is(:hover, :focus-visible))::after {
+    content:attr(aria-label) " · " attr(data-hint);
+  }
+  .actions > :global(.editor-icon:focus-visible)::after { animation:none; }
+  .actions > :global(.editor-icon[aria-pressed=true]:hover) {
+    color:var(--accent-strong);
+    background:var(--accent-tint);
+  }
+  .actions:has(> :global(.editor-icon:hover)) > :global(.editor-icon:focus-visible:not(:hover))::after { display:none; }
+  @keyframes show-tip { from { opacity:0; } to { opacity:1; } }
   .crumbbar {
     display:flex;
     align-items:center;
@@ -138,25 +152,6 @@
   .crumb:last-child { color:var(--reverse-secondary-color); }
   .edit-badge { flex:none; display:flex; gap:5px; align-items:center; margin-left:auto; font-size:11px; }
   @media(max-width:780px) {
-    .preview span { display:none; }
     .actions { gap:1px; padding:0 4px; }
-    .preview { padding:4px; }
-  }
-
-  .btn-visible {
-    background-color: var(--btn-visible-bg);
-    color: var(--btn-visible-text);
-    border-color: var(--btn-visible-border);
-  }
-  .btn-visible:hover {
-    background-color: var(--btn-visible-hover-bg);
-  }
-  .btn-hidden {
-    background-color: var(--btn-hidden-bg);
-    color: var(--btn-hidden-text);
-    border-color: var(--btn-hidden-border);
-  }
-  .btn-hidden:hover {
-    background-color: var(--btn-hidden-hover-bg);
   }
 </style>

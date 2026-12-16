@@ -110,7 +110,7 @@ test("group hits by path and show matching source lines even with long Korean pr
   const line = "아주 긴 글 😀 ".repeat(40) + "C++[1] / c++[1] <strong>";
   const result = groupByFile([
     { file_path: "/기술/example.md", line_num: 8, line_text: line, is_hidden: false },
-    { file_path: "/example.md", line_num: 2, line_text: "C++[1]", is_hidden: true },
+    { file_path: "/example.md", line_num: 2, line_text: "C++[1]", is_hidden: true, is_protected: true },
     { file_path: "/기술/example.md", line_num: 17, line_text: "C++[1]", is_hidden: false },
   ], "C++[1]");
   assert.equal(result.length, 2);
@@ -123,6 +123,7 @@ test("group hits by path and show matching source lines even with long Korean pr
   assert.ok(hit.pieces[0].startsWith("…") && hit.pieces[0].length < 12);
   assert.deepEqual(hit.pieces.slice(1), ["C++[1]", " / ", "c++[1]", " <strong>"]);
   assert.equal(root.hidden, true);
+  assert.equal(root.protected, true); // B79. Both badges can be present.
   assert.equal(root.directory, "");
   assert.deepEqual(groupByFile([], ""), []);
 });

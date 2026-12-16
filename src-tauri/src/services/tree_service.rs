@@ -46,8 +46,11 @@ impl ContentTree for Folders<'_> {
                 } else {
                     NodeType::File
                 },
-                is_hidden: state == Some(inn_agent::frontmatter::Publication::Private),
-                is_draft: state == Some(inn_agent::frontmatter::Publication::Draft),
+                is_hidden: state
+                    .is_some_and(|s| s.visibility == inn_agent::frontmatter::Publication::Private),
+                is_draft: state
+                    .is_some_and(|s| s.visibility == inn_agent::frontmatter::Publication::Draft),
+                is_protected: state.is_some_and(|s| s.protected),
                 children: Default::default(),
             })
             .collect())

@@ -208,7 +208,7 @@ python tests/windows_capabilities.py
 
 ## CMS-35 · B69 글 공개 범위
 
-[TopBar](../../src/topbar/TopBar.svelte)의 `toggleHidden`이 `metadata_visibility`와 `hidden_dir` 중 해당 작업에 맞는 동작을 선택한다. [saveVisibility](../../src/content/MainContent.svelte)는 헤더에서 속성만 고치고 `workspace_save`로 리비전과 변경분을 전송한다. 초안과 잘못된 값은 이 동작으로 공개할 수 없다. [editor_entries](../../src-tauri/src/workspace/mod.rs)는 폴더별 `publications` 요청을 지원하지 않는 에이전트에서 본문 앞부분을 읽는다. [실제 앱 검증](../../tests/windows_visibility.py)은 선택 사항인 `--innk` 인자로 서버 저장소를 지정하면 HTTP 응답도 확인한다.
+[TopBar](../../src/topbar/TopBar.svelte)의 `toggleHidden`이 `metadata_visibility`와 `hidden_dir` 중 해당 작업에 맞는 동작을 선택한다. [saveMetadata](../../src/content/MainContent.svelte)는 헤더에서 속성만 고치고 `workspace_save`로 리비전과 변경분을 전송한다. 세 가지 상태는 B80 메뉴에서 명시적으로 선택하며, 잘못된 값은 원문 확인을 안내한다. [editor_entries](../../src-tauri/src/workspace/mod.rs)는 폴더별 `publications` 요청을 지원하지 않는 에이전트에서 본문 앞부분을 읽는다. [실제 앱 검증](../../tests/windows_visibility.py)은 선택 사항인 `--innk` 인자로 서버 저장소를 지정하면 HTTP 응답도 확인한다.
 
 ## CMS-36 · B70 서버 재시작
 
@@ -251,3 +251,17 @@ python tests/windows_capabilities.py
 [Buttons](../../src/sidebar/Buttons.svelte)는 [createToolTabs](../../src/workspace/toolTabs.ts)의 `opened`와 `active`를 구독한다. `opened`에 포함된 도구 중 현재 탭이 아닌 도구에만 `inBackground`가 참이 된다. [작업 표시줄 스타일](../../src/styles.css)은 `background-tab` 버튼의 아이콘과 세로선에 `--muted-fg`를 적용하고 현재 도구에는 `aria-pressed=true`와 파란색을 유지한다. 탭을 닫거나 연결을 바꾸면 별도의 상태 정리 없이 표시가 갱신된다.
 
 [실제 앱 검사](../../tests/windows_capabilities.py)의 `check_tool_markers`와 `tool_marker`는 밝고 어두운 환경에서 버튼의 접근성 상태, 아이콘 색, 왼쪽 선, 활성 탭 전환과 닫기를 검사한다. [테마별 화면과 동작](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b78.md)
+
+## CMS-45 · B79 비밀번호 보호와 목록 표시
+
+[PostProtection](../../src/topbar/PostProtection.svelte)은 `PostField.Protected`가 있는 문서에만 표시한다. 공통 보호는 `protected`를 변경한다. 개별 비밀번호는 [workspace_hash_post_password](../../src-tauri/src/commands/workspace_command.rs)에서 현재 작업의 [InnkEngine](../../src-tauri/src/workspace/profile/innk.rs)을 통해 Argon2id로 해시한다. 기존 해시는 [글 속성](../../src/workspace/Properties.svelte)에 표시하지 않는다. [setProtection](../../src/workspace/frontmatter.ts)은 명시적으로 확인한 개별 해제에서 `password_hash`를 제거하고 함께 설정된 `protected`도 끈다.
+
+[post_state](../../inn-agent/src/frontmatter.rs)가 글 하나의 공개 상태와 보호 여부를 같은 YAML 머리말에서 읽는다. [에이전트](../../inn-agent/src/main.rs)는 `publications`의 `include_protection` 요청에 `PostStates`를 반환한다. 구버전 서버에서는 SFTP로 머리말을 읽는다. [목록](../../src/sidebar/TreeNode.svelte)과 [검색](../../src/sidebar/SearchResults.svelte)의 `is_protected`는 `is_hidden`과 별개다. 구버전 검색 응답에 보호 정보가 빠져 있으면 검색 결과에 나타난 파일별로 한 번만 SFTP로 머리말을 읽는다.
+
+[저장과 형식 검사](../../src-tauri/tests/workspace.rs) · [실제 링크와 응답](../../tests/windows_visibility.py) · [에이전트 전송량](../../tests/windows_agent.py) · [구현과 화면](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b79.md)
+
+## CMS-46 · B80 공개 범위 선택
+
+[PostVisibility](../../src/topbar/PostVisibility.svelte)의 `choose`는 세 상태 중 선택한 값만 [togglePublication](../../src/workspace/frontmatter.ts)에 전달한다. 읽기와 편집 화면에서 같은 [saveMetadata](../../src/content/MainContent.svelte)를 사용한다. 저장에 성공하기 전에는 CodeMirror와 목록 상태를 바꾸지 않는다. 응답을 기다리는 동안 본문만 수정했다면 `mergeSavedHeader`로 저장된 머리말을 반영하고 새 본문 입력을 다음 저장에 유지한다. 같은 범위에 겹친 변경이 있으면 자동 저장을 중단한다.
+
+[YAML 검사](../../tests/frontmatter.test.mjs) · [세 상태 전환](../../tests/windows_visibility.py) · [응답 표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b80.md)

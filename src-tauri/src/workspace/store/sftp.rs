@@ -69,8 +69,8 @@ impl Storage for SftpStorage {
             .collect())
     }
 
-    fn publication(&self, path: &str) -> Result<inn_agent::frontmatter::Publication> {
-        Ok(inn_agent::frontmatter::publication(
+    fn post_state(&self, path: &str) -> Result<inn_agent::frontmatter::PostState> {
+        Ok(inn_agent::frontmatter::post_state(
             self.sftp.open(self.absolute(path))?,
         ))
     }

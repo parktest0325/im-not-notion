@@ -147,8 +147,12 @@ export function updateField(doc: Header, field: Field, input: string | boolean):
       throw uneditable;
     } else if (clear) {
       const lineEnd = yaml.indexOf("\n", to) + 1;
-      if (!lineEnd || yaml.slice(to, lineEnd).includes("#")) throw uneditable;
-      updated = yaml.slice(0, lineStart) + yaml.slice(lineEnd);
+      if (!lineEnd) throw uneditable;
+      const trailing = yaml.slice(to, lineEnd);
+      if (trailing.includes("#") && key !== "password_hash") throw uneditable;
+      // B79. Preserve an inline note as a standalone comment when deleting the hash.
+      const note = trailing.includes("#") ? trailing.trimStart() : "";
+      updated = yaml.slice(0, lineStart) + note + yaml.slice(lineEnd);
     } else {
       const space = from === to && yaml[from - 1] === ":" ? " " : "";
       updated = yaml.slice(0, from) + space + serialized + yaml.slice(to);
@@ -159,19 +163,56 @@ export function updateField(doc: Header, field: Field, input: string | boolean):
   return result;
 }
 
-// B69. A missing visibility is a draft in innk. Never promote it with the shortcut.
-export function publication(text: string) {
-  const doc = header(text);
+// B69/B80. The target is explicit so a hidden post never passes through public on the way to draft.
+export type Publication = "public" | "private" | "draft";
+export function publication(text: string): Publication | null {
+  return publicationOf(header(text));
+}
+
+function publicationOf(doc: Header | null): Publication | null {
   if (!doc) return null;
   const value: unknown = doc.map.has("visibility") ? doc.map.get("visibility") : "draft";
   return value === "public" || value === "private" || value === "draft" ? value : null;
 }
 
-export function togglePublication(text: string) {
+export function togglePublication(text: string, next: Publication) {
   const doc = header(text);
-  const state: unknown = doc?.map.get("visibility");
-  if (!doc || (state !== "public" && state !== "private")) {
-    throw new Error("초안의 공개 범위는 글 속성에서 선택하세요.");
+  if (!doc || !publicationOf(doc) || !["public", "private", "draft"].includes(next)) {
+    throw new Error("원문에서 공개 범위를 확인하세요.");
   }
-  return updateField(doc, inputs[PostField.Visibility]!, state === "private" ? "public" : "private");
+  return updateField(doc, inputs[PostField.Visibility]!, next);
+}
+
+// B79. Match innk's precedence. A malformed individual setting must not fall back to shared.
+export type Protection = "open" | "shared" | "individual";
+export type ProtectionChange = "open" | "shared" | { hash: string };
+const passwordHash: Field = { key: "password_hash", label: "개별 비밀번호", kind: "text" };
+
+// Check the shape before offering to replace a value. Rust validates the PHC on save.
+function isPostHash(value: unknown): value is string {
+  return typeof value === "string"
+    && /^\$argon2id\$(?:v=\d+\$)?[a-z0-9=,+/.-]+\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$/.test(value);
+}
+
+export function protection(doc: Header | null): Protection | null {
+  if (!doc) return null;
+  const shared = doc.map.has("protected") ? doc.map.get("protected") : false;
+  if (typeof shared !== "boolean") return null;
+  if (doc.map.has(passwordHash.key)) {
+    return isPostHash(doc.map.get(passwordHash.key)) ? "individual" : null;
+  }
+  return shared ? "shared" : "open";
+}
+
+export function setProtection(text: string, next: ProtectionChange): string {
+  let doc = header(text);
+  const current = protection(doc);
+  if (!doc || !current) throw new Error("원문에서 비밀번호 보호 설정을 확인하세요.");
+  if (typeof next === "object") {
+    if (!isPostHash(next.hash)) throw new Error("개별 비밀번호 해시를 확인하세요.");
+    return updateField(doc, passwordHash, next.hash);
+  }
+  // An existing hash takes precedence even when protected is false. Remove both in one save.
+  if (current === "individual") doc = header(updateField(doc, passwordHash, ""))!;
+  return updateField(doc, inputs[PostField.Protected]!, next === "shared");
 }

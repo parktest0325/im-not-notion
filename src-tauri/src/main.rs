@@ -55,9 +55,9 @@ use commands::{
         list_remote_dir, mkdir_remote_path, move_remote_path, remote_home_dir, upload_to_remote,
     },
     workspace_command::{
-        workspace_attach, workspace_close, workspace_create, workspace_image, workspace_list,
-        workspace_move, workspace_open_server, workspace_read, workspace_remove, workspace_save,
-        workspace_search, workspace_sites, WorkspaceState,
+        workspace_attach, workspace_close, workspace_create, workspace_hash_post_password,
+        workspace_image, workspace_list, workspace_move, workspace_open_server, workspace_read,
+        workspace_remove, workspace_save, workspace_search, workspace_sites, WorkspaceState,
     },
 };
 
@@ -108,6 +108,7 @@ fn main() -> Result<()> {
             workspace_search,
             workspace_remove,
             workspace_read,
+            workspace_hash_post_password,
             workspace_create,
             workspace_save,
             workspace_move,

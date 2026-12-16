@@ -170,6 +170,12 @@ fn search(root: &Path, directory: &str, filter: Filter, innk: bool) -> Result<Re
             }
         })?;
     }
+    // B79. Leave the Hugo response unchanged, including files with look-alike YAML fields.
+    if !innk {
+        for hit in &mut matches {
+            hit.protected = None;
+        }
+    }
     Ok(Reply::Matches { matches })
 }
 
@@ -217,19 +223,32 @@ fn execute(root: &Path, request: Request) -> Result<Reply> {
             post,
             sources,
         } => images::copy(root, &directory, &post, sources),
-        Request::Publications { directory } => {
+        Request::Publications {
+            directory,
+            include_protection,
+        } => {
             // B69. A single call per expanded folder, even for large posts.
             let mut entries = std::collections::BTreeMap::new();
             walk(root, &directory, true, Some(1), |path, relative, folder| {
                 if !folder {
                     let value = File::open(path)
-                        .map(inn_agent::frontmatter::publication)
-                        .unwrap_or(inn_agent::frontmatter::Publication::Unknown);
+                        .map(inn_agent::frontmatter::post_state)
+                        .unwrap_or(inn_agent::frontmatter::PostState::UNKNOWN);
                     entries.insert(relative.to_owned(), value);
                 }
                 Ok(())
             })?;
-            Ok(Reply::Publications { entries })
+            // B79. An older editor still receives exactly the B69 wire format.
+            if include_protection {
+                Ok(Reply::PostStates { entries })
+            } else {
+                Ok(Reply::Publications {
+                    entries: entries
+                        .into_iter()
+                        .map(|(name, state)| (name, state.visibility))
+                        .collect(),
+                })
+            }
         }
         Request::Tree {
             directory,

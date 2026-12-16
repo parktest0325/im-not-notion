@@ -74,11 +74,12 @@ impl Agent {
     pub fn publications(
         &self,
         directory: &str,
-    ) -> Option<std::collections::BTreeMap<String, inn_agent::frontmatter::Publication>> {
+    ) -> Option<std::collections::BTreeMap<String, inn_agent::frontmatter::PostState>> {
         match self.request(Request::Publications {
             directory: directory.into(),
+            include_protection: true,
         }) {
-            Ok(Reply::Publications { entries }) => Some(entries),
+            Ok(Reply::PostStates { entries }) => Some(entries),
             _ => None,
         }
     }

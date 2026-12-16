@@ -7,6 +7,7 @@ from playwright.sync_api import expect, sync_playwright
 from loopback_agent import AgentFixture, build, large_post
 from loopback_sftp import fixture
 from windows_editor import BINARY, editor, seed, test_workspace
+from windows_visibility import expect_lock, password_dialog, unlock_individual
 
 
 def observe_saves(page):
@@ -63,6 +64,23 @@ def check_remote(ui, site, port):
         assert "text" not in msg["result"] and "document" not in msg["result"]
         assert msg["bytes"] < 400 and msg["received"] < 400, msg
     print("B53 IPC request/reply sizes:", [(m["bytes"], m["received"]) for m in messages])
+    # B79. Neither the full 100 KiB article nor the new password belongs in the remote patch.
+    expect_lock(ui).click()
+    password_dialog(ui, "개별 비밀번호 설정")
+    assert b"$argon2id$" in site.read_bytes() and b"P@ssw0rd" not in site.read_bytes()
+    ui.button("목록 새로고침").click()
+    expect(ui.item("long.md")).to_contain_text("보호")
+    ui.button("검색 보기").click()
+    box = ui.field("본문 검색")
+    box.fill("처음 추가")
+    box.press("Enter")
+    expect(page.locator(".result-file")).to_contain_text("보호")
+    ui.button("검색 닫기").click()
+    unlock_individual(ui, site)
+    expect(ui.item("long.md")).not_to_contain_text("보호")
+    assert site.read_bytes() == expected
+    saves = page.evaluate("window.saves.slice(2)")
+    assert len(saves) == 2 and all(m["bytes"] < 512 and m["received"] < 400 for m in saves)
     ui.item("remote.md").click()
     expect(preview).to_contain_text("Remote innk")
     ui.find("추가🙂")
@@ -135,6 +153,12 @@ def main():
         hidden_reads = [n for op, path, n in hugo.traffic if op == "read" and path.endswith("/hidden.md")]
         assert sum(hidden_reads) == hidden_size, (hidden_size, hidden_reads)
         print("B53 Hugo hide/show read bytes:", hidden_reads)
+        # B79. Check the actual serialized requests to inn-agent as well as the IPC sizes.
+        patches = [n for op, name, n in innk.traffic if op == "agent" and name == "patch"]
+        assert len(patches) == 4 and max(patches) < 600, patches
+        assert all("P@ssw0rd" not in json.dumps(req) for req, *_ in innk.requests)
+        assert any(req.get("include_protection") is True for req, *_ in innk.requests)
+        print("B79 inn-agent lock/unlock request sizes:", patches[-2:])
         # B69. The folder state is collected without opening a second copy of long.md.
         assert {req["op"] for req, *_ in innk.requests} >= {"patch", "hash", "search", "publications"}
         assert {req["op"] for req, *_ in hugo.requests} >= {"tree", "patch", "hash", "search", "copy_images"}

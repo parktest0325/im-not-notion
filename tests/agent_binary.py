@@ -73,6 +73,19 @@ def check(root, binary, runner):
     assert ask("hash", path=name)["revision"] == sha(winner)
     hits = ask("search", directory="content", query="한글", tags=["rusT"], all=True, innk=False)
     assert hits["matches"] == [{"path": "글.md", "line": 5, "text": "한글"}]
+    # B79. Older editors still receive the B69 visibility map. New ones get lock flags too.
+    (content / "locked.md").write_bytes(b"---\nvisibility: private\npassword_hash: '$argon2id$fixture'\n---\nInside\n")
+    (content / "draft.md").write_bytes(b"---\nprotected: true\n---\nDraft\n")
+    old = ask("publications", directory="content")
+    assert old["status"] == "publications" and old["entries"]["locked.md"] == "private"
+    state = ask("publications", directory="content", include_protection=True)
+    assert state["status"] == "post_states"
+    assert state["entries"]["locked.md"] == {"visibility": "private", "protected": True}
+    assert state["entries"]["draft.md"] == {"visibility": "draft", "protected": True}
+    assert state["entries"]["글.md"] == {"visibility": "draft", "protected": False}
+    assert "fixture" not in json.dumps(state) and "Inside" not in json.dumps(state)
+    hits = ask("search", directory="content", query="Inside", tags=[], all=False, innk=True)
+    assert hits["matches"] == [{"path": "locked.md", "line": 5, "text": "Inside", "private": True, "protected": True}]
     (content / "blog/sub").mkdir(parents=True)
     (content / "blog/sub/deep.md").write_bytes(b"deep")
     (content / "blog/one.md").write_bytes(base)

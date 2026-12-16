@@ -48,25 +48,43 @@ pub enum Publication {
     Unknown,
 }
 
+// B79. Read both independent flags in the same bounded pass. No title, hash or body in the reply.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PostState {
+    pub visibility: Publication,
+    pub protected: bool,
+}
+
+impl PostState {
+    pub const UNKNOWN: Self = Self {
+        visibility: Publication::Unknown,
+        protected: false,
+    };
+}
+
 pub fn publication(input: impl std::io::Read) -> Publication {
+    post_state(input).visibility
+}
+
+pub fn post_state(input: impl std::io::Read) -> PostState {
     use std::io::{BufRead, BufReader};
     let mut lines = BufReader::with_capacity(2048, input.take(256 * 1024)).lines();
     let Some(Ok(first)) = lines.next() else {
-        return Publication::Unknown;
+        return PostState::UNKNOWN;
     };
     if first.trim_start_matches('\u{feff}').trim_end() != "---" {
-        return Publication::Unknown;
+        return PostState::UNKNOWN;
     }
     let mut header = String::new();
     for line in &mut lines {
         let Ok(line) = line else {
-            return Publication::Unknown;
+            return PostState::UNKNOWN;
         };
         if line.trim_end() == "---" {
             let Ok(value) = serde_yaml_ng::from_str::<Value>(&header) else {
-                return Publication::Unknown;
+                return PostState::UNKNOWN;
             };
-            return match value.get("visibility") {
+            let visibility = match value.get("visibility") {
                 Some(v) => match v.as_str() {
                     Some("private") => Publication::Private,
                     Some("public") => Publication::Public,
@@ -76,11 +94,42 @@ pub fn publication(input: impl std::io::Read) -> Publication {
                 None if value.is_object() => Publication::Draft,
                 None => Publication::Unknown,
             };
+            let protected = value.get("protected").and_then(Value::as_bool) == Some(true)
+                || value
+                    .get("password_hash")
+                    .and_then(Value::as_str)
+                    .is_some_and(|hash| hash.starts_with("$argon2id$"));
+            return PostState {
+                visibility,
+                protected,
+            };
         }
         header.push_str(&line);
         header.push('\n');
     }
-    Publication::Unknown
+    PostState::UNKNOWN
+}
+
+#[test]
+fn b79_protection_is_independent_of_visibility_and_only_uses_the_header() {
+    for (line, protected) in [
+        ("protected: true", true),
+        ("protected: false", false),
+        ("password_hash: '$argon2id$fixture'", true),
+        ("protected: false\npassword_hash: '$argon2id$fixture'", true),
+        ("title: example", false),
+    ] {
+        let text = format!(
+            "\u{feff}---\r\nvisibility: private\r\n{line}\r\n---\r\nprotected: true\r\n{}",
+            "x".repeat(300000)
+        );
+        let mut input = std::io::Cursor::new(text.as_bytes());
+        let state = post_state(&mut input);
+        assert_eq!(state.visibility, Publication::Private);
+        assert_eq!(state.protected, protected);
+        assert!(input.position() <= 2048);
+        assert!(!serde_json::to_string(&state).unwrap().contains("fixture"));
+    }
 }
 
 #[test]

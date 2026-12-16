@@ -7,6 +7,7 @@
   export let text: string;
   export let apply: (updated: string) => void;
   export let disabled: boolean;
+  export let editPassword: () => void;
   let error = "";
   $: doc = header(text);
   $: schema = fields(keys);
@@ -34,7 +35,7 @@
         {@const value = valueOf(doc, field)}
         {#if field.kind === "boolean"}
           {#if field.key === "protected" && individual}
-            <p>개별 비밀번호가 설정된 글입니다. 원문의 password_hash가 우선합니다.</p>
+            <p>개별 비밀번호로 보호된 글입니다. 상단 자물쇠로 보호를 해제할 수 있습니다.</p>
           {:else}
             <label class="check">
               <input type="checkbox" checked={value === true}
@@ -45,6 +46,11 @@
             {#if field.key === "protected" && !site.shared_password}
               <p>공통 비밀번호를 사용하려면 서버 설정에 post_password_hash를 지정하세요.</p>
             {/if}
+          {/if}
+          {#if field.key === "protected"}
+            <button type="button" class="password" on:click={editPassword}>
+              {individual ? "개별 비밀번호 변경" : "개별 비밀번호 설정"}
+            </button>
           {/if}
         {:else if field.kind === "visibility"}
           <label>{field.label}
@@ -98,6 +104,7 @@
   }
   label { display:block; font-size:12px; margin:9px 0 0; }
   label:first-child { margin-top:0; }
+  .password { margin-top:6px; font-size:12px; color:var(--accent-strong); }
   label.check { display:flex; gap:7px; align-items:center; font-size:13px; }
   input:not([type=checkbox]),select {
     width:100%;

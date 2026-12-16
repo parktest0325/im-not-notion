@@ -3,7 +3,9 @@
   import { Settings2 } from "lucide-svelte";
   import { session } from "../workspace/session";
   import { encodeChanges } from "./documentChanges";
-  import { bodyStart, imageChange, togglePublication } from "../workspace/frontmatter";
+  import { bodyStart, imageChange } from "../workspace/frontmatter";
+  import { PostField } from "../types/generated";
+  import PostProtection from "../topbar/PostProtection.svelte";
   import { codeFences, dispatchWithFences, fenceLayout, previewLine, rowOffset } from "./codeFences";
   import { inlineImages, imageMarkdown, type InlineImage, type ImageFields } from "./inlineImages";
   import { imageView, imageAlignment } from "./inlineImageView";
@@ -24,7 +26,7 @@
   import { markdownExtensions, innHighlight, resolveFenceLanguage } from "./markdownEditor";
   // CodeMirror
   import { EditorView, keymap } from "@codemirror/view";
-  import { ChangeSet, EditorState, Text, countColumn, Compartment } from "@codemirror/state";
+  import { ChangeSet, EditorState, Text, Transaction, countColumn, Compartment } from "@codemirror/state";
   import { searchPanelOpen } from "@codemirror/search";
   import { markdown } from "@codemirror/lang-markdown";
   import { yamlFrontmatter } from "@codemirror/lang-yaml";
@@ -32,6 +34,7 @@
   import { highlightCode } from "@lezer/highlight";
 
   const { api, site, current, busy, dirty, properties, cursor: cursorPosition, tabs: { active: tool } } = session();
+  let protectionButton: PostProtection | undefined;
   let conflictMessage = "";
   let autoSaveError = "";
   let fileContent: string = "";
@@ -217,15 +220,19 @@
 
   $: $dirty = isContentChanged;
 
-  function applyProperties(next: string) {
-    // Replace only the changed range so Ctrl+Z and the cursor remain useful.
-    const old = view?.state.doc.toString() ?? fileContent;
-    if (old === next) return;
+  // Replace only the changed range so Ctrl+Z and the cursor remain useful.
+  function propertyChange(old: string, next: string) {
     let start = 0, end = 0;
     const common = Math.min(old.length, next.length);
     while (start < common && old[start] === next[start]) start++;
     while (end < common - start && old[old.length-end-1] === next[next.length-end-1]) end++;
-    const change = { from: start, to: old.length-end, insert: next.slice(start, next.length-end) };
+    return { from: start, to: old.length-end, insert: next.slice(start, next.length-end) };
+  }
+
+  function applyProperties(next: string) {
+    const old = view?.state.doc.toString() ?? fileContent;
+    if (old === next) return;
+    const change = propertyChange(old, next);
     if (view) view.dispatch({ changes: change });
     else {
       pending = pending.compose(ChangeSet.of(change, old.length));
@@ -235,20 +242,27 @@
     }
   }
 
-  // B69. Reuse the revision check, byte diff, ID validation and save errors of normal edits.
-  async function saveVisibility() {
-    if (!$current || $busy || conflictMessage || isContentChanged) return false;
-    const before = fileContent;
-    applyProperties(togglePublication(before));
-    const generation = changeGen;
-    if (await saveContent(true) !== "save_failed") return true;
-    // A failed unhide must never be retried by the autosave timer without a new action.
-    if (changeGen === generation) {
-      applyProperties(before);
-      pending = ChangeSet.empty(before.length);
-      isContentChanged = false;
-    }
-    return false;
+  // B69/B79. Stage toolbar changes outside the editor until the revision-checked save succeeds.
+  async function saveMetadata(change: (text: string) => string) {
+    if (!$current || $busy || conflictMessage || decision || isContentChanged) return false;
+    const next = change(fileContent);
+    return next !== fileContent && await saveContent(true, currentFilePath, next) !== "save_failed";
+  }
+
+  // B79/B80. A remote save may finish after the author resumed typing in the body.
+  // Rebase only disjoint body edits. A simultaneous header change must be reviewed.
+  function mergeSavedHeader(before: string, after: string) {
+    if (!view || pending.length !== before.length) return false;
+    const body = bodyStart(before);
+    if (!body || before.slice(body) !== after.slice(bodyStart(after))) return false;
+    let overlaps = false;
+    pending.iterChangedRanges(from => { if (from < body) overlaps = true; });
+    if (overlaps) return false;
+    const saved = ChangeSet.of(propertyChange(before, after), before.length);
+    const later = pending.map(saved);
+    view.dispatch({ changes: saved.map(pending), annotations: Transaction.addToHistory.of(false) });
+    pending = later;
+    return true;
   }
 
   function decide(next: Decision) {
@@ -621,27 +635,36 @@
   // "save_failed" = 저장 자체가 실패 (SSH 끊김 등)
   type SaveResult = "ok" | "sync_failed" | "save_failed";
 
-  async function saveContent(manual: boolean = false, savePath?: string): Promise<SaveResult> {
+  async function saveContent(manual: boolean = false, savePath?: string, metadata?: string): Promise<SaveResult> {
     if (!manual && !isContentChanged) return "ok";
     const doc = $current;
     if (!doc || doc.path !== relative(savePath ?? currentFilePath) || $busy || conflictMessage) return "save_failed";
     if (view) fileContent = view.state.doc.toString();
     const genAtSave = changeGen;
     const seq = loadSeq;
-    const sent = pending;
-    pending = ChangeSet.empty(sent.newLength);
+    const before = fileContent;
+    const sent = metadata === undefined ? pending
+      : ChangeSet.of(propertyChange(before, metadata), before.length);
+    if (metadata === undefined) pending = ChangeSet.empty(sent.newLength);
     $busy = true;
     try {
-      const changes = encodeChanges(doc.text, sent, fileContent);
+      const changes = encodeChanges(doc.text, sent, metadata ?? fileContent);
       const { document, synced } = await api.save(doc, changes, manual);
       if (seq !== loadSeq) return "save_failed";
       $current = document;
       autoSaveError = "";
       if (changeGen === genAtSave) {
         fileContent = document.text.replace(/\r\n/g, "\n");
+        if (metadata !== undefined && view) {
+          // A later undo of body edits must never silently undo a saved lock or visibility change.
+          view.dispatch({ changes: propertyChange(view.state.doc.toString(), fileContent),
+            annotations: Transaction.addToHistory.of(false) });
+        }
         syncEditorContent();
         isContentChanged = false;
-      } else if (changes.input !== document.text) {
+      } else if (metadata !== undefined
+          ? !mergeSavedHeader(before, document.text.replace(/\r\n/g, "\n"))
+          : changes.input !== document.text) {
         conflictMessage = "저장 중 원문이 바뀌었습니다. 편집본을 복사한 뒤 파일을 다시 읽으세요.";
         stopAutoSave();
       }
@@ -650,8 +673,8 @@
       return synced ? "ok" : "sync_failed";
     } catch (error) {
       if (seq !== loadSeq) return "save_failed";
-      // A failed request leaves both its edits and any later typing unsaved.
-      pending = sent.compose(pending);
+      // A failed toolbar action must never be retried by autosave.
+      if (metadata === undefined) pending = sent.compose(pending);
       if (conflict(error)) {
         conflictMessage = describe(error);
         stopAutoSave();
@@ -854,12 +877,19 @@
   />
 {/if}
 
-<!-- B49. The only document action in the tab strip is the properties panel. -->
-<TopBar {saveVisibility} confirmClose={() => confirmLeave(true)}>
+<!-- B49/B79. Keep document actions together on the right of the tab strip. -->
+<TopBar {saveMetadata} confirmClose={() => confirmLeave(true)}>
   {#if $current && $current.fields.length}
-    <button class="editor-icon" aria-label="글 속성" title="글 속성" aria-pressed={$properties}
+    <button class="editor-icon" aria-label="글 속성" aria-pressed={$properties}
       on:click={toggleProperties}><Settings2 size={15}/></button>
   {/if}
+  <svelte:fragment slot="protection">
+    {#if $current?.fields.includes(PostField.Protected) && $current.path === relative($relativeFilePath)}
+      {#key $current.path}
+        <PostProtection bind:this={protectionButton} doc={$current} {saveMetadata} />
+      {/key}
+    {/if}
+  </svelte:fragment>
 </TopBar>
 
 {#await import("../workspace/ToolPanels.svelte") then panels}
@@ -946,7 +976,8 @@
 
 {#if editable && $properties && $current && $current.fields.length}
   <div class="inspector">
-    <Properties {site} keys={$current.fields} text={fileContent} apply={applyProperties} disabled={!!conflictMessage}/>
+    <Properties {site} keys={$current.fields} text={fileContent} apply={applyProperties}
+      editPassword={() => protectionButton?.editIndividual()} disabled={!!conflictMessage || $busy}/>
   </div>
 {/if}
 </div>

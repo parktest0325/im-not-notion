@@ -267,6 +267,16 @@ pub async fn workspace_read(
     with_workspace(state, id, move |w| w.read(&path)).await
 }
 
+// B79. Keep password hashing on a background thread in the desktop app.
+#[command]
+pub async fn workspace_hash_post_password(
+    state: Shared<'_>,
+    id: String,
+    password: String,
+) -> Response<String> {
+    with_workspace(state, id, move |w| w.hash_post_password(&password)).await
+}
+
 #[command]
 pub async fn workspace_create(
     state: Shared<'_>,

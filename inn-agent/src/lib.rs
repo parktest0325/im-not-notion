@@ -62,6 +62,8 @@ pub enum Request {
     // B69. Only direct Markdown children, no article text.
     Publications {
         directory: String,
+        #[serde(default)]
+        include_protection: bool,
     },
     Tree {
         directory: String,
@@ -94,6 +96,9 @@ pub enum Reply {
     },
     Publications {
         entries: std::collections::BTreeMap<String, frontmatter::Publication>,
+    },
+    PostStates {
+        entries: std::collections::BTreeMap<String, frontmatter::PostState>,
     },
     Copied {
         names: Vec<Option<String>>,

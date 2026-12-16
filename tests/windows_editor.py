@@ -166,7 +166,7 @@ class Editor:
 
     def check_site(self, expected):
         button = self.button("사이트 보기")
-        expect(button).to_have_attribute("title", expected)
+        expect(button).to_have_attribute("data-hint", expected)
         expect(button).to_be_enabled()
         button.click()
         assert self.page.evaluate("window.siteClicks.splice(0)") == [expected], expected
@@ -617,21 +617,24 @@ def check_editor(ui, folder, port):
     ui.check_site("http://127.0.0.1:8082/blog/notes/example/")
     ui.page.get_by_role("tab").and_(ui.page.get_by_title("/notes/entry.md", exact=True)).click()
     ui.check_site("http://127.0.0.1:8082/blog/notes/entry/")
-    # B49. Properties are the only document action in both preview and edit mode.
+    # B49/B79. One compact row of icons in both preview and edit mode.
     top = ui.page.locator(".topbar-row")
     body = ui.page.locator(".document-body")
     props = ui.button("글 속성")
     panel = ui.page.locator("aside[aria-label='글 속성']")
     initial_top = body.bounding_box()["y"]
     expect(ui.page.locator(".document-actions")).to_have_count(0)
-    expect(top.locator(".actions button")).to_have_count(3)  # B69. properties, visibility and site link
+    expect(top.locator(".actions button")).to_have_count(4)  # properties, visibility, lock and site link
+    expect(ui.button("비밀번호 보호")).to_have_attribute("aria-pressed", "false")
+    expect(top.locator(".actions button")).to_have_text(["", "", "", ""])
+    expect(top.locator(".actions button svg")).to_have_count(4)
     expect(props).to_have_attribute("aria-pressed", "false")
     props.click()
     expect(panel).to_be_visible()
     expect(props).to_have_attribute("aria-pressed", "true")
     title = panel.get_by_label("제목", exact=True)
     expect(title).to_have_value("한글")
-    expect(top.locator(".actions button")).to_have_count(3)
+    expect(top.locator(".actions button")).to_have_count(4)
     expect(top.locator('input[type="file"]')).to_have_count(0)
     for action in ("편집", "저장", "이미지", "이미지 추가"):
         expect(ui.button(action)).to_have_count(0)
@@ -728,6 +731,7 @@ def check_editor(ui, folder, port):
     ui.choose("Hugo")
     ui.connected("Hugo")
     ui.find("Hello Hugo")
+    expect(ui.button("비밀번호 보호")).to_have_count(0)
     ui.check_site("http://127.0.0.1:1313/entry/")
     ui.drag("entry.md", "notes")
     expect(ui.selected).to_have_attribute("title", "/notes/entry.md")
@@ -761,6 +765,7 @@ def check_editor(ui, folder, port):
     ui.button("저장 후 연결").click()
     ui.connected("기술 노트")
     ui.find("일반 문서")
+    expect(ui.button("비밀번호 보호")).to_have_count(0)
     expect(ui.button("사이트 보기")).to_have_count(0)
     # B49/B50. Markdown has no post properties. Wrapping stays reachable in the status bar.
     expect(top.locator(".actions button")).to_have_count(0)

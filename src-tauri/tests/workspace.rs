@@ -180,6 +180,38 @@ fn settings_are_read_relative_to_site_and_not_returned() {
     assert!(Workspace::open(Store::local(root.path()).unwrap(), Hugo, None).is_err());
 }
 
+// B79. The local innk engine creates a new salt each time, even for a remote workspace.
+#[test]
+fn only_innk_generates_password_hashes_for_the_post() {
+    let (root, editor) = site();
+    assert!(editor.hash_post_password("").is_err());
+    let password = "P@ssw0rd";
+    let hash = editor.hash_post_password(password).unwrap();
+    assert!(hash.starts_with("$argon2id$"));
+    assert_ne!(hash, editor.hash_post_password(password).unwrap());
+
+    let post = editor.create("locked.md", "보호 글").unwrap();
+    let text = post.text.replace(
+        "visibility: draft",
+        &format!("visibility: private\npassword_hash: \"{hash}\""),
+    );
+    let saved = editor.save(&post.path, &post.revision, text).unwrap();
+    assert!(saved.hidden);
+    assert!(saved.text.contains(&hash));
+    assert!(editor.editor_entries("").unwrap()[0].1.unwrap().protected);
+    let hits = editor.search("보호 글", &[], false).unwrap();
+    assert!(hits[0].is_protected && hits[0].is_hidden);
+    let source = fs::read_to_string(root.path().join("articles/locked.md")).unwrap();
+    assert_eq!(source, saved.text);
+    assert!(!source.contains(password));
+
+    fs::write(root.path().join("hugo.toml"), "contentDir='articles'").unwrap();
+    for profile in [Markdown, Hugo] {
+        let other = Workspace::open(Store::local(root.path()).unwrap(), profile, None).unwrap();
+        assert!(other.hash_post_password(password).is_err());
+    }
+}
+
 #[test]
 fn innk_drafts_keep_id_and_reject_invalid_metadata() {
     let (_root, editor) = site();
@@ -796,20 +828,37 @@ fn b69_saved_visibility_drives_the_tree_and_search_without_moving_the_post() -> 
     use inn_agent::frontmatter::Publication;
     let (root, editor) = site();
     let first = editor.create("note.md", "Test")?;
-    assert_eq!(editor.editor_entries("")?[0].1, Some(Publication::Draft));
-    let text = first.text.replace("visibility: draft", "visibility: private # keep") + "needle\n";
+    assert_eq!(
+        editor.editor_entries("")?[0].1.map(|s| s.visibility),
+        Some(Publication::Draft)
+    );
+    let text = first
+        .text
+        .replace("visibility: draft", "visibility: private # keep")
+        + "needle\n";
     let hidden = editor.save(&first.path, &first.revision, text.clone())?;
     assert_eq!(hidden.text, text);
     assert!(hidden.hidden);
-    assert_eq!(editor.editor_entries("")?[0].1, Some(Publication::Private));
+    assert_eq!(
+        editor.editor_entries("")?[0].1.map(|s| s.visibility),
+        Some(Publication::Private)
+    );
     assert!(editor.search("needle", &[], false)?[0].is_hidden);
     let public = text.replace("private", "public");
-    assert!(editor.save(&first.path, &first.revision, public.clone()).is_err());
-    assert_eq!(fs::read_to_string(root.path().join("articles/note.md"))?, text);
+    assert!(editor
+        .save(&first.path, &first.revision, public.clone())
+        .is_err());
+    assert_eq!(
+        fs::read_to_string(root.path().join("articles/note.md"))?,
+        text
+    );
     let visible = editor.save(&first.path, &hidden.revision, public)?;
     assert_eq!(visible.path, hidden.path);
     assert!(!visible.hidden);
-    assert_eq!(editor.editor_entries("")?[0].1, Some(Publication::Public));
+    assert_eq!(
+        editor.editor_entries("")?[0].1.map(|s| s.visibility),
+        Some(Publication::Public)
+    );
     assert!(!editor.search("needle", &[], false)?[0].is_hidden);
     Ok(())
 }

@@ -64,8 +64,8 @@ impl Storage for LocalStorage {
             .collect()
     }
 
-    fn publication(&self, path: &str) -> Result<inn_agent::frontmatter::Publication> {
-        Ok(inn_agent::frontmatter::publication(fs::File::open(
+    fn post_state(&self, path: &str) -> Result<inn_agent::frontmatter::PostState> {
+        Ok(inn_agent::frontmatter::post_state(fs::File::open(
             self.root.join(path),
         )?))
     }

@@ -22,6 +22,8 @@
   --reverse-secondary-color: #434343;
   --reverse-third-color: #975503;
   --reverse-third-color-selected: #7c4300;
+  --protected-fg: #7740a7;
+  --protected-selected: #602b91;
   --muted-fg: #626262;
   --border-color: #dedede;
   --hover-border-color: #888;
@@ -80,6 +82,8 @@
   --reverse-secondary-color: #ccc;
   --reverse-third-color: #e5b669;
   --reverse-third-color-selected: #ffd68b;
+  --protected-fg: #d6acff;
+  --protected-selected: #e0bbff;
   --muted-fg: #aaa;
   --border-color: #39393d;
   --hover-border-color: #737373;
@@ -151,14 +155,6 @@
   --search-bar-border: var(--border-color);
   --recording-border: var(--accent-color);
   --recording-bg: var(--accent-tint);
-  --btn-visible-bg: transparent;
-  --btn-visible-text: var(--reverse-third-color);
-  --btn-visible-border: var(--border-color);
-  --btn-visible-hover-bg: var(--button-hover-bg-color);
-  --btn-hidden-bg: transparent;
-  --btn-hidden-text: var(--accent-strong);
-  --btn-hidden-border: var(--border-color);
-  --btn-hidden-hover-bg: var(--button-hover-bg-color);
   --sync-warn-color: var(--warning-color);
   --shortcut-remove-hover: var(--error-color);
   --svg-main-color: var(--reverse-primary-color);

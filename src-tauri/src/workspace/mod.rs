@@ -137,6 +137,11 @@ impl Workspace {
         self.info.capabilities.section_index.is_some()
     }
 
+    // B79. Hash locally, including for SFTP and agent-backed connections.
+    pub fn hash_post_password(&self, password: &str) -> Result<String> {
+        self.engine.hash_post_password(password)
+    }
+
     // B48. A portable port or registered Hugo connection overrides the site's TOML.
     pub fn set_site_url(&mut self, raw: &str) {
         self.info.site_url = profile::site_url(raw);
@@ -229,7 +234,7 @@ impl Workspace {
     pub fn editor_entries(
         &self,
         directory: &str,
-    ) -> Result<Vec<(WorkspaceEntry, Option<inn_agent::frontmatter::Publication>)>> {
+    ) -> Result<Vec<(WorkspaceEntry, Option<inn_agent::frontmatter::PostState>)>> {
         let entries = self.list(directory)?;
         let visibility = self.info.capabilities.metadata_visibility;
         let values = if visibility && entries.iter().any(|e| !e.directory) {
@@ -255,8 +260,8 @@ impl Workspace {
                             .as_ref()
                             .and_then(|v| v.get(&entry.name))
                             .copied()
-                            .or_else(|| self.store.publication(&self.full(&entry.path)).ok())
-                            .unwrap_or(inn_agent::frontmatter::Publication::Unknown),
+                            .or_else(|| self.store.post_state(&self.full(&entry.path)).ok())
+                            .unwrap_or(inn_agent::frontmatter::PostState::UNKNOWN),
                     )
                 };
                 (entry, state)

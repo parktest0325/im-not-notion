@@ -11,7 +11,7 @@ const vite = await createServer({
   appType: "custom",
 });
 after(() => vite.close());
-const { fields, header, updateField, valueOf, bodyStart, imageChange, publication, togglePublication } = await vite.ssrLoadModule("/src/workspace/frontmatter.ts");
+const { fields, header, updateField, valueOf, bodyStart, imageChange, publication, togglePublication, protection, setProtection } = await vite.ssrLoadModule("/src/workspace/frontmatter.ts");
 // B54. Match the field keys sent by the engine integration tests.
 const hugo = ["title", "timestamp", "draft", "tags"];
 const project = ["title", "date", "visibility", "protected", "tags", "description", "id"];
@@ -399,13 +399,66 @@ test("B61 a small or hidden pane never creates a bogus scroll range", () => {
   }
 });
 
-test("B69 hide and unhide only change publication, never implicitly publish drafts", () => {
-  const text = "\uFEFF---\r\nid: abc\r\nvisibility: public # keep\r\nprotected: true\r\n---\r\nvisibility: public\r\n";
-  const hidden = togglePublication(text);
-  assert.equal(hidden, text.replace("public #", '"private" #'));
-  assert.equal(publication(hidden), "private");
-  assert.equal(publication(togglePublication(hidden)), "public");
-  for (const header of ["", "visibility: draft\n", "visibility: invalid\n", "visibility: null\n"]) {
-    assert.throws(() => togglePublication("---\ntitle: A\n" + header + "---\nbody\n"));
+test("B69/B80 change directly between all three visibility values and preserve other bytes", () => {
+  for (const start of ["private", "draft", "public"]) {
+    const text = "\uFEFF---\r\nid: abc\r\nvisibility: " + start + " # keep\r\nprotected: true\r\n---\r\nvisibility: public\r\n";
+    for (const next of ["private", "draft", "public"]) {
+      const result = togglePublication(text, next);
+      assert.equal(publication(result), next);
+      assert.equal(result, next === start ? text : text.replace(start + " #", '"' + next + '" #'));
+    }
+    assert.throws(() => togglePublication(text, "invalid"));
   }
+  const missing = "---\ntitle: A\n---\nBody\n";
+  assert.equal(publication(missing), "draft");
+  assert.equal(publication(togglePublication(missing, "private")), "private");
+  for (const field of ["visibility: invalid\n", "visibility: null\n"]) {
+    assert.throws(() => togglePublication("---\ntitle: A\n" + field + "---\nbody\n", "public"));
+  }
+});
+
+// B79. The live test checks the password itself. Here we check the exact source edits.
+const postHash = "$argon2id$v=19$m=19456,t=2,p=1$MTIzNDU2Nzg5MGFiY2RlZg$MDEyMzQ1Njc4OUFCQ0RFRg";
+
+test("B79 lock and unlock preserve the visibility, BOM, CRLF, comments, ID and body", () => {
+  for (const field of ["", "visibility: draft\r\n", "visibility: private # keep\r\n", "visibility: public\r\n"]) {
+    const before = "\uFEFF---\r\nid: abc\r\n" + field + "title: A\r\n---\r\nprotected: false\r\n";
+    assert.equal(protection(header(before)), "open");
+    const shared = setProtection(before, "shared");
+    assert.equal(shared, before.replace("A\r\n", "A\r\nprotected: true\r\n"));
+    assert.equal(protection(header(shared)), "shared");
+    const open = setProtection(shared, "open");
+    assert.equal(open, shared.replace("protected: true", "protected: false"));
+    assert.equal(protection(header(open)), "open");
+    const single = setProtection(before, { hash: postHash });
+    assert.equal(protection(header(single)), "individual");
+    assert.equal(publication(single), publication(before));
+    assert.equal(setProtection(single, "open"), before);
+  }
+});
+
+test("B79 individual passwords take precedence and unlocking clears both settings", () => {
+  const text = "---\nvisibility: private\nprotected: true # keep\n---\nBody\n";
+  const both = setProtection(text, { hash: postHash });
+  assert.equal(protection(header(both)), "individual");
+  const updatedHash = postHash.replace("MTI", "MTM");
+  const updated = setProtection(both, { hash: updatedHash });
+  assert.equal(updated, both.replace(postHash, updatedHash));
+  assert.equal(setProtection(updated, "open"), text.replace("true #", "false #"));
+  assert.equal(setProtection(updated, "shared"), text);
+  assert.equal(protection(header(togglePublication(updated, "public"))), "individual");
+});
+
+test("B79 malformed or ambiguous metadata cannot be silently unlocked", () => {
+  for (const fields of ["protected: yes", "protected: true\nprotected: false", "password_hash: []",
+      "password_hash: null", "password_hash: $argon2id$bad", "password_hash: unknown\nprotected: true"]) {
+    const text = "---\n" + fields + "\n---\nBody\n";
+    assert.equal(protection(header(text)), null);
+    assert.throws(() => setProtection(text, "open"));
+    assert.throws(() => setProtection(text, { hash: postHash }));
+  }
+  assert.throws(() => setProtection("No header", "shared"));
+  assert.throws(() => setProtection("---\ntitle: A\n---\n", { hash: "plain" }));
+  assert.equal(setProtection("---\ntitle: A\npassword_hash: " + postHash + " # note\n---\n", "open"),
+    "---\ntitle: A\n# note\n---\n");
 });

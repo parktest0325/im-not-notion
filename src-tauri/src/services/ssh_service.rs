@@ -353,6 +353,7 @@ fn parse_grep_output(output: &str, prefix: &str, hidden_prefix: &str) -> Vec<Wor
             line_num,
             line_text: text.trim().to_string(),
             is_hidden,
+            is_protected: false, // B79. This legacy search path is Hugo only.
         });
     }
     results

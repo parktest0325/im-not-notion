@@ -12,6 +12,7 @@ pub struct WorkspaceMatch {
     pub line_num: u32,
     pub line_text: String,
     pub is_hidden: bool,
+    pub is_protected: bool,
 }
 
 impl Workspace {
@@ -43,6 +44,8 @@ impl Workspace {
             }
             hits
         };
+        // B79. Only old agent replies omit the lock flag. Read each matching header at most once.
+        let mut legacy = std::collections::HashMap::new();
         let mut results = Vec::with_capacity(hits.len());
         for hit in hits {
             if self.engine.path(&hit.path, false).is_err() {
@@ -54,9 +57,18 @@ impl Workspace {
                 .hidden_dir
                 .as_deref()
                 .and_then(|dir| hit.path.strip_prefix(dir)?.strip_prefix('/'));
+            let is_protected = self.info.capabilities.metadata_visibility
+                && hit.protected.unwrap_or_else(|| {
+                    *legacy.entry(hit.path.clone()).or_insert_with(|| {
+                        self.store
+                            .post_state(&self.full(&hit.path))
+                            .is_ok_and(|s| s.protected)
+                    })
+                });
             results.push(WorkspaceMatch {
                 is_hidden: hidden_path.is_some()
                     || (self.info.capabilities.metadata_visibility && hit.private),
+                is_protected,
                 file_path: hidden_path.unwrap_or(&hit.path).to_owned(),
                 line_num: hit.line,
                 line_text: hit.text,

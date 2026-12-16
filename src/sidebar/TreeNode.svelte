@@ -7,7 +7,7 @@
     import { childPath } from "../workspace/contentTree";
     import { describe } from "../workspace/api";
     import { NodeType, type FileSystemNode } from "../types/setting";
-    import { ChevronDown, ChevronRight, Folder, FolderOpen, EyeOff } from "lucide-svelte";
+    import { ChevronDown, ChevronRight, Folder, FolderOpen, EyeOff, Lock } from "lucide-svelte";
     import MarkdownIcon from "../resource/MarkdownIcon.svelte";
 
     export let path: string;
@@ -94,7 +94,7 @@
     on:pointerdown={(e) => { if (!$busy) onNodePointerDown(e, filePath); }}
     on:contextmenu={onContextMenu}>
     <div class="tree-row" style:--level={depth} class:menu-target={$treeContextMenu?.path === filePath}
-        class:selected={$selectedCursor === filePath} class:text-hidden={node.is_hidden}>
+        class:selected={$selectedCursor === filePath} class:text-hidden={node.is_hidden} class:text-protected={node.is_protected}>
         {#if directory}
             <button on:click={() => tree.expand(filePath, !opened)} aria-label={node.name + (opened ? " 접기" : " 펼치기")}
                 aria-expanded={opened} class="disclosure">
@@ -115,6 +115,10 @@
                     <MarkdownIcon />
                 {/if}
                 <span class="filename">{node.name}</span>
+                <!-- B79. Show both flags when a private post or a draft is also locked. -->
+                {#if node.is_protected}
+                    <span class="publication protected" title="비밀번호로 보호된 글"><Lock size={12}/>보호</span>
+                {/if}
                 {#if node.is_hidden}
                     <span class="publication" title="목록에서 숨긴 글"><EyeOff size={13}/>숨김</span>
                 {:else if node.is_draft}
@@ -175,4 +179,7 @@
     .dragging { opacity:.5; }
     .tree-row.text-hidden { color:var(--reverse-third-color); font-style:italic; }
     .tree-row.selected.text-hidden { color:var(--reverse-third-color-selected); }
+    .tree-row.text-protected .filename, .publication.protected { color:var(--protected-fg); }
+    .publication.protected { opacity:1; }
+    .tree-row.text-protected.selected .filename, .selected .publication.protected { color:var(--protected-selected); }
 </style>

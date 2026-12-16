@@ -241,6 +241,10 @@ pub(super) trait BlogEngine: Sync {
     fn skip_ignored_paths(&self) -> bool {
         false
     }
+    // B79. Only engines with a matching on-disk protection format support this action.
+    fn hash_post_password(&self, _password: &str) -> Result<String> {
+        anyhow::bail!("이 연결은 글 비밀번호를 지원하지 않습니다.")
+    }
     fn prepare_save(
         &self,
         _path: &str,

@@ -95,7 +95,8 @@
 - SSH 연결의 **터미널**과 **원격 파일 탐색기**는 글 옆 탭으로 열립니다. 탭을 전환해도 터미널 세션과 보고 있던 폴더가 유지됩니다. 다른 연결의 사이트 설정을 확인해도 현재 작업은 그대로입니다.
 - **플러그인**에서 [이미지 검사·백업·테마 배포·Wayback](PLUGINS.md)을 로컬과 SSH의 두 엔진에서 실행할 수 있습니다. 수동 실행에는 예약 도구가 필요하지 않습니다.
 - 왼쪽 전원 버튼은 [선택한 innk 또는 Hugo](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b70.md)만 재시작합니다. Windows 테스트 묶음과 SSH에서 지원합니다. systemd 사용자 서비스로 운영하면 **연결 관리 → 수정 → 사이트**에 서비스 이름을 지정하세요.
-- 제목 오른쪽의 [숨기기와 숨김 해제](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b69.md)로 innk의 공개 범위를 바꾸거나 등록한 Hugo의 숨김 폴더로 옮깁니다. 글 목록에서도 숨김 표시를 확인할 수 있습니다. innk의 비공개 글은 직접 주소를 아는 사람이 열 수 있습니다. 비밀번호가 필요하면 보호도 설정하세요.
+- innk 글에서는 [공개 범위](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b80.md) 아이콘을 누르고 공개·숨김·초안 중 하나를 선택합니다. 직접 주소는 숨김에서 열리고 초안에서 404가 됩니다. 등록된 Hugo에서는 [눈 버튼](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b69.md)으로 숨김 폴더와 원래 위치를 오갑니다.
+- [자물쇠](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b79.md)를 누르면 공통 비밀번호가 지정된 사이트에서는 즉시 보호되고, 그 외에는 개별 비밀번호를 두 번 입력한 뒤 저장합니다. 목록과 검색의 보라색 글 이름과 자물쇠는 비밀번호 보호, 가린 눈은 숨김입니다. 두 상태는 동시에 표시될 수 있습니다. 상단 아이콘 설명은 마우스를 올리거나 Tab으로 선택하면 보입니다.
 - innk의 **방문 통계**는 고유 IP와 페이지·본문 조회 수를 보여 줍니다. 지도에서 국가와 도시를 선택하거나 표에서 IP, 경로를 눌러 내역을 좁히세요. [상세 수집과 보관](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b74.md)을 켜기 전의 기록은 누적치로만 확인할 수 있습니다.
 - **최근 7일**은 처음 여는 조회 범위입니다. 기록은 만료되지 않으며 **전체 기간**에서 모두 볼 수 있습니다. [방문 지도](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b75.md)의 주황색 점은 접속지, 청록색 링은 서버입니다. 휠로 확대하거나 드래그로 이동하세요. **도착 위치**에서 잘못 추정된 서버 좌표를 보정할 수 있습니다. 직접 입력한 위도와 경도는 이 기기의 현재 연결에만 저장됩니다.
 
@@ -208,7 +209,8 @@
 - `draft`는 목록과 직접 주소 모두에서 표시하지 않습니다.
 - `private`은 목록·피드·검색에 올리지 않으며 직접 주소로 읽을 수 있습니다.
 - `public`은 목록에 올립니다. 보호된 공개 글의 제목은 보일 수 있습니다.
-- **공통 비밀번호 사용**은 서버의 `post_password_hash`를 사용합니다. 개별 `password_hash`가 있으면 개별 설정이 우선합니다. 설정한 해시는 원문에서 관리합니다. 평문 비밀번호를 글에 쓰지 마세요.
+- **공통 비밀번호 사용**은 서버의 `post_password_hash`를 사용합니다. 개별 `password_hash`가 있으면 개별 설정이 우선합니다. **개별 비밀번호 설정** 또는 **개별 비밀번호 변경**을 사용하세요. 자물쇠로 개별 보호를 해제할 때는 삭제를 확인해야 하며 공통 보호도 함께 해제됩니다. 취소하면 그대로 남습니다. 평문 비밀번호를 글에 쓰지 마세요.
+- 공개 보호 글을 묶어 보여주려면 [innk의 보호 글 공유](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b82.md)에서 링크를 만듭니다. 발급 당시 같은 비밀번호로 보호된 공개 글과 프로젝트만 열립니다. 숨긴 글, 초안, 나중에 작성한 글은 제외됩니다.
 
 ### 충돌과 복구
 

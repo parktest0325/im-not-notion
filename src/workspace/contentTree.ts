@@ -1,4 +1,4 @@
-import { publication } from "./frontmatter";
+import { header, protection, publication } from "./frontmatter";
 // B46/B47, CMS-13/14. One sidebar and one set of actions for each opened connection.
 import { get, writable, type Writable } from "svelte/store";
 import { addToast, isConnected, openTabs, relativeFilePath, renameOpenTabs, selectedCursor } from "../stores";
@@ -242,7 +242,11 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     if (!item) return;
     const hidden = doc.hidden;
     const draft = publication(doc.text) === "draft";
-    if (item.is_hidden === hidden && item.is_draft === draft) return;
+    // B79. The lock and visibility can both be active on a single row.
+    const mode = protection(header(doc.text));
+    const locked = mode === "shared" || mode === "individual";
+    if (item.is_hidden === hidden && item.is_draft === draft && !!item.is_protected === locked) return;
+    item.is_protected = locked;
     item.is_hidden = hidden;
     item.is_draft = draft;
     directoryStructure.update(value => value);

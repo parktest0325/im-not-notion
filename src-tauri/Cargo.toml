@@ -40,7 +40,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "serd
 serde_yaml_ng = "0.10"
 tempfile = "3"
 percent-encoding = "2"
-phc = "0.6"
+argon2 = "0.6"
 pulldown-cmark = { version = "0.13", default-features = false }
 
 [features]

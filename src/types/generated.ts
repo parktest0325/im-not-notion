@@ -86,6 +86,7 @@ export interface FileSystemNode {
 	type_: NodeType;
 	is_hidden: boolean;
 	is_draft?: boolean;
+	is_protected?: boolean;
 	children: FileSystemNode[];
 }
 
@@ -396,6 +397,7 @@ export interface WorkspaceMatch {
 	line_num: number;
 	line_text: string;
 	is_hidden: boolean;
+	is_protected: boolean;
 }
 
 export interface WorkspaceSave {

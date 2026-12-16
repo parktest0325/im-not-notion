@@ -11,6 +11,9 @@ pub struct Hit {
     // B69. Optional for earlier agents and for ordinary files.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub private: bool,
+    // B79. Missing on an older agent, ignored by an older client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protected: Option<bool>,
 }
 
 pub struct Filter {
@@ -65,17 +68,13 @@ impl Filter {
             }
         }
         let publication = std::cell::OnceCell::new();
-        let private = || {
-            *publication.get_or_init(|| {
-                crate::frontmatter::publication(text.as_bytes())
-                    == crate::frontmatter::Publication::Private
-            })
-        };
+        let state = || publication.get_or_init(|| crate::frontmatter::post_state(text.as_bytes()));
         if self.query.is_empty() {
             if !self.tags.is_empty() {
                 hits.push(Hit {
                     path: path.into(),
-                    private: private(),
+                    private: state().visibility == crate::frontmatter::Publication::Private,
+                    protected: Some(state().protected),
                     line: 1,
                     text: String::new(),
                 });
@@ -86,7 +85,8 @@ impl Filter {
             if line.to_lowercase().contains(&self.query) {
                 hits.push(Hit {
                     path: path.into(),
-                    private: private(),
+                    private: state().visibility == crate::frontmatter::Publication::Private,
+                    protected: Some(state().protected),
                     line: u32::try_from(index + 1)?,
                     text: line.trim().into(),
                 });
