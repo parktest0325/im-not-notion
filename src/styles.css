@@ -207,7 +207,9 @@ body {
   border-radius:0;
   padding:0;
 }
-.activity-item:hover:not(:disabled) { color:var(--reverse-primary-color); background:var(--button-hover-bg-color); }
+/* B78. Hover changes the background without masking the open or active tab color. */
+.activity-item:where(:hover:not(:disabled)) { color:var(--reverse-primary-color); background:var(--button-hover-bg-color); }
+.activity-item.background-tab { color:var(--muted-fg); box-shadow:inset 2px 0 currentColor; }
 .activity-item[aria-pressed=true] { color:var(--accent-strong); box-shadow:inset 2px 0 var(--accent-color); }
 .activity-item:focus-visible { outline:1px solid var(--accent-color); outline-offset:-3px; }
 .activity-item:disabled { opacity:.45; cursor:help; }

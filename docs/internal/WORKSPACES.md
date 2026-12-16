@@ -245,3 +245,9 @@ python tests/windows_capabilities.py
 등록된 섹션의 경우 `refreshList`가 탭을 정리할 때 만든 파일 경로 집합을 `sectionFiles`에 유지한다. `selectNode`는 `section_index`로 계산한 파일이 이 집합에 있어야 글 경로를 반환한다. 태그를 걸어도 실제 섹션 글 유무는 바뀌지 않는다. 글 경로가 없으면 현재 글과 도구 탭을 유지한다. 좁은 화면에서 폴더를 선택해도 탐색기가 닫히지 않도록 파일을 직접 선택할 때만 `open`을 보낸다.
 
 [트리 검사](../../tests/content-tree.test.mjs) · [실제 앱의 check_section_folder](../../tests/windows_editor.py) · [입력과 예외 처리](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b77.md)
+
+## CMS-44 · B78 왼쪽 도구 버튼의 탭 상태
+
+[Buttons](../../src/sidebar/Buttons.svelte)는 [createToolTabs](../../src/workspace/toolTabs.ts)의 `opened`와 `active`를 구독한다. `opened`에 포함된 도구 중 현재 탭이 아닌 도구에만 `inBackground`가 참이 된다. [작업 표시줄 스타일](../../src/styles.css)은 `background-tab` 버튼의 아이콘과 세로선에 `--muted-fg`를 적용하고 현재 도구에는 `aria-pressed=true`와 파란색을 유지한다. 탭을 닫거나 연결을 바꾸면 별도의 상태 정리 없이 표시가 갱신된다.
+
+[실제 앱 검사](../../tests/windows_capabilities.py)의 `check_tool_markers`와 `tool_marker`는 밝고 어두운 환경에서 버튼의 접근성 상태, 아이콘 색, 왼쪽 선, 활성 탭 전환과 닫기를 검사한다. [테마별 화면과 동작](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b78.md)

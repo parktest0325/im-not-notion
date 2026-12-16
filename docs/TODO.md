@@ -49,6 +49,7 @@
 - [x] **CMS-41 · B75** [서버 위치와 방문 지도 경로 재생](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b75.md) · [지도](../src/visits/VisitMap.svelte) · [좌표와 휠](../tests/visit-map.test.mjs) · [실제 앱](../tests/windows_visits.py)
 - [x] **CMS-42 · B76** [디버그 빌드 아이콘](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b76.md) · [실행 파일](../src-tauri/build.rs) · [창](../src-tauri/src/main.rs) · [두 빌드 비교](../tests/windows_icons.py)
 - [x] **CMS-43 · B77** [폴더 펼치기와 접기](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b77.md) · [선택 처리](../src/sidebar/TreeNode.svelte) · [목록과 섹션 글 검사](../tests/content-tree.test.mjs) · [실제 앱](../tests/windows_editor.py)
+- [x] **CMS-44 · B78** [열린 도구 탭 표시](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b78.md) · [버튼](../src/sidebar/Buttons.svelte) · [테마별 색](../src/styles.css) · [실제 앱 검사](../tests/windows_capabilities.py)
 
 [사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 

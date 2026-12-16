@@ -1,6 +1,8 @@
 """B54, CMS-21. Use only disposable content and loopback in the release WebView."""
+from contextlib import suppress
 import json
 import os
+import re
 import threading
 
 from playwright.sync_api import expect, sync_playwright
@@ -69,13 +71,60 @@ class Tools:
         except Exception as error:
             self.errors.append(error)
         finally:
-            channel.close()
+            # The client may close the dedicated SSH transport together with its terminal tab.
+            with suppress(EOFError):
+                channel.close()
 
 
 def buttons(ui, remote=False, hugo=False):
     for name, enabled in (("터미널", remote), ("원격 파일 탐색기", remote),
                           ("플러그인", True), (("Hugo" if hugo else "innk") + " 재시작", remote)):
         expect(ui.button(name)).to_be_enabled(enabled=enabled)
+
+
+def tool_marker(ui, name, state):
+    # B78. Check the rendered icon and the inset stripe, including while hovered.
+    button = ui.button(name)
+    expect(button).to_have_attribute("aria-pressed", "true" if state == "active" else "false")
+    if state == "closed":
+        expect(button).to_have_css("box-shadow", "none")
+        return
+    expect(button).to_have_attribute("title", name + (" · 열려 있음" if state == "background" else ""))
+    icon, stripe = button.evaluate("b => [getComputedStyle(b).color, getComputedStyle(b).boxShadow]")
+    assert "inset" in stripe and "2px" in stripe, (name, stripe)
+    for color in (icon, stripe):
+        r, g, b = map(int, re.search(r"rgb\((\d+), (\d+), (\d+)\)", color).groups())
+        if state == "background":
+            assert r == g == b, (name, color)
+        else:
+            assert b > g > r, (name, color)
+
+
+def check_tool_markers(ui):
+    # B78. A mounted plugin panel may have no tab. Closed tools have no stripe.
+    tool_marker(ui, "플러그인", "closed")
+    tool_marker(ui, "터미널", "closed")
+    ui.button("방문 통계").click()
+    ui.button("플러그인").click()
+    for theme in ("light", "dark"):
+        ui.page.emulate_media(color_scheme=theme)
+        expect(ui.page.locator("html")).to_have_css("color-scheme", theme)
+        tool_marker(ui, "플러그인", "active")
+        ui.button("방문 통계").hover()
+        tool_marker(ui, "방문 통계", "background")
+    ui.item("entry.md").click()
+    tool_marker(ui, "플러그인", "background")
+    tool_marker(ui, "방문 통계", "background")
+    ui.page.locator(".tab[title='방문 통계']").click()
+    tool_marker(ui, "방문 통계", "active")
+    ui.page.locator(".tab[title='플러그인']").click(button="middle")
+    tool_marker(ui, "플러그인", "closed")
+    tool_marker(ui, "방문 통계", "active")
+    ui.button("플러그인").click()
+    ui.button("플러그인 탭 닫기").click()
+    tool_marker(ui, "방문 통계", "active")
+    ui.button("방문 통계 탭 닫기").click()
+    tool_marker(ui, "방문 통계", "closed")
 
 
 def properties(ui, kind):
@@ -123,6 +172,7 @@ def check(ui, folder, port, legacy_port, remote, legacy):
     buttons(ui)
     ui.item("entry.md").click()
     properties(ui, "post")
+    check_tool_markers(ui)
     ui.item("projects").click()
     ui.item("projects/tool.md").click()
     properties(ui, "project")
@@ -153,9 +203,13 @@ def check(ui, folder, port, legacy_port, remote, legacy):
     expect(code).to_be_hidden()
     ui.button("원격 파일 탐색기").click()
     expect(ui.page.get_by_role("tabpanel", name="원격 파일 탐색기")).to_be_visible()
+    tool_marker(ui, "터미널", "background")
+    tool_marker(ui, "원격 파일 탐색기", "active")
     expect(ui.page.get_by_role("dialog")).to_have_count(0)
     ui.page.locator(".tab[title='터미널']").click()
     expect(term.locator(".xterm-rows")).to_contain_text("INN-test-terminal")
+    tool_marker(ui, "터미널", "active")
+    tool_marker(ui, "원격 파일 탐색기", "background")
     assert not remote.terminal_closed.is_set()
     ui.item("remote.md").click()
     expect(code).to_be_visible()
@@ -191,6 +245,8 @@ def check(ui, folder, port, legacy_port, remote, legacy):
     expect(ui.field("저장 경로")).to_be_focused()
     ui.button("취소").click()
     ui.button("원격 파일 탐색기 탭 닫기").click()
+    tool_marker(ui, "터미널", "closed")
+    tool_marker(ui, "원격 파일 탐색기", "closed")
     ui.button("새 글").click()
     dialog = ui.page.get_by_role("dialog", name="새 글")
     dialog.get_by_label("제목").fill("원격 생성")
@@ -238,7 +294,7 @@ def main():
             with editor(pw, folder) as ui:
                 check(ui, folder, port, legacy_port, remote, legacy)
             assert not remote.errors and not legacy.errors, (remote.errors, legacy.errors)
-    print("B54 Windows OK - fields, connection tools, terminal I/O, remote listing, creation, sections, timer cleanup")
+    print("B54, B78 Windows OK - fields, tool markers, connection tools, terminal I/O, remote listing, creation, sections, timer cleanup")
 
 
 if __name__ == "__main__":

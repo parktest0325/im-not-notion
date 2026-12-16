@@ -8,7 +8,7 @@
   export let site: WorkspaceInfo;
   let bReboot = false;
   const { tabs } = session();
-  const { active } = tabs;
+  const { active, opened } = tabs;
   const caps = site.capabilities;
   const engine = site.profile === WorkspaceProfile.Innk ? "innk" : site.profile === WorkspaceProfile.Hugo ? "Hugo" : "서버";
   const restartLabel = engine + " 재시작";
@@ -26,8 +26,11 @@
 <div class="tools" role="group" aria-label="서버 도구">
   {#each tools as { name, enabled, hint }}
     {@const tool = toolDefinitions[name]}
-    <button class="activity-item" disabled={!enabled} on:click={() => tabs.select(name)}
-      aria-pressed={$active === name} title={tool.label + (enabled ? "" : hint)} aria-label={tool.label}>
+    <!-- B78. Only the current tool is pressed. Keep a marker for every other open tab. -->
+    {@const inBackground = $opened.includes(name) && $active !== name}
+    <button class="activity-item" class:background-tab={inBackground} disabled={!enabled}
+      on:click={() => tabs.select(name)} aria-pressed={$active === name} aria-label={tool.label}
+      title={tool.label + (inBackground ? " · 열려 있음" : enabled ? "" : hint)}>
       <svelte:component this={tool.icon} size={17}/>
     </button>
   {/each}
