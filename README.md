@@ -36,7 +36,7 @@ Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](htt
 
 | Document | Description |
 |----------|-------------|
-| [GETTING_STARTED.md](./docs/guide/GETTING_STARTED.md) | 빌드, 설치, 실행 방법 |
+| [GETTING_STARTED.md](./docs/guide/GETTING_STARTED.md) | 빌드, 설치, 실행 방법과 Windows 디버그 아이콘 |
 | [WORKSPACES.md](./docs/guide/WORKSPACES.md) | 서버별 사이트 연결, 초안, 글 속성, 이미지, 이동, 충돌 복구 |
 | [SERVER_SETUP.md](./docs/guide/SERVER_SETUP.md) | 기존 Hugo 서버 구성 예시 |
 | [PLUGINS.md](./docs/guide/PLUGINS.md) | Hugo·innk 플러그인 설치, 수동 실행과 예약 |

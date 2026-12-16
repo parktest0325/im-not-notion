@@ -10,6 +10,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "node --test tests/frontmatter.test.mjs tests/connections.test.mjs tests/content-tree.test.mjs tests/visit-map.test.mjs",
     "tauri": "tauri",
+    "icon:debug": "node tools/debug-icon.mjs",
     "typeshare": "typeshare ./src-tauri --lang=typescript --output-file=src/types/generated.ts"
   },
   "dependencies": {

@@ -62,8 +62,12 @@ use commands::{
 };
 
 fn main() -> Result<()> {
-    // B44. Isolate the test webview's preferences and make it easy to distinguish.
     let mut context = tauri::generate_context!();
+    // B76. The taskbar also uses the window icon, independently of the executable resource.
+    #[cfg(inn_debug_icon)]
+    context.set_default_window_icon(Some(tauri::include_image!("icons/debug.ico")));
+
+    // B44. Isolate the test webview's preferences and make it easy to distinguish.
     if local_preview::manifest_path()?.is_some() {
         let config = context.config_mut();
         config.identifier.push_str(".local");

@@ -42,7 +42,20 @@ npm install
 npm run tauri dev
 ```
 
-개발 서버는 Vite (port 5573) + Tauri 윈도우가 동시에 실행됩니다.
+개발 서버와 Tauri 창이 함께 열립니다. Vite 포트는 `5573`입니다.
+
+### Windows 디버그 아이콘
+
+디버그 빌드는 INN 로고 오른쪽 아래에 **빨간 몬스터**가 붙습니다. 릴리스 빌드는 기존 흑백 아이콘을 유지합니다. 파일명을 `INN.local.exe`로 바꿔도 아이콘은 그대로입니다.
+
+개발 서버 없이 실행할 디버그 파일은 아래 명령으로 만듭니다.
+
+```powershell
+npm run tauri build -- --debug --no-bundle
+.\src-tauri\target\debug\im_not_notion.exe
+```
+
+[아이콘 미리보기와 검증 방법](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b76.md)
 
 ---
 
@@ -87,9 +100,11 @@ xattr -d com.apple.quarantine /path/to/im-not-notion.app
 | `npm run check` · `npm test` | Svelte 검사와 글 속성 테스트 |
 | `cargo test --locked --manifest-path src-tauri/Cargo.toml` | 공통 편집기와 기존 설정의 회귀 검사 |
 | `python tests/loopback_sftp.py` | 임시 SFTP 서버에서 파일 교체와 서버 전환 확인 |
-| `npm run tauri build -- --no-bundle` | 설치 패키지 없이 실행 파일 빌드 |
+| `npm run tauri build -- --no-bundle` | 설치 패키지 없이 릴리스 실행 파일 빌드 |
+| `npm run tauri build -- --debug --no-bundle` | 설치 패키지 없이 디버그 실행 파일 빌드 |
+| `npm run icon:debug` | 로고나 폴더 원본을 바꾼 뒤 디버그 아이콘 재생성 |
 
-[검증 환경과 별도 통합 테스트](../internal/WORKSPACES.md)를 참고하세요. SFTP 테스트에만 Python과 `paramiko`가 필요합니다. 타입 재생성에는 `typeshare-cli`가 필요합니다.
+[검증 환경과 별도 통합 테스트](../internal/WORKSPACES.md)를 참고하세요. SFTP 테스트는 Python과 `paramiko`를 사용하며 Windows 창 아이콘 테스트에는 `playwright`도 필요합니다. 타입 재생성에는 `typeshare-cli`가 필요합니다.
 
 ---
 

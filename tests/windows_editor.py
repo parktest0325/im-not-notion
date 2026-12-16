@@ -25,8 +25,8 @@ ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "src-tauri/target/release/im_not_notion.exe"
 
 
-def seed(folder):
-    shutil.copy2(BINARY, folder / "INN.local.exe")
+def seed(folder, *, binary=BINARY):
+    shutil.copy2(binary, folder / "INN.local.exe")
     sites = [
         dict(id="hugo", name="Hugo", root="hugo", config="hugo.toml", port=1313),
         dict(id="innk", name="innk", root="innk", config="config.toml", port=8082),
