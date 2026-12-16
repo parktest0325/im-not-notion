@@ -594,11 +594,14 @@ def check_editor(ui, folder, port):
     expect(ui.item("notes")).to_have_count(0)
     ui.button("태그 모두 지우기").click()
     expect(ui.item("notes")).to_be_visible()
-    # B77. Folder activation leaves the current document in place. Only the arrow toggles.
+    # B77. The folder icon and name share the open, collapse and reopen sequence.
     ui.item("notes").locator(".folder").click()
     expect(ui.item("notes/example.md")).to_be_visible()
     ui.item("notes").click()
-    expect(ui.item("notes")).to_have_attribute("aria-expanded", "true")
+    expect(ui.item("notes")).to_have_attribute("aria-expanded", "false")
+    expect(ui.item("notes/example.md")).to_have_count(0)
+    ui.item("notes").click()
+    expect(ui.item("notes/example.md")).to_be_visible()
     expect(ui.selected).to_have_attribute("title", "/entry.md")
     ui.button("notes 접기").click()
     expect(ui.item("notes/example.md")).to_have_count(0)
@@ -793,8 +796,9 @@ def check_section_folder(ui):
     expect(ui.page.locator(".preview-body")).to_contain_text("Notes introduction")
     expect(child).to_be_visible()
     expect(post).to_have_count(0)
-    ui.button("notes 접기").click()
+    folder.press("Space")
     expect(child).to_have_count(0)
+    expect(ui.selected).to_have_attribute("title", "/blog/notes/_index.md")
     folder.press("Enter")
     expect(child).to_be_visible()
     child.press("Space")
@@ -808,6 +812,12 @@ def check_section_folder(ui):
     ui.button("notes 접기").click()
     ui.button("notes 펼치기").click()
     expect(post).to_be_visible()
+    expect(ui.selected).to_have_attribute("title", "/blog/notes/chapter/child.md")
+    # Selecting an expanded folder from a different row keeps its children visible.
+    child.click()
+    expect(post).to_be_visible()
+    child.click()
+    expect(post).to_have_count(0)
     expect(ui.selected).to_have_attribute("title", "/blog/notes/chapter/child.md")
 
 

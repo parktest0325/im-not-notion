@@ -23,10 +23,9 @@
     $: directory = node.type_ === NodeType.Directory;
     $: opened = $expanded.has(filePath);
 
-    // B77. Select the folder even when it has no document to open.
+    // B77. Collapsing a folder keeps the current document or tool active.
     function onFileClick() {
-        selectedCursor.set(filePath);
-        const target = directory ? tree.openFolder(filePath) : filePath;
+        const target = tree.selectNode(filePath, directory);
         if (!target) return;
         relativeFilePath.set(target);
         tabs.select(null);

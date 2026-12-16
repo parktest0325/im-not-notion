@@ -238,10 +238,10 @@ python tests/windows_capabilities.py
 
 [개발 안내](../guide/GETTING_STARTED.md)의 두 `--no-bundle` 빌드를 준비하고 Windows에서 `python tests/windows_icons.py`를 실행한다. [테스트](../../tests/windows_icons.py)는 실행 파일에서 추출한 아이콘을 각각의 원본과 비교한 뒤 같은 이름의 두 테스트 앱을 따로 실행해 창 아이콘의 빨간 배지 위치를 검사한다.
 
-## CMS-43 · B77 탐색기에서 선택한 폴더 자동 펼침
+## CMS-43 · B77 탐색기에서 폴더 펼치기와 접기
 
-[TreeNode.onFileClick](../../src/sidebar/TreeNode.svelte)은 선택한 경로를 `selectedCursor`에 기록한다. 폴더라면 [createContentTree.openFolder](../../src/workspace/contentTree.ts)가 접힌 경우에만 `expand(path, true)`를 호출한다. 화살표는 계속 `expand(path, !opened)`만 호출한다.
+[TreeNode.onFileClick](../../src/sidebar/TreeNode.svelte)은 경로와 폴더 여부를 [createContentTree.selectNode](../../src/workspace/contentTree.ts)에 전달한다. `selectedCursor`를 변경하기 전에 같은 항목이 선택돼 있었는지 확인한다. 이미 선택된 폴더가 펼쳐져 있으면 `expand(path, false)`로 접고 글 전환 없이 끝낸다. 접힌 폴더를 누르면 `expand(path, true)`로 펼친다. 화살표는 계속 `expand(path, !opened)`만 호출한다.
 
-등록된 섹션의 경우 `refreshList`가 탭을 정리할 때 만든 파일 경로 집합을 `sectionFiles`에 유지한다. `openFolder`는 `section_index`로 계산한 파일이 이 집합에 있어야 글 경로를 반환한다. 태그를 걸어도 실제 섹션 글 유무는 바뀌지 않는다. 글 경로가 없으면 현재 글과 도구 탭을 유지한다. 좁은 화면에서 폴더를 선택해도 탐색기가 닫히지 않도록 파일을 직접 선택할 때만 `open`을 보낸다.
+등록된 섹션의 경우 `refreshList`가 탭을 정리할 때 만든 파일 경로 집합을 `sectionFiles`에 유지한다. `selectNode`는 `section_index`로 계산한 파일이 이 집합에 있어야 글 경로를 반환한다. 태그를 걸어도 실제 섹션 글 유무는 바뀌지 않는다. 글 경로가 없으면 현재 글과 도구 탭을 유지한다. 좁은 화면에서 폴더를 선택해도 탐색기가 닫히지 않도록 파일을 직접 선택할 때만 `open`을 보낸다.
 
 [트리 검사](../../tests/content-tree.test.mjs) · [실제 앱의 check_section_folder](../../tests/windows_editor.py) · [입력과 예외 처리](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b77.md)

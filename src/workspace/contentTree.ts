@@ -119,9 +119,18 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     if (!sections && open) void refreshList(false);
   }
 
-  // B77. Activating a folder only opens it. The disclosure button still toggles it.
-  function openFolder(path: string): string | undefined {
-    if (!get(expanded).has(path)) expand(path, true);
+  // B77. Only a second activation of the selected, expanded folder collapses it.
+  function selectNode(path: string, directory: boolean): string | undefined {
+    const wasSelected = get(selectedCursor) === path;
+    selectedCursor.set(path);
+    if (!directory) return path;
+
+    const opened = get(expanded).has(path);
+    if (wasSelected && opened) {
+      expand(path, false);
+      return;
+    }
+    if (!opened) expand(path, true);
     if (!index) return;
     const target = childPath(path, index);
     return sectionFiles.has(target) ? target : undefined;
@@ -248,7 +257,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     sectionFiles.clear();
   }
 
-  return { directoryStructure, expanded, loading, changes, refreshList, expand, openFolder, expandAll, reveal, canChange,
+  return { directoryStructure, expanded, loading, changes, refreshList, expand, selectNode, expandAll, reveal, canChange,
     create, move, remove, search, dispose, sections, sectionOf, cursorFor,
     // B48. A legacy Hugo hide/show moves the backing file without changing its tab path.
     setHidden: (path: string, state: boolean) => write(async () => {

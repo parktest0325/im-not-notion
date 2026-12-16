@@ -127,18 +127,24 @@ test("group hits by path and show matching source lines even with long Korean pr
   assert.deepEqual(groupByFile([], ""), []);
 });
 
-test("B77 activating a folder opens only that level and keeps an open folder open", async () => {
+test("B77 reselecting the same folder collapses it even during the first listing", async () => {
   const { tree, calls } = fixture();
   await tree.refreshList();
-  assert.equal(tree.openFolder("/notes"), undefined);
-  tree.openFolder("/notes"); // A second click while the first listing is still in flight.
+  assert.equal(tree.selectNode("/notes", true), undefined);
+  assert.equal(get(selectedCursor), "/notes");
+  assert.deepEqual([...get(tree.expanded)], ["/notes"]);
+  tree.selectNode("/notes", true);
+  assert.equal(get(tree.expanded).size, 0);
   await new Promise(done => setImmediate(done));
+  assert.equal(get(tree.expanded).size, 0);
+  tree.selectNode("/notes", true);
   assert.deepEqual([...get(tree.expanded)], ["/notes"]);
   assert.equal(get(tree.directoryStructure)[0].children[0].children[0].name, "part");
-  tree.expand("/notes", false);
-  assert.equal(get(tree.expanded).has("/notes"), false);
-  tree.openFolder("/notes");
-  assert.equal(get(tree.expanded).has("/notes"), true);
+  assert.equal(tree.selectNode("/post.md", false), "/post.md");
+  tree.selectNode("/notes", true);
+  assert.ok(get(tree.expanded).has("/notes")); // Selected from a different row.
+  tree.selectNode("/notes", true);
+  assert.equal(get(tree.expanded).size, 0);
   assert.deepEqual(calls, [["list", ""], ["list", "notes"]]);
   tree.dispose();
 });
@@ -152,14 +158,17 @@ test("B77 a section opens its configured index only while it exists in the full 
   api.list = async () => [{ name: "docs", type_: "Directory", children: [chapter] }];
   await tree.refreshList();
   const path = "/docs/chapter";
-  assert.equal(tree.openFolder(path), path + "/start.md");
+  assert.equal(tree.selectNode(path, true), path + "/start.md");
   assert.deepEqual([...get(tree.expanded)], [path]);
-  assert.equal(tree.openFolder(path + "/nested"), undefined);
+  assert.equal(tree.selectNode(path, true), undefined); // Collapse without reopening the index.
+  assert.equal(get(tree.expanded).has(path), false);
+  assert.equal(tree.selectNode(path, true), path + "/start.md");
+  assert.equal(tree.selectNode(path + "/nested", true), undefined);
   assert.ok(get(tree.expanded).has(path + "/nested"));
   tree.expand(path, false);
   chapter.children.shift();
   await tree.refreshList();
-  assert.equal(tree.openFolder(path), undefined);
+  assert.equal(tree.selectNode(path, true), undefined);
   assert.ok(get(tree.expanded).has(path));
   tree.dispose();
 });
