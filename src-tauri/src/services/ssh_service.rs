@@ -360,37 +360,6 @@ fn parse_grep_output(output: &str, prefix: &str, hidden_prefix: &str) -> Vec<Wor
     results
 }
 
-#[cfg(test)]
-mod tests {
-    use super::parse_grep_output;
-
-    // B85. The shipped Windows client must work with an SSH server offering
-    // only modern elliptic-curve key exchange and hybrid algorithms.
-    #[cfg(all(windows, target_env = "msvc"))]
-    #[test]
-    fn b85_windows_ssh_supports_ecdh() {
-        let session = ssh2::Session::new().unwrap();
-        let methods = session.supported_algs(ssh2::MethodType::Kex).unwrap();
-        assert!(methods.contains(&"ecdh-sha2-nistp256"), "{methods:?}");
-    }
-
-    // B46. Hidden folders match whole path components. Legacy servers may have none.
-    #[test]
-    fn search_paths_are_relative_and_keep_their_visibility() {
-        let input = "/site/content/blog/a.md:1:A\n/site/content/private/blog/b.md:3:B\n/site/content/private-notes/a.md:4:C";
-        let all_public = parse_grep_output(input, "/site/content", "/");
-        assert_eq!(all_public.len(), 3);
-        assert!(all_public.iter().all(|m| !m.is_hidden));
-        let results = parse_grep_output(input, "/site/content", "/private");
-        assert_eq!(results[0].file_path, "blog/a.md");
-        assert_eq!(results[1].file_path, "blog/b.md");
-        assert!(results[1].is_hidden);
-        assert_eq!(results[1].line_num, 3);
-        assert!(!results[2].is_hidden);
-        assert_eq!(results[2].file_path, "private-notes/a.md");
-    }
-}
-
 // B70. Fixed, bundled programs receive a single serialized argument. No remote
 // script files or editor configuration are written by this transport.
 pub(super) fn run_python(
@@ -440,4 +409,35 @@ fn run_channel(
         .and_then(|mut channel| action(&mut channel));
     session.set_timeout(previous);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_grep_output;
+
+    // B85. The shipped Windows client must work with an SSH server offering
+    // only modern elliptic-curve key exchange and hybrid algorithms.
+    #[cfg(all(windows, target_env = "msvc"))]
+    #[test]
+    fn b85_windows_ssh_supports_ecdh() {
+        let session = ssh2::Session::new().unwrap();
+        let methods = session.supported_algs(ssh2::MethodType::Kex).unwrap();
+        assert!(methods.contains(&"ecdh-sha2-nistp256"), "{methods:?}");
+    }
+
+    // B46. Hidden folders match whole path components. Legacy servers may have none.
+    #[test]
+    fn search_paths_are_relative_and_keep_their_visibility() {
+        let input = "/site/content/blog/a.md:1:A\n/site/content/private/blog/b.md:3:B\n/site/content/private-notes/a.md:4:C";
+        let all_public = parse_grep_output(input, "/site/content", "/");
+        assert_eq!(all_public.len(), 3);
+        assert!(all_public.iter().all(|m| !m.is_hidden));
+        let results = parse_grep_output(input, "/site/content", "/private");
+        assert_eq!(results[0].file_path, "blog/a.md");
+        assert_eq!(results[1].file_path, "blog/b.md");
+        assert!(results[1].is_hidden);
+        assert_eq!(results[1].line_num, 3);
+        assert!(!results[2].is_hidden);
+        assert_eq!(results[2].file_path, "private-notes/a.md");
+    }
 }
