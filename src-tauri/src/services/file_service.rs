@@ -7,7 +7,7 @@ use std::io::prelude::*;
 use indexmap::IndexMap;
 
 use typeshare::typeshare;
-use im_not_notion::workspace::{Conflict, Workspace, WorkspaceDocument};
+use im_not_notion::workspace::{Conflict, PostLock, Workspace, WorkspaceDocument};
 
 mod images;
 pub use images::sync_pasted_refs;
@@ -115,7 +115,7 @@ fn section_from_paths(paths: &[(String, bool)], prefix: &str, root_name: &str, i
         type_: NodeType::Directory,
         is_hidden,
         is_draft: false,
-        is_protected: false,
+        lock: None,
         children: IndexMap::new(),
     };
 
@@ -141,7 +141,7 @@ fn section_from_paths(paths: &[(String, bool)], prefix: &str, root_name: &str, i
                     type_: node_type,
                     is_hidden,
                     is_draft: false,
-                    is_protected: false,
+                    lock: None,
                     children: IndexMap::new(),
                 });
             } else {
@@ -151,7 +151,7 @@ fn section_from_paths(paths: &[(String, bool)], prefix: &str, root_name: &str, i
                     type_: NodeType::Directory,
                     is_hidden,
                     is_draft: false,
-                    is_protected: false,
+                    lock: None,
                     children: IndexMap::new(),
                 });
                 current = entry;
@@ -322,7 +322,7 @@ fn date_for(parent: &str, name: &str, node: &FileSystemNode, dates: &HashMap<Str
 // the optional shell command used to collect weights and dates in one round trip.
 fn sftp_section(sftp: &Sftp, path: &str, name: &str, hidden: bool, depth: usize) -> Result<FileSystemNode> {
     let mut tree = FileSystemNode {
-        name: name.to_owned(), type_: NodeType::Directory, is_hidden: hidden, is_draft: false, is_protected: false, children: IndexMap::new(),
+        name: name.to_owned(), type_: NodeType::Directory, is_hidden: hidden, is_draft: false, lock: None, children: IndexMap::new(),
     };
     if depth == 0 { return Ok(tree); }
     let entries = match sftp.readdir(Path::new(path)) {
@@ -337,7 +337,7 @@ fn sftp_section(sftp: &Sftp, path: &str, name: &str, hidden: bool, depth: usize)
             sftp_section(sftp, &format!("{path}/{name}"), name, hidden, depth - 1)?
         } else if stat.is_file() && name.ends_with(".md") {
             FileSystemNode {
-                name: name.into(), type_: NodeType::File, is_hidden: hidden, is_draft: false, is_protected: false, children: IndexMap::new(),
+                name: name.into(), type_: NodeType::File, is_hidden: hidden, is_draft: false, lock: None, children: IndexMap::new(),
             }
         } else { continue };
         tree.children.insert(name.into(), entry);
@@ -559,8 +559,8 @@ pub struct FileSystemNode {
     pub is_hidden:  bool,
     #[serde(default)]
     pub is_draft: bool,
-    #[serde(default)]
-    pub is_protected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock: Option<PostLock>,
     #[typeshare(serialized_as = "Vec<FileSystemNode>")]
     #[serde(serialize_with = "serialize_values")]
     pub children:   IndexMap<String, FileSystemNode>,
@@ -596,7 +596,7 @@ pub fn merge_tree(
                         name,
                         type_: NodeType::Directory,
                         is_draft: false,
-                        is_protected: false,
+                        lock: None,
                         is_hidden: false,            // public에 없는 폴더라면 메인 우선이라 false 기본값
                         children: IndexMap::new(),
                     });

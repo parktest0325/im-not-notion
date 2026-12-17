@@ -24,6 +24,11 @@
   --reverse-third-color-selected: #7c4300;
   --protected-fg: #7740a7;
   --protected-selected: #602b91;
+  /* B83. Independent draft and individual-password colors for sidebar rows. */
+  --draft-fg: #006b60;
+  --draft-selected: #00574f;
+  --personal-fg: #a02261;
+  --personal-selected: #88194e;
   --muted-fg: #626262;
   --border-color: #dedede;
   --hover-border-color: #888;
@@ -84,6 +89,10 @@
   --reverse-third-color-selected: #ffd68b;
   --protected-fg: #d6acff;
   --protected-selected: #e0bbff;
+  --draft-fg: #62d9c0;
+  --draft-selected: #8cf5dc;
+  --personal-fg: #ff9bcd;
+  --personal-selected: #ffbedf;
   --muted-fg: #aaa;
   --border-color: #39393d;
   --hover-border-color: #737373;

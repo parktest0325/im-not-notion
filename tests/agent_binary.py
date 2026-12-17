@@ -80,12 +80,17 @@ def check(root, binary, runner):
     assert old["status"] == "publications" and old["entries"]["locked.md"] == "private"
     state = ask("publications", directory="content", include_protection=True)
     assert state["status"] == "post_states"
-    assert state["entries"]["locked.md"] == {"visibility": "private", "protected": True}
-    assert state["entries"]["draft.md"] == {"visibility": "draft", "protected": True}
+    # B83. A protected draft and a private individual lock remain distinguishable on the wire.
+    assert state["entries"]["locked.md"] == {"visibility": "private", "protected": True, "individual": True}
+    assert state["entries"]["draft.md"] == {"visibility": "draft", "protected": True, "individual": False}
     assert state["entries"]["글.md"] == {"visibility": "draft", "protected": False}
     assert "fixture" not in json.dumps(state) and "Inside" not in json.dumps(state)
     hits = ask("search", directory="content", query="Inside", tags=[], all=False, innk=True)
-    assert hits["matches"] == [{"path": "locked.md", "line": 5, "text": "Inside", "private": True, "protected": True}]
+    assert hits["matches"] == [{"path": "locked.md", "line": 5, "text": "Inside", "private": True,
+                                "protected": True, "individual": True, "draft": False}]
+    draft = ask("search", directory="content", query="Draft", tags=[], all=False, innk=True)
+    assert draft["matches"] == [{"path": "draft.md", "line": 4, "text": "Draft",
+                                 "protected": True, "individual": False, "draft": True}]
     (content / "blog/sub").mkdir(parents=True)
     (content / "blog/sub/deep.md").write_bytes(b"deep")
     (content / "blog/one.md").write_bytes(base)

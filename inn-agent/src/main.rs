@@ -174,6 +174,8 @@ fn search(root: &Path, directory: &str, filter: Filter, innk: bool) -> Result<Re
     if !innk {
         for hit in &mut matches {
             hit.protected = None;
+            hit.draft = None;
+            hit.individual = None;
         }
     }
     Ok(Reply::Matches { matches })

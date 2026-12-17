@@ -86,7 +86,7 @@ export interface FileSystemNode {
 	type_: NodeType;
 	is_hidden: boolean;
 	is_draft?: boolean;
-	is_protected?: boolean;
+	lock?: PostLock;
 	children: FileSystemNode[];
 }
 
@@ -363,6 +363,12 @@ export interface VisitReport {
 	rows: VisitRow[];
 }
 
+export enum PostLock {
+	Shared = "shared",
+	Individual = "individual",
+	Unknown = "unknown",
+}
+
 export enum PostField {
 	Title = "title",
 	Date = "date",
@@ -397,7 +403,8 @@ export interface WorkspaceMatch {
 	line_num: number;
 	line_text: string;
 	is_hidden: boolean;
-	is_protected: boolean;
+	is_draft: boolean;
+	lock?: PostLock;
 }
 
 export interface WorkspaceSave {

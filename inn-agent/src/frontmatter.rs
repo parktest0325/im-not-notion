@@ -53,12 +53,16 @@ pub enum Publication {
 pub struct PostState {
     pub visibility: Publication,
     pub protected: bool,
+    // B83. Older agents only sent protected. Missing on open posts and old responses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub individual: Option<bool>,
 }
 
 impl PostState {
     pub const UNKNOWN: Self = Self {
         visibility: Publication::Unknown,
         protected: false,
+        individual: None,
     };
 }
 
@@ -94,14 +98,17 @@ pub fn post_state(input: impl std::io::Read) -> PostState {
                 None if value.is_object() => Publication::Draft,
                 None => Publication::Unknown,
             };
-            let protected = value.get("protected").and_then(Value::as_bool) == Some(true)
-                || value
-                    .get("password_hash")
-                    .and_then(Value::as_str)
-                    .is_some_and(|hash| hash.starts_with("$argon2id$"));
+            // B83. The per-post hash wins even when the shared flag is also set.
+            let individual = value
+                .get("password_hash")
+                .and_then(Value::as_str)
+                .is_some_and(|hash| hash.starts_with("$argon2id$"));
+            let protected =
+                individual || value.get("protected").and_then(Value::as_bool) == Some(true);
             return PostState {
                 visibility,
                 protected,
+                individual: protected.then_some(individual),
             };
         }
         header.push_str(&line);
@@ -112,12 +119,22 @@ pub fn post_state(input: impl std::io::Read) -> PostState {
 
 #[test]
 fn b79_protection_is_independent_of_visibility_and_only_uses_the_header() {
-    for (line, protected) in [
-        ("protected: true", true),
-        ("protected: false", false),
-        ("password_hash: '$argon2id$fixture'", true),
-        ("protected: false\npassword_hash: '$argon2id$fixture'", true),
-        ("title: example", false),
+    // B83. None on open posts. The shared flag alone is never an individual lock.
+    for (line, protected, individual) in [
+        ("protected: true", true, Some(false)),
+        ("protected: false", false, None),
+        ("password_hash: '$argon2id$fixture'", true, Some(true)),
+        (
+            "protected: false\npassword_hash: '$argon2id$fixture'",
+            true,
+            Some(true),
+        ),
+        (
+            "protected: true\npassword_hash: '$argon2id$fixture'",
+            true,
+            Some(true),
+        ),
+        ("title: example", false, None),
     ] {
         let text = format!(
             "\u{feff}---\r\nvisibility: private\r\n{line}\r\n---\r\nprotected: true\r\n{}",
@@ -127,6 +144,7 @@ fn b79_protection_is_independent_of_visibility_and_only_uses_the_header() {
         let state = post_state(&mut input);
         assert_eq!(state.visibility, Publication::Private);
         assert_eq!(state.protected, protected);
+        assert_eq!(state.individual, individual);
         assert!(input.position() <= 2048);
         assert!(!serde_json::to_string(&state).unwrap().contains("fixture"));
     }

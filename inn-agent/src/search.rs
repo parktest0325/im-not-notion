@@ -1,4 +1,5 @@
 //! B46, B53. File matching stays identical in the editor and on the blog server.
+use crate::frontmatter::{PostState, Publication};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -14,6 +15,27 @@ pub struct Hit {
     // B79. Missing on an older agent, ignored by an older client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protected: Option<bool>,
+    // B83. Missing draft means this hit came from an older agent or a non-innk search.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub individual: Option<bool>,
+}
+
+impl Hit {
+    pub fn post_state(&self) -> Option<PostState> {
+        Some(PostState {
+            visibility: if self.private {
+                Publication::Private
+            } else if self.draft? {
+                Publication::Draft
+            } else {
+                Publication::Public
+            },
+            protected: self.protected?,
+            individual: self.individual,
+        })
+    }
 }
 
 pub struct Filter {
@@ -68,28 +90,27 @@ impl Filter {
             }
         }
         let publication = std::cell::OnceCell::new();
-        let state = || publication.get_or_init(|| crate::frontmatter::post_state(text.as_bytes()));
+        let mut push = |line, snippet: &str| {
+            let state = publication.get_or_init(|| crate::frontmatter::post_state(text.as_bytes()));
+            hits.push(Hit {
+                path: path.into(),
+                private: state.visibility == Publication::Private,
+                protected: Some(state.protected),
+                draft: Some(state.visibility == Publication::Draft),
+                individual: state.individual,
+                line,
+                text: snippet.into(),
+            });
+        };
         if self.query.is_empty() {
             if !self.tags.is_empty() {
-                hits.push(Hit {
-                    path: path.into(),
-                    private: state().visibility == crate::frontmatter::Publication::Private,
-                    protected: Some(state().protected),
-                    line: 1,
-                    text: String::new(),
-                });
+                push(1, "");
             }
             return Ok(());
         }
         for (index, line) in text.lines().enumerate() {
             if line.to_lowercase().contains(&self.query) {
-                hits.push(Hit {
-                    path: path.into(),
-                    private: state().visibility == crate::frontmatter::Publication::Private,
-                    protected: Some(state().protected),
-                    line: u32::try_from(index + 1)?,
-                    text: line.trim().into(),
-                });
+                push(u32::try_from(index + 1)?, line.trim());
             }
         }
         Ok(())

@@ -256,12 +256,22 @@ python tests/windows_capabilities.py
 
 [PostProtection](../../src/topbar/PostProtection.svelte)은 `PostField.Protected`가 있는 문서에만 표시한다. 공통 보호는 `protected`를 변경한다. 개별 비밀번호는 [workspace_hash_post_password](../../src-tauri/src/commands/workspace_command.rs)에서 현재 작업의 [InnkEngine](../../src-tauri/src/workspace/profile/innk.rs)을 통해 Argon2id로 해시한다. 기존 해시는 [글 속성](../../src/workspace/Properties.svelte)에 표시하지 않는다. [setProtection](../../src/workspace/frontmatter.ts)은 명시적으로 확인한 개별 해제에서 `password_hash`를 제거하고 함께 설정된 `protected`도 끈다.
 
-[post_state](../../inn-agent/src/frontmatter.rs)가 글 하나의 공개 상태와 보호 여부를 같은 YAML 머리말에서 읽는다. [에이전트](../../inn-agent/src/main.rs)는 `publications`의 `include_protection` 요청에 `PostStates`를 반환한다. 구버전 서버에서는 SFTP로 머리말을 읽는다. [목록](../../src/sidebar/TreeNode.svelte)과 [검색](../../src/sidebar/SearchResults.svelte)의 `is_protected`는 `is_hidden`과 별개다. 구버전 검색 응답에 보호 정보가 빠져 있으면 검색 결과에 나타난 파일별로 한 번만 SFTP로 머리말을 읽는다.
+[post_state](../../inn-agent/src/frontmatter.rs)가 글 하나의 공개 상태와 보호 여부를 같은 YAML 머리말에서 읽는다. [에이전트](../../inn-agent/src/main.rs)는 `publications`의 `include_protection` 요청에 `PostStates`를 반환한다. 구버전 서버에서는 SFTP로 머리말을 읽는다. [목록](../../src/sidebar/TreeNode.svelte)과 [검색](../../src/sidebar/SearchResults.svelte)의 `lock`은 `is_hidden`, `is_draft`와 별개다. 구버전 검색 응답에 보호 정보가 빠져 있으면 검색 결과에 나타난 파일별로 한 번만 SFTP로 머리말을 읽는다.
 
 [저장과 형식 검사](../../src-tauri/tests/workspace.rs) · [실제 링크와 응답](../../tests/windows_visibility.py) · [에이전트 전송량](../../tests/windows_agent.py) · [구현과 화면](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b79.md)
 
 ## CMS-46 · B80 공개 범위 선택
 
-[PostVisibility](../../src/topbar/PostVisibility.svelte)의 `choose`는 세 상태 중 선택한 값만 [togglePublication](../../src/workspace/frontmatter.ts)에 전달한다. 읽기와 편집 화면에서 같은 [saveMetadata](../../src/content/MainContent.svelte)를 사용한다. 저장에 성공하기 전에는 CodeMirror와 목록 상태를 바꾸지 않는다. 응답을 기다리는 동안 본문만 수정했다면 `mergeSavedHeader`로 저장된 머리말을 반영하고 새 본문 입력을 다음 저장에 유지한다. 같은 범위에 겹친 변경이 있으면 자동 저장을 중단한다.
+[PostVisibility](../../src/topbar/PostVisibility.svelte)의 `choose`는 일반 클릭으로 정한 다음 상태나 우클릭으로 고른 한 상태만 [togglePublication](../../src/workspace/frontmatter.ts)에 전달한다. 읽기와 편집 화면에서 같은 [saveMetadata](../../src/content/MainContent.svelte)를 사용한다. 저장에 성공하기 전에는 CodeMirror와 목록 상태를 바꾸지 않는다. 응답을 기다리는 동안 본문만 수정했다면 `mergeSavedHeader`로 저장된 머리말을 반영하고 새 본문 입력을 다음 저장에 유지한다. 같은 범위에 겹친 변경이 있으면 자동 저장을 중단한다.
 
 [YAML 검사](../../tests/frontmatter.test.mjs) · [세 상태 전환](../../tests/windows_visibility.py) · [응답 표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b80.md)
+
+## CMS-47 · B83 공개 범위 순환과 잠금 종류 선택
+
+[PostAction](../../src/topbar/PostAction.svelte)이 버튼의 클릭, 우클릭과 키보드를 처리한다. [PostVisibility](../../src/topbar/PostVisibility.svelte)는 공개 → 숨김 → 초안 → 공개 순서로 다음 항목을 정한다. 우클릭하면 곧바로 선택한 값만 저장한다. [PostProtection](../../src/topbar/PostProtection.svelte)은 공용 잠금을 지원하지 않는 서버에서 공용 항목을 비활성화한다. 개인에서 공용으로 변경할 때 확인을 받은 뒤 `setProtection`에서 해시 제거와 `protected: true`를 한 번에 저장한다.
+
+[post_state](../../inn-agent/src/frontmatter.rs)가 보호된 글의 `individual` 값을 판정한다. [검색 응답](../../inn-agent/src/search.rs)에는 `draft`도 있다. 이전 에이전트가 보낸 보호 표시만으로 종류를 알 수 없으면 [editor_entries](../../src-tauri/src/workspace/mod.rs)가 해당 머리말만 읽는다. [Workspace::search](../../src-tauri/src/workspace/search.rs)는 검색할 때 파일당 한 번까지 보충한다. `PostLock::of`는 보호된 글에 `shared`, `individual`, 종류를 확인할 수 없으면 `unknown`을 반환한다.
+
+[PostLabel](../../src/sidebar/PostLabel.svelte)이 탐색기와 검색에서 같은 표시를 사용한다. [createContentTree](../../src/workspace/contentTree.ts)의 `stopPublication` 구독은 펼친 적 없는 폴더에서 연 문서의 마지막 상태도 기억한다. 상태가 바뀌면 탐색기 행과 열린 검색을 갱신한다.
+
+[목록 변경 검사](../../tests/content-tree.test.mjs) · [상태 조합](../../src-tauri/tests/workspace.rs) · [실제 앱과 서버](../../tests/windows_visibility.py) · [에이전트](../../tests/agent_binary.py) · [화면과 사용법](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b83.md)

@@ -1,6 +1,7 @@
 //! B46, B53. Local and agent search share literal matching and front matter parsing.
-use super::Workspace;
+use super::{PostLock, Workspace};
 use anyhow::Result;
+use inn_agent::frontmatter::{PostState, Publication};
 use inn_agent::search::Filter;
 use serde::Serialize;
 use typeshare::typeshare;
@@ -12,7 +13,9 @@ pub struct WorkspaceMatch {
     pub line_num: u32,
     pub line_text: String,
     pub is_hidden: bool,
-    pub is_protected: bool,
+    pub is_draft: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lock: Option<PostLock>,
 }
 
 impl Workspace {
@@ -44,7 +47,7 @@ impl Workspace {
             }
             hits
         };
-        // B79. Only old agent replies omit the lock flag. Read each matching header at most once.
+        // B79/B83. Read at most one header per matching file when an older agent lacks details.
         let mut legacy = std::collections::HashMap::new();
         let mut results = Vec::with_capacity(hits.len());
         for hit in hits {
@@ -57,18 +60,31 @@ impl Workspace {
                 .hidden_dir
                 .as_deref()
                 .and_then(|dir| hit.path.strip_prefix(dir)?.strip_prefix('/'));
-            let is_protected = self.info.capabilities.metadata_visibility
-                && hit.protected.unwrap_or_else(|| {
-                    *legacy.entry(hit.path.clone()).or_insert_with(|| {
-                        self.store
-                            .post_state(&self.full(&hit.path))
-                            .is_ok_and(|s| s.protected)
+            let state = if self.info.capabilities.metadata_visibility {
+                hit.post_state()
+                    .filter(|s| PostLock::of(*s) != Some(PostLock::Unknown))
+                    .unwrap_or_else(|| {
+                        *legacy.entry(hit.path.clone()).or_insert_with(|| {
+                            self.store
+                                .post_state(&self.full(&hit.path))
+                                .unwrap_or(PostState {
+                                    visibility: if hit.private {
+                                        Publication::Private
+                                    } else {
+                                        Publication::Unknown
+                                    },
+                                    protected: hit.protected.unwrap_or(false),
+                                    individual: None,
+                                })
+                        })
                     })
-                });
+            } else {
+                PostState::UNKNOWN
+            };
             results.push(WorkspaceMatch {
-                is_hidden: hidden_path.is_some()
-                    || (self.info.capabilities.metadata_visibility && hit.private),
-                is_protected,
+                is_hidden: hidden_path.is_some() || state.visibility == Publication::Private,
+                is_draft: state.visibility == Publication::Draft,
+                lock: PostLock::of(state),
                 file_path: hidden_path.unwrap_or(&hit.path).to_owned(),
                 line_num: hit.line,
                 line_text: hit.text,

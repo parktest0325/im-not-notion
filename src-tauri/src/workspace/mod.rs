@@ -56,6 +56,27 @@ pub struct WorkspaceInfo {
     pub shared_password: bool,
 }
 
+// B83. A single lock indicator for tree rows and search groups. The generic
+// indicator is only used when an old agent's flag could not be refined over SFTP.
+#[typeshare]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PostLock {
+    Shared,
+    Individual,
+    Unknown,
+}
+
+impl PostLock {
+    pub fn of(state: frontmatter::PostState) -> Option<Self> {
+        state.protected.then_some(match state.individual {
+            Some(true) => Self::Individual,
+            Some(false) => Self::Shared,
+            None => Self::Unknown,
+        })
+    }
+}
+
 #[derive(Debug)]
 pub struct WorkspaceEntry {
     pub name: String,
@@ -255,13 +276,14 @@ impl Workspace {
                 let state = if !visibility || entry.directory {
                     None
                 } else {
+                    let remote = values.as_ref().and_then(|v| v.get(&entry.name)).copied();
+                    // B83. B79 agents already know which files are open. Only refine locked ones.
                     Some(
-                        values
-                            .as_ref()
-                            .and_then(|v| v.get(&entry.name))
-                            .copied()
+                        remote
+                            .filter(|s| PostLock::of(*s) != Some(PostLock::Unknown))
                             .or_else(|| self.store.post_state(&self.full(&entry.path)).ok())
-                            .unwrap_or(inn_agent::frontmatter::PostState::UNKNOWN),
+                            .or(remote)
+                            .unwrap_or(frontmatter::PostState::UNKNOWN),
                     )
                 };
                 (entry, state)

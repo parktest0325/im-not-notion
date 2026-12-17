@@ -167,12 +167,12 @@ impl BlogEngine for InnkEngine {
         if let Some(hash) = fields.password_hash {
             ensure!(
                 hash_valid(&hash),
-                "개별 비밀번호에는 innk hash-password로 만든 해시가 필요합니다."
+                "개인 비밀번호에는 innk hash-password로 만든 해시가 필요합니다."
             );
         } else if fields.protected {
             ensure!(
                 shared,
-                "공통 비밀번호를 먼저 설정하거나 개별 password_hash를 입력하세요."
+                "공용 비밀번호를 먼저 설정하거나 개인 password_hash를 입력하세요."
             );
         }
         if !project(path) {

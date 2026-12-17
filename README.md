@@ -19,9 +19,9 @@ Hugo와 innk에서 탭 오른쪽의 **글 속성**을 누르면 제목과 날짜
 
 왼쪽의 플러그인과 SSH 연결의 터미널·원격 파일 탐색기는 글 옆 탭으로 열립니다. 왼쪽 도구 버튼 옆에 현재 탭은 파란 선, 열어 둔 다른 탭은 회색 선으로 표시합니다. 탭을 바꿔도 실행 중인 셸과 파일 탐색 위치가 유지됩니다. 연결 관리에서 다른 서버의 설정을 읽어도 현재 작업은 유지됩니다. 서버 계정에서 해당 작업을 허용해야 합니다. 전원 버튼은 Windows 테스트 묶음과 SSH의 innk·Hugo를 사이트별로 재시작합니다. SSH 서버의 Python 3을 사용합니다. systemd 사용자 서비스인 경우 사이트 설정에 `blog.service`와 같은 이름을 지정하고 해당 서비스의 작업 디렉터리를 블로그 실행 폴더로 설정하세요. [연결별 동작](./docs/internal/WORKSPACES.md)을 참고하세요.
 
-innk 글에서는 탭 오른쪽의 [공개 범위](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b80.md) 아이콘으로 공개·숨김·초안을 바로 선택합니다. 숨긴 글은 주소를 알면 열리고 초안은 직접 주소도 열리지 않습니다. 등록된 Hugo의 눈 버튼은 지정한 숨김 폴더와 원래 위치 사이에서 글을 이동합니다.
+innk 글에서는 탭 오른쪽의 [공개 범위](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b80.md) 아이콘을 누르면 공개 → 숨김 → 초안 → 공개 순으로 즉시 저장합니다. 우클릭하면 원하는 상태를 직접 고릅니다. 숨긴 글은 주소를 알면 열리고 초안은 직접 주소도 열리지 않습니다. 등록된 Hugo의 눈 버튼은 지정한 숨김 폴더와 원래 위치 사이에서 글을 이동합니다.
 
-[자물쇠](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b79.md)로 공통 비밀번호 보호를 켜고 끕니다. 공통 설정이 없으면 개별 비밀번호를 입력합니다. **글 속성**에서도 개별 비밀번호를 지정하거나 바꿀 수 있습니다. 왼쪽 목록과 검색에서 보라색 자물쇠가 붙은 글이 보호 글입니다. 아이콘에 마우스를 올리거나 Tab으로 이동하면 설명이 나타납니다. 지원서를 보낼 때는 [innk 로컬 관리의 보호 글 공유](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b82.md)를 사용하세요.
+[자물쇠](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b79.md)를 눌러 보호를 켜거나 끕니다. [우클릭](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b83.md)으로 서버의 **공용 비밀번호**나 이 글의 **개인 비밀번호**를 고릅니다. **글 속성**에서도 개인 비밀번호를 바꿀 수 있습니다. 목록과 검색에서 청록색 연필은 초안, 보라색 자물쇠는 공용 잠금, 분홍색 자물쇠는 개인 잠금입니다. 아이콘에 마우스를 올리거나 Tab으로 이동하면 설명이 나타납니다. 지원서를 보낼 때는 [innk 로컬 관리의 보호 글 공유](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b82.md)를 사용하세요.
 
 [플러그인](./docs/guide/PLUGINS.md)은 로컬과 SSH의 Hugo·innk에서 사용할 수 있습니다. **플러그인 → 설치**로 각 사이트에 설치한 뒤 **Verify Image Links**, **Backup Now**, [**Deploy Theme**](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b72.md), [**Wayback**](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b73.md) 중 원하는 작업을 누르세요. Wayback에는 monolith가 필요합니다. 로컬에서는 PC의 Python 3으로 직접 실행합니다. innk 백업에는 Python 3.11 이상 또는 `tomli`가 필요합니다. 파일 훅과 서버 cron 예약은 SSH에서만 사용합니다. 예약에는 `crontab`, `flock`과 Python 3.8 이상이 필요합니다.
 

@@ -200,7 +200,11 @@ fn only_innk_generates_password_hashes_for_the_post() {
     assert!(saved.text.contains(&hash));
     assert!(editor.editor_entries("").unwrap()[0].1.unwrap().protected);
     let hits = editor.search("보호 글", &[], false).unwrap();
-    assert!(hits[0].is_protected && hits[0].is_hidden);
+    assert!(hits[0].is_hidden && !hits[0].is_draft);
+    assert_eq!(
+        hits[0].lock,
+        Some(im_not_notion::workspace::PostLock::Individual)
+    );
     let source = fs::read_to_string(root.path().join("articles/locked.md")).unwrap();
     assert_eq!(source, saved.text);
     assert!(!source.contains(password));
@@ -209,6 +213,72 @@ fn only_innk_generates_password_hashes_for_the_post() {
     for profile in [Markdown, Hugo] {
         let other = Workspace::open(Store::local(root.path()).unwrap(), profile, None).unwrap();
         assert!(other.hash_post_password(password).is_err());
+    }
+}
+
+// B83. Tree and search agree before a document is opened, including missing visibility.
+#[test]
+fn b83_draft_and_lock_kind_are_independent_in_lists_and_search() {
+    use im_not_notion::workspace::PostLock;
+    use inn_agent::frontmatter::Publication;
+    let (root, editor) = site();
+    let samples = [
+        (
+            "a.md",
+            "protected: true",
+            Publication::Draft,
+            Some(PostLock::Shared),
+        ),
+        (
+            "b.md",
+            "visibility: draft\nprotected: true\npassword_hash: '$argon2id$fixture'",
+            Publication::Draft,
+            Some(PostLock::Individual),
+        ),
+        ("c.md", "visibility: public", Publication::Public, None),
+        (
+            "d.md",
+            "visibility: private\npassword_hash: '$argon2id$fixture'",
+            Publication::Private,
+            Some(PostLock::Individual),
+        ),
+    ];
+    for (file, fields, _, _) in samples {
+        fs::write(
+            root.path().join("articles").join(file),
+            format!("---\ntitle: Test\n{fields}\ntags: [alpha]\n---\nNeedle\nNeedle\n"),
+        )
+        .unwrap();
+    }
+    let rows = editor.editor_entries("").unwrap();
+    let hits = editor.search("Needle", &[], false).unwrap();
+    assert_eq!(hits.len(), samples.len() * 2);
+    let tags = editor.search("", &["alpha".into()], false).unwrap();
+    assert_eq!(tags.len(), samples.len());
+    for (file, _, visibility, lock) in samples {
+        let (_, state) = rows.iter().find(|(entry, _)| entry.name == file).unwrap();
+        assert_eq!(state.unwrap().visibility, visibility);
+        assert_eq!(state.and_then(PostLock::of), lock);
+        let matched: Vec<_> = hits
+            .iter()
+            .chain(&tags)
+            .filter(|hit| hit.file_path == file)
+            .collect();
+        assert_eq!(matched.len(), 3);
+        for m in matched {
+            assert_eq!(m.lock, lock);
+            assert_eq!(m.is_draft, visibility == Publication::Draft);
+            assert_eq!(m.is_hidden, visibility == Publication::Private);
+        }
+    }
+    fs::write(root.path().join("hugo.toml"), "contentDir='articles'").unwrap();
+    for profile in [Markdown, Hugo] {
+        let other = Workspace::open(Store::local(root.path()).unwrap(), profile, None).unwrap();
+        let results = other.search("Needle", &[], false).unwrap();
+        assert_eq!(results.len(), hits.len());
+        assert!(results
+            .iter()
+            .all(|item| !item.is_draft && item.lock.is_none() && !item.is_hidden));
     }
 }
 

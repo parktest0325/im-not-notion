@@ -6,7 +6,8 @@ export interface ResultGroup {
   name: string;
   directory: string;
   hidden: boolean;
-  protected: boolean;
+  draft: boolean;
+  lock: SearchMatch["lock"];
   expanded: boolean;
   lines: { number: number; text: string; pieces: string[] }[];
 }
@@ -25,13 +26,13 @@ export function groupByFile(matches: SearchMatch[], query: string): ResultGroup[
   if (!query) return [];
   const pattern = new RegExp("(" + query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "iu");
   const files = new Map<string, ResultGroup>();
-  for (const { file_path: path, is_hidden, is_protected, line_num, line_text } of matches) {
+  for (const { file_path: path, is_hidden, is_draft, lock, line_num, line_text } of matches) {
     let file = files.get(path);
     if (!file) {
       const slash = path.lastIndexOf("/");
       file = {
         path, name: path.slice(slash + 1), directory: path.slice(1, slash),
-        hidden: is_hidden, protected: is_protected, expanded: true, lines: [],
+        hidden: is_hidden, draft: is_draft, lock, expanded: true, lines: [],
       };
       files.set(path, file);
     }

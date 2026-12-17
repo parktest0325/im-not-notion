@@ -64,20 +64,20 @@ def check_remote(ui, site, port):
         assert "text" not in msg["result"] and "document" not in msg["result"]
         assert msg["bytes"] < 400 and msg["received"] < 400, msg
     print("B53 IPC request/reply sizes:", [(m["bytes"], m["received"]) for m in messages])
-    # B79. Neither the full 100 KiB article nor the new password belongs in the remote patch.
+    # B79/B83. Neither the full 100 KiB article nor the new password belongs in the remote patch.
     expect_lock(ui).click()
-    password_dialog(ui, "개별 비밀번호 설정")
+    password_dialog(ui, "개인 비밀번호 설정")
     assert b"$argon2id$" in site.read_bytes() and b"P@ssw0rd" not in site.read_bytes()
     ui.button("목록 새로고침").click()
-    expect(ui.item("long.md")).to_contain_text("보호")
+    expect(ui.item("long.md")).to_contain_text("개인")
     ui.button("검색 보기").click()
     box = ui.field("본문 검색")
     box.fill("처음 추가")
     box.press("Enter")
-    expect(page.locator(".result-file")).to_contain_text("보호")
+    expect(page.locator(".result-file")).to_contain_text("개인")
     ui.button("검색 닫기").click()
     unlock_individual(ui, site)
-    expect(ui.item("long.md")).not_to_contain_text("보호")
+    expect(ui.item("long.md")).not_to_contain_text("개인")
     assert site.read_bytes() == expected
     saves = page.evaluate("window.saves.slice(2)")
     assert len(saves) == 2 and all(m["bytes"] < 512 and m["received"] < 400 for m in saves)

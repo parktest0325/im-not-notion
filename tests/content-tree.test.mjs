@@ -31,7 +31,7 @@ function fixture(capabilities = {}) {
     async move(path, dest, dir, revision) { calls.push(["move", path, dest, dir, revision]); },
     async remove(path, dir, rev) { calls.push(["remove", path, dir, rev]); },
   };
-  const current = writable({path:"post.md", revision:"first"});
+  const current = writable({path:"post.md", revision:"first", text:"", hidden:false});
   const busy = writable(false);
   const dirty = writable(false);
   const tree = createContentTree({capabilities, remote:false}, api, current, busy, dirty);
@@ -110,7 +110,7 @@ test("group hits by path and show matching source lines even with long Korean pr
   const line = "아주 긴 글 😀 ".repeat(40) + "C++[1] / c++[1] <strong>";
   const result = groupByFile([
     { file_path: "/기술/example.md", line_num: 8, line_text: line, is_hidden: false },
-    { file_path: "/example.md", line_num: 2, line_text: "C++[1]", is_hidden: true, is_protected: true },
+    { file_path: "/example.md", line_num: 2, line_text: "C++[1]", is_hidden: true, is_draft: false, lock: "individual" },
     { file_path: "/기술/example.md", line_num: 17, line_text: "C++[1]", is_hidden: false },
   ], "C++[1]");
   assert.equal(result.length, 2);
@@ -123,9 +123,51 @@ test("group hits by path and show matching source lines even with long Korean pr
   assert.ok(hit.pieces[0].startsWith("…") && hit.pieces[0].length < 12);
   assert.deepEqual(hit.pieces.slice(1), ["C++[1]", " / ", "c++[1]", " <strong>"]);
   assert.equal(root.hidden, true);
-  assert.equal(root.protected, true); // B79. Both badges can be present.
+  assert.equal(root.lock, "individual"); // B79. Both badges can be present.
   assert.equal(root.directory, "");
   assert.deepEqual(groupByFile([], ""), []);
+});
+
+test("B83 changing only the lock refreshes the cached draft and grouped search without re-listing", async () => {
+  const { tree, calls, current } = fixture({metadata_visibility: true});
+  await tree.refreshList();
+  const row = get(tree.directoryStructure)[0].children.find(node => node.name === "post.md");
+  const start = get(tree.changes);
+  const hash = "$argon2id$v=19$m=19456,t=2,p=1$MTIzNDU2Nzg5MGFiY2RlZg$MDEyMzQ1Njc4OUFCQ0RFRg";
+  for (const [index, [fields, kind]] of [
+    ["protected: true", "shared"],
+    ["protected: true\npassword_hash: " + hash, "individual"],
+    ["password_hash: " + hash, "individual"],
+    ["protected: false", undefined],
+  ].entries()) {
+    current.set({path:"post.md", hidden:false, text:"---\ntitle: t\n"+fields+"\n---\nkey\n"});
+    assert.equal(row.is_draft, true);
+    assert.equal(row.lock, kind);
+    assert.equal(get(tree.changes), start + [1, 2, 2, 3][index]);
+    const [group] = groupByFile([{...row, file_path: "/post.md", line_num: 7, line_text: "key"}], "key");
+    assert.equal(group.draft, true);
+    assert.equal(group.lock, kind);
+  }
+  assert.deepEqual(calls, [["list", ""]]);
+  tree.dispose();
+});
+
+test("B83 a result in an unopened folder tracks lock and visibility without listing that folder", async () => {
+  const { tree, current, calls } = fixture({metadata_visibility: true});
+  await tree.refreshList();
+  const start = get(tree.changes);
+  const path = "notes/part/test.md";
+  const save = (fields, body = "text") => current.set({ path, hidden: false, text: "---\ntitle: t\n"+fields+"\n---\n"+body });
+  save("visibility: draft");
+  assert.equal(get(tree.changes), start);
+  save("visibility: draft\nprotected: true");
+  assert.equal(get(tree.changes), start+1);
+  save("visibility: draft\nprotected: true", "more");
+  assert.equal(get(tree.changes), start+1);
+  save("visibility: public\nprotected: true");
+  assert.equal(get(tree.changes), start+2);
+  assert.deepEqual(calls, [["list", ""]]);
+  tree.dispose();
 });
 
 test("B77 reselecting the same folder collapses it even during the first listing", async () => {

@@ -1,7 +1,8 @@
 <script lang="ts">
   // B46/B50. Results are grouped by file; the badge counts matching source lines.
-  import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Lock } from "lucide-svelte";
+  import { ChevronRight, ChevronsDownUp, ChevronsUpDown } from "lucide-svelte";
   import MarkdownIcon from "../resource/MarkdownIcon.svelte";
+  import PostLabel from "./PostLabel.svelte";
   import type { ResultGroup } from "./searchResults";
   export let groups: ResultGroup[];
   export let active: string;
@@ -24,14 +25,11 @@
 </div>
 <div class="search-results" role="group" aria-label="본문 검색 결과">
   {#each groups as file (file.path)}
-    <button class="result-file" class:hidden-file={file.hidden} class:locked-file={file.protected} title={file.path}
+    <button class="result-file" title={file.path}
       aria-expanded={file.expanded} on:click={() => file.expanded = !file.expanded}>
       <ChevronRight size={15} class="chevron"/>
       <MarkdownIcon />
-      <span class="filename">{file.name}</span>
-      {#if file.protected}<span class="protection"><Lock size={12}/>보호</span>{/if}
-      {#if file.hidden}<span class="badge">숨김</span>{/if}
-      {#if file.directory}<span class="dir">{file.directory}</span>{/if}
+      <PostLabel name={file.name} directory={file.directory} hidden={file.hidden} draft={file.draft} lock={file.lock}/>
       <span class="badge">{file.lines.length}</span>
     </button>
     {#if file.expanded}
@@ -74,17 +72,7 @@
   .result-file:hover, .result-line:hover { background:var(--list-hover); }
   .result-file :global(svg) { flex:none; }
   .result-file[aria-expanded=true] :global(.chevron) { transform:rotate(90deg); }
-  .hidden-file { color:var(--reverse-third-color); font-style:italic; }
-  .dir, .filename, .excerpt {
-    white-space:nowrap;
-    text-overflow:ellipsis;
-    overflow:hidden;
-    min-width:0;
-  }
-  .filename { flex-shrink:1; max-width:76%; }
-  .locked-file .filename, .protection { color:var(--protected-fg); }
-  .protection { display:inline-flex; flex:none; gap:3px; align-items:center; font:11px var(--font-ui); }
-  .dir { color:var(--muted-fg); font-size:11px; }
+  .excerpt { min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
   .badge {
     flex:none;
     min-width:18px;

@@ -1,8 +1,8 @@
-import { header, protection, publication } from "./frontmatter";
+import { header, protection, publicationOf } from "./frontmatter";
 // B46/B47, CMS-13/14. One sidebar and one set of actions for each opened connection.
 import { get, writable, type Writable } from "svelte/store";
 import { addToast, isConnected, openTabs, relativeFilePath, renameOpenTabs, selectedCursor } from "../stores";
-import { NodeType, type FileSystemNode, type WorkspaceDocument, type WorkspaceInfo, type WorkspaceMatch } from "../types/generated";
+import { NodeType, PostLock, type FileSystemNode, type WorkspaceDocument, type WorkspaceInfo, type WorkspaceMatch } from "../types/generated";
 import { describe, relative, type WorkspaceApi } from "./api";
 
 export type SearchMatch = WorkspaceMatch;
@@ -234,22 +234,29 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     return (await api.search(query, tags, matchAll)).map(m => ({ ...m, file_path: "/" + m.file_path }));
   }
 
-  // B69. Update only the saved item. A full re-list would fetch every expanded folder.
+  // B69/B83. A document opened via search can be in a folder that has never been listed.
+  // Remember just its last saved flags so the next save can invalidate matching results too.
+  type Flags = Pick<FileSystemNode, "is_hidden" | "is_draft" | "lock">;
+  let previous: { path: string; flags: Flags } | undefined;
   const stopPublication = current.subscribe(doc => {
-    if (!site.capabilities.metadata_visibility || !doc) return;
-    const dir = parentPath("/" + doc.path);
-    const item = cache.get(dir)?.find(node => childPath(dir, node.name) === "/" + doc.path);
-    if (!item) return;
-    const hidden = doc.hidden;
-    const draft = publication(doc.text) === "draft";
-    // B79. The lock and visibility can both be active on a single row.
-    const mode = protection(header(doc.text));
-    const locked = mode === "shared" || mode === "individual";
-    if (item.is_hidden === hidden && item.is_draft === draft && !!item.is_protected === locked) return;
-    item.is_protected = locked;
-    item.is_hidden = hidden;
-    item.is_draft = draft;
-    directoryStructure.update(value => value);
+    if (!site.capabilities.metadata_visibility || !doc) { previous = undefined; return; }
+    const path = "/" + doc.path;
+    const dir = parentPath(path);
+    const item = cache.get(dir)?.find(node => childPath(dir, node.name) === path);
+    const old = item ?? (previous?.path === path ? previous.flags : undefined);
+    const front = header(doc.text);
+    const mode = protection(front);
+    const flags: Flags = {
+      is_hidden: doc.hidden,
+      is_draft: publicationOf(front) === "draft",
+      lock: mode === "individual" ? PostLock.Individual : mode === "shared" ? PostLock.Shared : undefined,
+    };
+    previous = { path, flags };
+    if (!old || (old.is_hidden === flags.is_hidden && old.is_draft === flags.is_draft && old.lock === flags.lock)) return;
+    if (item) {
+      Object.assign(item, flags);
+      directoryStructure.update(value => value);
+    }
     changes.update(n => n + 1);
   });
 

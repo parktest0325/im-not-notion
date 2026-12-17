@@ -2,7 +2,7 @@
 //! section adapter alone translates to the leading slashes used by Hugo hooks.
 use super::file_service::{self, FileSystemNode, NodeType};
 use anyhow::{ensure, Context, Result};
-use im_not_notion::workspace::Workspace;
+use im_not_notion::workspace::{PostLock, Workspace};
 
 pub trait ContentTree {
     fn list(&self, directory: &str) -> Result<Vec<FileSystemNode>>;
@@ -50,7 +50,7 @@ impl ContentTree for Folders<'_> {
                     .is_some_and(|s| s.visibility == inn_agent::frontmatter::Publication::Private),
                 is_draft: state
                     .is_some_and(|s| s.visibility == inn_agent::frontmatter::Publication::Draft),
-                is_protected: state.is_some_and(|s| s.protected),
+                lock: state.and_then(PostLock::of),
                 children: Default::default(),
             })
             .collect())

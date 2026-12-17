@@ -63,7 +63,7 @@ const inputs: Record<PostField, Field | null> = {
   [PostField.Timestamp]: { key: "date", label: "작성일", kind: "text", hint: "기존 시간대와 시각 유지" },
   [PostField.Draft]: { key: "draft", label: "초안", kind: "boolean" },
   [PostField.Visibility]: { key: "visibility", label: "공개 범위", kind: "visibility" },
-  [PostField.Protected]: { key: "protected", label: "공통 비밀번호 사용", kind: "boolean" },
+  [PostField.Protected]: { key: "protected", label: "공용 비밀번호 사용", kind: "boolean" },
   [PostField.Tags]: { key: "tags", label: "태그", kind: "tags", hint: "쉼표로 구분" },
   [PostField.Description]: { key: "description", label: "설명", kind: "text" },
   [PostField.Category]: { key: "category", label: "카테고리", kind: "text", hint: "예) 개발/Rust" },
@@ -169,7 +169,7 @@ export function publication(text: string): Publication | null {
   return publicationOf(header(text));
 }
 
-function publicationOf(doc: Header | null): Publication | null {
+export function publicationOf(doc: Header | null): Publication | null {
   if (!doc) return null;
   const value: unknown = doc.map.has("visibility") ? doc.map.get("visibility") : "draft";
   return value === "public" || value === "private" || value === "draft" ? value : null;
@@ -186,7 +186,7 @@ export function togglePublication(text: string, next: Publication) {
 // B79. Match innk's precedence. A malformed individual setting must not fall back to shared.
 export type Protection = "open" | "shared" | "individual";
 export type ProtectionChange = "open" | "shared" | { hash: string };
-const passwordHash: Field = { key: "password_hash", label: "개별 비밀번호", kind: "text" };
+const passwordHash: Field = { key: "password_hash", label: "개인 비밀번호", kind: "text" };
 
 // Check the shape before offering to replace a value. Rust validates the PHC on save.
 function isPostHash(value: unknown): value is string {
@@ -209,7 +209,7 @@ export function setProtection(text: string, next: ProtectionChange): string {
   const current = protection(doc);
   if (!doc || !current) throw new Error("원문에서 비밀번호 보호 설정을 확인하세요.");
   if (typeof next === "object") {
-    if (!isPostHash(next.hash)) throw new Error("개별 비밀번호 해시를 확인하세요.");
+    if (!isPostHash(next.hash)) throw new Error("개인 비밀번호 해시를 확인하세요.");
     return updateField(doc, passwordHash, next.hash);
   }
   // An existing hash takes precedence even when protected is false. Remove both in one save.

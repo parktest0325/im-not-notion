@@ -35,7 +35,7 @@
         {@const value = valueOf(doc, field)}
         {#if field.kind === "boolean"}
           {#if field.key === "protected" && individual}
-            <p>개별 비밀번호로 보호된 글입니다. 상단 자물쇠로 보호를 해제할 수 있습니다.</p>
+            <p>개인 비밀번호로 보호된 글입니다. 상단 자물쇠로 보호를 해제할 수 있습니다.</p>
           {:else}
             <label class="check">
               <input type="checkbox" checked={value === true}
@@ -44,20 +44,20 @@
               {field.label}
             </label>
             {#if field.key === "protected" && !site.shared_password}
-              <p>공통 비밀번호를 사용하려면 서버 설정에 post_password_hash를 지정하세요.</p>
+              <p>공용 비밀번호를 사용하려면 서버 설정에 post_password_hash를 지정하세요.</p>
             {/if}
           {/if}
           {#if field.key === "protected"}
             <button type="button" class="password" on:click={editPassword}>
-              {individual ? "개별 비밀번호 변경" : "개별 비밀번호 설정"}
+              {individual ? "개인 비밀번호 변경" : "개인 비밀번호 설정"}
             </button>
           {/if}
         {:else if field.kind === "visibility"}
           <label>{field.label}
             <select value={String(value)} on:change={(e) => change(e.currentTarget, field)}>
-              <option value="draft">초안</option>
-              <option value="private">비공개</option>
               <option value="public">공개</option>
+              <option value="private">숨김</option>
+              <option value="draft">초안</option>
             </select>
           </label>
           {#if value === "private"}<p>목록과 검색에서 숨깁니다. 주소를 알면 열 수 있습니다.</p>{/if}
