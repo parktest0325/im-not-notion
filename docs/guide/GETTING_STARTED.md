@@ -33,6 +33,8 @@ npm run tauri dev
 
 ### Windows
 
+Windows 10 이상에서 MSVC 도구 체인을 사용합니다. 저장소 루트나 `src-tauri`에서 빌드하면 [Cargo 설정](../../.cargo/config.toml)이 SSH용 ECDH 지원을 켭니다. 대상별 `CFLAGS`를 직접 지정했다면 `/DLIBSSH2_ECDSA_WINCNG`도 포함하세요. [연결 검사](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b85.md)
+
 ```powershell
 # 1. Rust 설치: https://rustup.rs/ 에서 rustup-init.exe 다운로드 후 실행
 # 2. Node.js 설치: https://nodejs.org/ 에서 LTS 버전 설치

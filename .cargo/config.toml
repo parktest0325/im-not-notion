@@ -1,0 +1,6 @@
+# B85. libssh2's Windows CNG backend enables ECDH and ECDSA together.
+# Limit the flag to Windows MSVC targets and leave user-supplied flags intact.
+[env]
+CFLAGS_x86_64_pc_windows_msvc = "/DLIBSSH2_ECDSA_WINCNG"
+CFLAGS_aarch64_pc_windows_msvc = "/DLIBSSH2_ECDSA_WINCNG"
+CFLAGS_i686_pc_windows_msvc = "/DLIBSSH2_ECDSA_WINCNG"

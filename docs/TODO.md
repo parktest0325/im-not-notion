@@ -53,6 +53,7 @@
 - [x] **CMS-45 · B79** [비밀번호와 보호 표시](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b79.md) · [자물쇠](../src/topbar/PostProtection.svelte) · [엔진](../src-tauri/src/workspace/profile/innk.rs) · [저장 및 전송](../tests/windows_agent.py)
 - [x] **CMS-46 · B80** [공개·숨김·초안 선택](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b80.md) · [선택 메뉴](../src/topbar/PostVisibility.svelte) · [검증](../tests/windows_visibility.py)
 - [x] **CMS-47 · B83** [공개 범위 순환과 잠금 종류 선택](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b83.md) · [우클릭 메뉴](../src/topbar/PostAction.svelte) · [목록과 검색](../src/sidebar/PostLabel.svelte) · [실제 앱 검사](../tests/windows_visibility.py)
+- [x] **CMS-48 · B85** [Windows SSH 키 교환](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b85.md) · [빌드 설정](../.cargo/config.toml) · [연결과 지원 방식 검사](../src-tauri/src/services/ssh_service.rs)
 
 [사용법](guide/WORKSPACES.md) · [구현 파일과 테스트](internal/WORKSPACES.md) · [공동 작업표](https://git.dongkim.dev/blog/innk/-/blob/master/docs/plan/im-not-notion.md)
 

@@ -275,3 +275,9 @@ python tests/windows_capabilities.py
 [PostLabel](../../src/sidebar/PostLabel.svelte)이 탐색기와 검색에서 같은 표시를 사용한다. [createContentTree](../../src/workspace/contentTree.ts)의 `stopPublication` 구독은 펼친 적 없는 폴더에서 연 문서의 마지막 상태도 기억한다. 상태가 바뀌면 탐색기 행과 열린 검색을 갱신한다.
 
 [목록 변경 검사](../../tests/content-tree.test.mjs) · [상태 조합](../../src-tauri/tests/workspace.rs) · [실제 앱과 서버](../../tests/windows_visibility.py) · [에이전트](../../tests/agent_binary.py) · [화면과 사용법](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b83.md)
+
+## CMS-48 · B85 Windows SSH 키 교환
+
+Windows MSVC 빌드에서 [Cargo 설정](../../.cargo/config.toml)이 libssh2의 Windows CNG 백엔드에 `LIBSSH2_ECDSA_WINCNG`를 전달한다. [open_session](../../src-tauri/src/services/ssh_service.rs)의 SSH 핸드셰이크가 ECDH를 제안할 수 있다. 지원하지 않는 서버와 공통 방식이 없으면 사용자 인증 전에 연결 오류를 반환한다.
+
+동일한 모듈의 `b85_windows_ssh_supports_ecdh`가 빌드한 라이브러리의 지원 목록에서 `ecdh-sha2-nistp256`을 확인한다. [빌드와 실서버 검증](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b85.md)

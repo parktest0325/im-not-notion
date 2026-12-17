@@ -364,6 +364,16 @@ fn parse_grep_output(output: &str, prefix: &str, hidden_prefix: &str) -> Vec<Wor
 mod tests {
     use super::parse_grep_output;
 
+    // B85. The shipped Windows client must work with an SSH server offering
+    // only modern elliptic-curve key exchange and hybrid algorithms.
+    #[cfg(all(windows, target_env = "msvc"))]
+    #[test]
+    fn b85_windows_ssh_supports_ecdh() {
+        let session = ssh2::Session::new().unwrap();
+        let methods = session.supported_algs(ssh2::MethodType::Kex).unwrap();
+        assert!(methods.contains(&"ecdh-sha2-nistp256"), "{methods:?}");
+    }
+
     // B46. Hidden folders match whole path components. Legacy servers may have none.
     #[test]
     fn search_paths_are_relative_and_keep_their_visibility() {
