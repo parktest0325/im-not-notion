@@ -102,6 +102,8 @@ pub struct Workspace {
     images: ImageLayout,
     engine: &'static dyn BlogEngine,
     cache: Mutex<cache::Cache>,
+    // B88. Scope uncommitted uploads and undo history to this connection.
+    attachments: Mutex<assets::Attachments>,
 }
 
 impl Workspace {
@@ -138,6 +140,7 @@ impl Workspace {
             images: layout.images,
             engine: layout.engine,
             cache: Mutex::default(),
+            attachments: Mutex::default(),
         })
     }
 
@@ -235,7 +238,7 @@ impl Workspace {
             let directory = kind == Kind::Directory;
             if directory
                 && matches!(self.images, ImageLayout::Adjacent)
-                && name.ends_with(".assets")
+                && (name.ends_with(".assets") || self.bundle_images(&path, true)?)
             {
                 continue;
             }
@@ -339,7 +342,7 @@ impl Workspace {
         self.save_update(path, revision, |base| {
             Ok((inn_agent::difference(base, &text)?, text))
         })
-        .map(|(doc, _)| doc)
+        .map(|(doc, _, _)| doc)
     }
 
     // B53. The second result identifies the submitted snapshot, before any
@@ -350,6 +353,17 @@ impl Workspace {
         expected: &str,
         edits: Vec<Edit>,
     ) -> Result<(WorkspaceDocument, String)> {
+        self.save_with_images(path, expected, edits)
+            .map(|(doc, submitted, _)| (doc, submitted))
+    }
+
+    // B88. Preserve the committed revision even if a later file cleanup fails.
+    pub fn save_with_images(
+        &self,
+        path: &str,
+        expected: &str,
+        edits: Vec<Edit>,
+    ) -> Result<(WorkspaceDocument, String, bool)> {
         self.save_update(path, expected, |base| {
             let text = inn_agent::apply(base, &edits)?;
             Ok((edits, text))
@@ -361,7 +375,7 @@ impl Workspace {
         path: &str,
         expected: &str,
         update: impl FnOnce(&str) -> Result<(Vec<Edit>, String)>,
-    ) -> Result<(WorkspaceDocument, String)> {
+    ) -> Result<(WorkspaceDocument, String, bool)> {
         let source = self.source(path)?;
         let cached = self.cache().get(&source);
         let base = match cached {
@@ -394,9 +408,21 @@ impl Workspace {
                     return Err(err);
                 }
             };
+        let changes = self.image_changes(path, &source, &base, &text)?;
         self.store.update(&source, &base, &target, &text, edits)?;
         self.cache().remember(&source, &target, &text);
-        Ok((self.describe(path, &source, text, target), submitted))
+        let synced = changes.is_none_or(|changes| {
+            let saved = Snapshot {
+                revision: target.clone(),
+                text: text.as_str().into(),
+            };
+            self.finish_images(path, &source, &saved, changes).is_ok()
+        });
+        Ok((
+            self.describe(path, &source, text, target),
+            submitted,
+            synced,
+        ))
     }
 }
 

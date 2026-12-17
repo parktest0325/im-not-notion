@@ -151,6 +151,15 @@ pub fn image_spans(text: &str) -> impl Iterator<Item = Range<usize>> {
         .map(move |(start, end)| start + bom..end + bom)
 }
 
+// B88. A download link or a Markdown reference can still own the file after
+// one image was removed. The Markdown parser skips code and front matter.
+pub(super) fn adjacent_links(text: &str) -> impl Iterator<Item = &str> {
+    let body = text.trim_start_matches('\u{feff}');
+    destinations(body, Targets::Adjacent)
+        .into_iter()
+        .map(move |(start, end)| &body[start..end])
+}
+
 pub fn rewrite_images(text: &str, replace: impl FnMut(&str) -> Option<String>) -> String {
     rewrite(text, Targets::HugoImages, replace)
 }

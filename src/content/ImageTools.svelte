@@ -6,6 +6,7 @@
   export let token: InlineImage;
   export let anchor: DOMRect;
   export let busy: boolean;
+  export let managed: boolean;
   export let close: (focus?: boolean) => void;
   export let apply: (fields: ImageFields | null, file?: File) => Promise<void>;
 
@@ -129,7 +130,7 @@
         <input type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif" bind:this={upload}
           on:change={() => { file = upload.files?.[0] ?? file; upload.value = ""; error = ""; }} />
         <button type="button" on:click={() => upload.click()}><ImagePlus size={15}/>교체</button>
-        <button type="button" class="remove" title="첨부 파일은 유지됩니다" on:click={() => submit(true)}>
+        <button type="button" class="remove" title={managed ? "마지막 참조를 제거하면 저장할 때 글 전용 폴더의 파일도 삭제합니다." : "첨부 파일은 유지됩니다"} on:click={() => submit(true)}>
           <Trash2 size={14}/>본문에서 제거
         </button>
         <button class="primary btn-primary" type="submit" disabled={invalid >= 0}>적용</button>

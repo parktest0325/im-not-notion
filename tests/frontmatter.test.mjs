@@ -39,6 +39,14 @@ test("a first attachment and a selection crossing the YAML header preserve all p
   assert.deepEqual(imageChange("plain", 2, 4, "x"), { from: 2, to: 4, insert: "![](x)" });
 });
 
+test("B88 multiple clipboard images keep order and use a single undoable insertion", () => {
+  const text = "---\ntitle: A\n---\noriginal";
+  const change = imageChange(text, 1, 3, ["a.assets/1.png", "a.assets/2.webp"]);
+  assert.equal(change.from, bodyStart(text));
+  assert.equal(change.to, change.from);
+  assert.equal(change.insert, "![](a.assets/1.png)\n\n![](a.assets/2.webp)\n\n");
+});
+
 test("Hugo JSON and TOML keep their full headers on the first image", () => {
   const meta = { title: 'A "}" and \\', params: { images: [{ alt: "{" }] } };
   for (const prefix of [JSON.stringify(meta), JSON.stringify(meta, null, 2), "+++\ntitle = 'Title'\n+++"]) {

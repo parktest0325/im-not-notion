@@ -1,9 +1,10 @@
 //! B47, CMS-14. The content tree uses the same paths and site rules as the document editor.
 use super::{
+    assets::attachment_name,
     move_hugo::HugoMove,
     profile::{assets, ImageLayout},
     store::{join, split, validate, Kind},
-    Workspace,
+    Workspace, WorkspaceProfile,
 };
 use anyhow::{ensure, Context, Result};
 
@@ -51,12 +52,34 @@ impl Workspace {
         }
     }
 
+    // B88. A folder named images may also be a category. Keep any articles
+    // visible, but do not let a folder move separate images from index.md.
+    pub(super) fn bundle_images(&self, path: &str, listing: bool) -> Result<bool> {
+        let (parent, name) = split(path);
+        if self.info.profile != WorkspaceProfile::Innk
+            || name != "images"
+            || self.store.kind(&self.full(&join(parent, "index.md")))? != Some(Kind::File)
+            || (!listing && self.store.kind(&self.full(path))? != Some(Kind::Directory))
+        {
+            return Ok(false);
+        }
+        let entries = self.store.list(&self.full(path))?;
+        let image = |(n, k): &(String, Kind)| *k == Kind::File && attachment_name(n, true);
+        Ok(!entries.is_empty()
+            && if listing {
+                entries.iter().all(image)
+            } else {
+                entries.iter().any(image)
+            })
+    }
+
     fn check_directory(&self, path: &str) -> Result<()> {
         ensure!(!self.uses_sections(), "등록된 Hugo 섹션 작업을 사용하세요.");
         self.engine.path(path, true)?;
         if matches!(self.images, ImageLayout::Adjacent) {
             ensure!(
-                !path.split('/').any(|part| part.ends_with(".assets")),
+                !path.split('/').any(|part| part.ends_with(".assets"))
+                    && !self.bundle_images(path, false)?,
                 "첨부 폴더는 글과 함께 이동합니다."
             );
         }
@@ -97,12 +120,13 @@ impl Workspace {
                 }
             }
         }
-        let (from, to) = (self.full(from), self.full(to));
-        if plan.commit(self, &from, &to)?.is_some() {
-            self.cache().forget(&from);
+        let (src, dst) = (self.full(from), self.full(to));
+        if plan.commit(self, &src, &dst)?.is_some() {
+            self.cache().forget(&src);
         } else {
-            self.cache().relocate(&from, &to);
+            self.cache().relocate(&src, &dst);
         }
+        self.forget_images(from, true);
         Ok(())
     }
 
@@ -129,13 +153,9 @@ impl Workspace {
                 } else if !images && name.ends_with(".md") {
                     self.engine.path(&path, false)?;
                 } else {
-                    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
                     ensure!(
                         (images || bundle)
-                            && matches!(
-                                ext.as_deref(),
-                                Some("png" | "jpg" | "jpeg" | "gif" | "webp")
-                            ),
+                            && attachment_name(&name, self.info.profile == WorkspaceProfile::Innk),
                         "글이나 첨부 이미지 외의 파일이 있어 삭제하지 않았습니다. {path}"
                     );
                 }
@@ -154,7 +174,10 @@ impl Workspace {
         } else {
             let (source, _) = self.check_revision(path, revision.unwrap_or_default())?;
             let mut plan = vec![];
-            if matches!(self.images, ImageLayout::Adjacent) && split(path).1 != "index.md" {
+            // B88. An innk bundle owns its images/ folder just as a single file owns .assets.
+            if matches!(self.images, ImageLayout::Adjacent)
+                && (split(path).1 != "index.md" || self.info.profile == WorkspaceProfile::Innk)
+            {
                 let folder = join(split(path).0, &assets(path));
                 if self.store.kind(&self.full(&folder))?.is_some() {
                     plan = self.deletion_plan(&folder, true)?;
@@ -167,6 +190,7 @@ impl Workspace {
             self.store.remove(&path, kind)?;
             self.cache().forget(&path);
         }
+        self.forget_images(path, directory);
         Ok(())
     }
 }

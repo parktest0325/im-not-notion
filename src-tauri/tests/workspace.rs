@@ -17,6 +17,153 @@ fn site() -> (TempDir, Workspace) {
     (root, editor)
 }
 
+// B88. A revision belongs to the document; its attachments follow that revision.
+#[test]
+fn b88_upload_move_replace_undo_and_delete() -> anyhow::Result<()> {
+    for (file, dest, folder) in [
+        ("a/한 글.md", "b/사진 #1.md", "b/사진 #1.assets"),
+        (
+            "a/bundle/index.md",
+            "b/renamed/index.md",
+            "b/renamed/images",
+        ),
+    ] {
+        let (root, site) = site();
+        let base = root.path().join("articles");
+        let doc = site.create(file, "Example")?;
+        let link = site.attach(file, &doc.revision, IMG)?;
+        let name = link.rsplit('/').next().unwrap();
+        let first = format!(
+            "{}![one](./{link} \"caption\"){{width=50%}}\n\n![two]({link})",
+            doc.text
+        );
+        let doc = site.save(file, &doc.revision, first)?;
+        let doc = site.move_post(file, &doc.revision, dest)?;
+        assert!(!base.join(file).exists());
+        let img = base.join(folder).join(name);
+        assert_eq!(fs::read(&img)?, IMG);
+        let link = doc
+            .text
+            .split("![two](")
+            .nth(1)
+            .unwrap()
+            .trim_end_matches(')');
+        assert!(site.image(dest, link)?.starts_with("data:image/png"));
+        let single = doc.text.split("![two]").next().unwrap().to_owned();
+        let single = site.save(dest, &doc.revision, single)?;
+        assert!(img.exists());
+        let replacement = site.attach(dest, &single.revision, b"GIF89a\x00\x00")?;
+        let changed = single.text.replace(link, &replacement);
+        let new = base
+            .join(folder)
+            .join(replacement.rsplit('/').next().unwrap());
+        let replaced = site.save(dest, &single.revision, changed)?;
+        assert!(!img.exists() && new.exists());
+        let restored = site.save(dest, &replaced.revision, single.text)?;
+        assert_eq!(fs::read(&img)?, IMG);
+        assert!(!new.exists());
+        let redone = site.save(dest, &restored.revision, replaced.text)?;
+        assert!(!img.exists() && new.exists());
+        site.remove_entry(dest, false, Some(&redone.revision))?;
+        assert!(!base.join(dest).exists() && !base.join(folder).exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn b88_existing_svg_follows_the_post_and_can_be_restored() -> anyhow::Result<()> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let (root, site) = site();
+    let doc = site.create("diagram.md", "Diagram")?;
+    let dir = root.path().join("articles");
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"/>"#;
+    fs::create_dir(dir.join("diagram.assets"))?;
+    fs::write(dir.join("diagram.assets/icon.svg"), svg)?;
+    let body = format!(
+        "{}![icon](./diagram.assets/icon.svg){{align=center}}",
+        doc.text
+    );
+    let saved = site.save(&doc.path, &doc.revision, body)?;
+    let moved = site.move_post(&saved.path, &saved.revision, "art/shape.md")?;
+    let link = "./shape.assets/icon.svg";
+    assert!(moved.text.contains(link));
+    let preview = format!("data:image/svg+xml;base64,{}", STANDARD.encode(svg));
+    assert_eq!(site.image(&moved.path, link)?, preview);
+    let cleared = site.save(&moved.path, &moved.revision, doc.text)?;
+    let new_file = dir.join("art/shape.assets/icon.svg");
+    assert!(!new_file.exists());
+    assert_eq!(site.image(&moved.path, link)?, preview);
+    site.save(&moved.path, &cleared.revision, moved.text)?;
+    assert_eq!(fs::read(new_file)?, svg);
+    Ok(())
+}
+
+#[test]
+fn b88_discard_and_conflicts_preserve_other_editors_files() -> anyhow::Result<()> {
+    let (root, site) = site();
+    let doc = site.create("guide.md", "Guide")?;
+    let dir = root.path().join("articles");
+    let pending = site.attach(&doc.path, &doc.revision, IMG)?;
+    let kept = site.attach(&doc.path, &doc.revision, IMG)?;
+    fs::write(dir.join("guide.assets/manual.png"), IMG)?;
+    let original = format!("{}![one]({kept})", doc.text);
+    fs::write(dir.join("guide.md"), &original)?;
+    assert!(site
+        .save(&doc.path, &doc.revision, doc.text.clone())
+        .is_err());
+    assert!(dir.join(&pending).exists() && dir.join(&kept).exists());
+    site.discard_images(&doc.path)?;
+    assert!(!dir.join(&pending).exists() && dir.join(&kept).exists());
+    assert!(dir.join("guide.assets/manual.png").exists());
+    let current = site.read("guide.md")?;
+    let text = format!("{}![one][asset]\n\n[asset]: <./{kept}>", doc.text);
+    let referenced = site.save(&doc.path, &current.revision, text)?;
+    assert!(dir.join(&kept).exists());
+    fs::write(
+        dir.join("guide.md"),
+        format!("{}\nexternal", referenced.text),
+    )?;
+    assert!(site
+        .save(&doc.path, &referenced.revision, doc.text.clone())
+        .is_err());
+    assert!(dir.join(&kept).exists());
+    let actual = site.read("guide.md")?;
+    site.save(&doc.path, &actual.revision, doc.text)?;
+    assert!(!dir.join(&kept).exists() && dir.join("guide.assets/manual.png").exists());
+    Ok(())
+}
+
+#[test]
+fn b88_only_dedicated_attachments_and_never_markdown_examples() -> anyhow::Result<()> {
+    let (root, site) = site();
+    let doc = site.create("book/index.md", "Book")?;
+    let dir = root.path().join("articles/book");
+    fs::create_dir(dir.join("images"))?;
+    fs::write(dir.join("images/demo.png"), IMG)?;
+    assert!(site.list("book")?.iter().all(|e| e.name != "images"));
+    assert!(site.move_directory("book/images", "pictures").is_err());
+    assert!(site.remove_entry("book/images", true, None).is_err());
+    fs::write(dir.join("sibling.png"), IMG)?;
+    let body = format!(
+        "{}![adjacent](sibling.png)\n\n~~~md\n![](images/demo.png)\n~~~\n",
+        doc.text
+    );
+    let saved = site.save(&doc.path, &doc.revision, body)?;
+    let cleared = site.save(&doc.path, &saved.revision, doc.text)?;
+    assert!(dir.join("images/demo.png").exists() && dir.join("sibling.png").exists());
+    fs::write(dir.join("images/other.md"), "unrelated")?;
+    assert!(site.list("book")?.iter().any(|e| e.name == "images"));
+    assert!(site.move_directory("book/images", "pictures").is_err());
+    assert!(site
+        .remove_entry(&doc.path, false, Some(&cleared.revision))
+        .is_err());
+    assert!(dir.join("images/other.md").exists() && dir.join("index.md").exists());
+    fs::remove_file(dir.join("images/demo.png"))?;
+    site.move_directory("book/images", "pictures")?;
+    assert!(root.path().join("articles/pictures/other.md").exists());
+    Ok(())
+}
+
 #[test]
 fn local_discovery_uses_the_configuration_instead_of_a_profile_prompt() {
     let (root, _) = site();

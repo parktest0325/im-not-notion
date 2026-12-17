@@ -4,7 +4,7 @@
   import { session } from "../workspace/session";
   import { encodeChanges } from "./documentChanges";
   import { bodyStart, imageChange } from "../workspace/frontmatter";
-  import { PostField } from "../types/generated";
+  import { PostField, WorkspaceProfile } from "../types/generated";
   import PostProtection from "../topbar/PostProtection.svelte";
   import { codeFences, dispatchWithFences, fenceLayout, previewLine, rowOffset } from "./codeFences";
   import { inlineImages, imageMarkdown, type InlineImage, type ImageFields } from "./inlineImages";
@@ -26,7 +26,7 @@
   import { markdownExtensions, innHighlight, resolveFenceLanguage } from "./markdownEditor";
   // CodeMirror
   import { EditorView, keymap } from "@codemirror/view";
-  import { ChangeSet, EditorState, Text, Transaction, countColumn, Compartment } from "@codemirror/state";
+  import { ChangeSet, EditorState, Text, Transaction, countColumn, Compartment, type SelectionRange } from "@codemirror/state";
   import { searchPanelOpen } from "@codemirror/search";
   import { markdown } from "@codemirror/lang-markdown";
   import { yamlFrontmatter } from "@codemirror/lang-yaml";
@@ -50,6 +50,8 @@
   let changeGen: number = 0;
   // B53. Compose with respect to the last confirmed snapshot, even across autosaves.
   let pending = ChangeSet.empty(0);
+  // B88. A slow upload belongs to the original paste position, even after typing.
+  let pasteTarget: { editor: EditorView; range: SelectionRange } | undefined;
   // 파일 전환 경합 방지: 마지막 로드 요청만 유효
   let loadSeq: number = 0;
   const autoSaveInterval = 1000 * 5;
@@ -116,6 +118,9 @@
               update.state.field(fenceLayout) !== update.startState.field(fenceLayout) ||
               syntaxTree(update.state) !== syntaxTree(update.startState)) minimap?.invalidate();
           if (update.docChanged) {
+            if (pasteTarget?.editor === update.view) {
+              pasteTarget.range = pasteTarget.range.map(update.changes, -1);
+            }
             pending = pending.compose(update.changes);
             fileContent = update.state.doc.toString();
             isContentChanged = true;
@@ -326,6 +331,12 @@
   async function finishDecision(discard = false) {
     const next = decision;
     if (!next || $busy) return;
+    if ((discard || next.kind === "reload") && $current && site.profile === WorkspaceProfile.Innk) {
+      $busy = true;
+      try { await api.discardImages($current.path); }
+      catch (error) { addToast("미저장 이미지 정리 실패 · " + describe(error)); }
+      finally { $busy = false; }
+    }
     if (!discard && next.kind !== "reload") {
       const result = await saveContent(true, currentFilePath);
       if (decision !== next) return;
@@ -670,6 +681,7 @@
       }
       isConnected.set(true);
       lastSavedAt.set(new Date());
+      if (!manual && !synced) autoSaveError = "글을 저장했지만 첨부 파일을 정리하지 못했습니다.";
       return synced ? "ok" : "sync_failed";
     } catch (error) {
       if (seq !== loadSeq) return "save_failed";
@@ -752,34 +764,45 @@
     }
   }
 
-  async function attach(file: File, editor: EditorView) {
+  async function attach(files: File[], editor: EditorView) {
     const doc = $current;
     if (!doc || $busy || conflictMessage) return;
     $busy = true;
+    const target = { editor, range: editor.state.selection.main };
+    pasteTarget = target;
     try {
-      const savedPath = await api.attach(doc, file);
+      const uploaded: string[] = [];
+      for (const file of files) {
+        try { uploaded.push(await api.attach(doc, file)); }
+        catch (error) {
+          if (!uploaded.length) throw error;
+          addToast("일부 이미지만 첨부했습니다. " + describe(error));
+          break;
+        }
+      }
       if (editor !== view || doc.path !== $current?.path) return;
-      const { from, to } = editor.state.selection.main;
-      const changes = imageChange(editor.state.doc.toString(), from, to, savedPath);
+      const { from, to } = target.range;
+      const changes = imageChange(editor.state.doc.toString(), from, to, uploaded);
       editor.dispatch({
         changes,
         selection: { anchor: changes.from + changes.insert.length },
+        userEvent: "input.paste",
         scrollIntoView: true,
       });
       editor.focus();
     } catch (error) {
       if (conflict(error)) { conflictMessage = describe(error); stopAutoSave(); }
       else addToast(describe(error));
-    } finally { $busy = false; }
+    } finally { pasteTarget = undefined; $busy = false; }
   }
 
   // --- Image paste ---
 
   function handlePaste(event: ClipboardEvent, cmView: EditorView): boolean {
-    const image = Array.from(event.clipboardData?.files ?? []).find(file => file.type.startsWith("image/"));
-    if (image) {
+    const images = Array.from(event.clipboardData?.files ?? []).filter(file => file.type.startsWith("image/"));
+    if (images.length) {
       event.preventDefault();
-      attach(image, cmView);
+      attach(images, cmView);
       return true;
     }
     if (!site.capabilities.sync_images) return false;
@@ -855,6 +878,7 @@
 {#if targetImage}
   {#key targetImage}
     <ImageTools token={targetImage.token} anchor={targetImage.anchor} busy={$busy}
+      managed={site.profile === WorkspaceProfile.Innk}
       close={closeImageTools} apply={applyImage} />
   {/key}
 {/if}

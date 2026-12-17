@@ -21,9 +21,10 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 | `workspace_create` | `id, path, directory, title?` | 실제로 생성한 글 또는 폴더의 상대경로를 반환한다. 일반 글에는 제목이 필요하다. |
 | `workspace_move` | `id, path, destination, directory, revision?` | 파일 또는 폴더를 이동한다. 성공하면 반환값이 없다. |
 | `workspace_remove` | `id, path, directory, revision?` | 파일 또는 폴더를 삭제한다. 성공하면 반환값이 없다. |
-| `workspace_save` | `id, path, revision, edits, manual` | B53. `WorkspaceSave`에 `revision, hidden, page_url?, synced`를 보낸다. 편집본과 저장 결과가 달라졌을 때만 `text`를 보낸다. |
+| `workspace_save` | `id, path, revision, edits, manual` | B53·B88. `WorkspaceSave`에 `revision, hidden, page_url?, synced`를 보낸다. 편집본과 저장 결과가 달라졌을 때만 `text`를 보낸다. 본문 저장 뒤 이미지 정리에 실패해도 저장된 버전을 반환하고 `synced`를 false로 둔다. |
 | `workspace_attach` | `id, path, revision, bytes` | B58·B59. 글별 첨부를 저장한 뒤 본문용 링크를 반환한다. 이미지 교체도 같은 명령을 사용한다. |
 | `workspace_image` | `id, path, link` | 현재 작업 폴더의 이미지 미리보기용 data URL을 반환한다. |
+| `workspace_discard_images` | `id, path` | B88. 최신 글을 확인한 뒤 이번 연결에서 올린 미저장 innk 첨부만 정리한다. 성공하면 반환값이 없다. |
 
 `id`는 작업 폴더를 열 때마다 바뀐다. 등록한 서버의 `serverId`와 innk 글의 영구 UUID는 각기 별개다. `path`와 `destination`은 콘텐츠 폴더 기준 상대경로다. `directory`는 목록에서 폴더 경로이고 생성·이동·삭제에서는 폴더 여부를 나타내는 불리언이다. `revision`은 읽은 원문의 SHA-256 지문이다. B53의 `edits`는 `[시작 바이트, 끝 바이트, 새 문자열]` 배열이다. 모든 범위는 원본 UTF-8에서 끝을 제외하고 BOM·CRLF를 포함해 센다. [원격 프로토콜](../../inn-agent/README.md)은 IPC와 별개로 서버에서 기준 해시와 결과 해시를 확인한다.
 

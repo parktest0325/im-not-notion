@@ -281,3 +281,12 @@ python tests/windows_capabilities.py
 Windows MSVC 빌드에서 [Cargo 설정](../../.cargo/config.toml)이 libssh2의 Windows CNG 백엔드에 `LIBSSH2_ECDSA_WINCNG`를 전달한다. [open_session](../../src-tauri/src/services/ssh_service.rs)의 SSH 핸드셰이크가 ECDH를 제안할 수 있다. 지원하지 않는 서버와 공통 방식이 없으면 사용자 인증 전에 연결 오류를 반환한다.
 
 동일한 모듈의 `b85_windows_ssh_supports_ecdh`가 빌드한 라이브러리의 지원 목록에서 `ecdh-sha2-nistp256`을 확인한다. [빌드와 실서버 검증](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b85.md)
+
+## CMS-49 · B88 innk 첨부 이미지
+
+1. [handlePaste와 attach](../../src/content/MainContent.svelte)는 원래의 선택 범위를 기록하고 업로드 중의 문서 변경을 반영한다. [imageChange](../../src/workspace/frontmatter.ts)가 본문 위치에 업로드에 성공한 링크를 한 번에 넣는다.
+2. [Workspace::attach](../../src-tauri/src/workspace/assets.rs)는 글에 속한 경로에 파일을 쓰고 미저장 상태의 경로와 SHA-256을 작업 폴더별로 보관한다. `workspace_discard_images`는 최신 원문과 파일을 대조하고 이번 연결의 미저장 첨부만 정리한다.
+3. [save_with_images](../../src-tauri/src/workspace/mod.rs)는 이전 글과 새 글의 첨부 경로를 비교한다. `image_changes`가 필요한 실행 취소 파일을 먼저 복원한다. 원문 버전을 확인하고 본문을 저장한 뒤 `finish_images`가 마지막 참조를 잃은 파일을 임시 보관하고 원본을 지운다. 이 단계가 실패하면 [workspace_save](../../src-tauri/src/commands/workspace_command.rs)는 새 버전과 `synced=false`를 돌려준다.
+4. [move_post](../../src-tauri/src/workspace/move_post.rs)가 첨부 폴더를 글과 같이 옮긴다. [bundle_images와 remove_entry](../../src-tauri/src/workspace/entries.rs)는 첨부 폴더만 분리하는 동작을 차단하고 글 삭제 전에 폴더 내용을 검사한다.
+
+[저장·이동·충돌 테스트](../../src-tauri/tests/workspace.rs) · [삽입 위치](../../tests/frontmatter.test.mjs) · [Windows 로컬·SFTP·inn-agent 테스트](../../tests/windows_attachments.py) · [사용법과 예외 처리](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b88.md)

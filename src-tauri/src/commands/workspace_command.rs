@@ -320,8 +320,7 @@ pub async fn workspace_save(
 ) -> Response<WorkspaceSave> {
     with_workspace(state, id, move |w| {
         // B53. The webview and workspace both retain the submitted text on success.
-        let (mut document, submitted) = w.save_edits(&path, &revision, edits)?;
-        let mut synced = true;
+        let (mut document, submitted, mut synced) = w.save_with_images(&path, &revision, edits)?;
         if manual
             && w.info.remote
             && (w.info.capabilities.sync_images || w.info.capabilities.plugins)
@@ -342,6 +341,11 @@ pub async fn workspace_save(
         })
     })
     .await
+}
+
+#[command]
+pub async fn workspace_discard_images(state: Shared<'_>, id: String, path: String) -> Response<()> {
+    with_workspace(state, id, move |w| w.discard_images(&path)).await
 }
 
 #[command]

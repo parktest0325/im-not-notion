@@ -46,13 +46,14 @@ export function bodyStart(text: string): number {
   return closing ? opening[0].length + closing.index + closing[0].length : 0;
 }
 
-export function imageChange(text: string, from: number, to: number, link: string) {
+export function imageChange(text: string, from: number, to: number, link: string | string[]) {
   const body = bodyStart(text);
   const start = Math.max(body, from);
   const end = from < body ? start : to;
   const prefix = body > 0 && start === body && text[start - 1] !== "\n" ? "\n\n" : "";
   const suffix = body > 0 && start === body && end === start && text[start] && !/[\r\n]/.test(text[start]) ? "\n\n" : "";
-  return { from: start, to: end, insert: prefix + "![](" + link + ")" + suffix };
+  const images = (Array.isArray(link) ? link : [link]).map(url => "![](" + url + ")").join("\n\n");
+  return { from: start, to: end, insert: prefix + images + suffix };
 }
 
 // B54. Rust chooses the fields for this document. Only presentation lives here.

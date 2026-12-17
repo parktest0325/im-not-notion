@@ -33,6 +33,7 @@ export function workspaceApi({ id }: WorkspaceInfo) {
     // B79. The server only receives the hash through the normal document save.
     hashPostPassword: (password: string) => invoke<string>("workspace_hash_post_password", { id, password }),
     image: (path: string, link: string) => invoke<string>("workspace_image", { id, path, link }),
+    discardImages: (path: string) => invoke<void>("workspace_discard_images", { id, path }),
     // B53. Rust returns the text only if it changed the submitted document.
     save: async (doc: WorkspaceDocument, { edits, input }: DocumentChanges, manual: boolean) => {
       const { revision, hidden, page_url, text, synced } = await invoke<WorkspaceSave>("workspace_save", {

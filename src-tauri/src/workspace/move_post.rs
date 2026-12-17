@@ -31,6 +31,7 @@ impl Workspace {
             _ => self.move_single(path, &source, current, dest)?,
         };
         self.cache().forget(&source);
+        self.forget_images(path, false);
         Ok(self.document(dest, &self.full(dest), text))
     }
 
@@ -38,7 +39,7 @@ impl Workspace {
     fn check_articles(&self, folder: &str, bundle: bool) -> Result<()> {
         let mut stack = vec![folder.to_string()];
         while let Some(dir) = stack.pop() {
-            for (name, kind) in self.store.list(&dir)? {
+            for (name, kind) in self.store.checked_list(&dir)? {
                 if kind == Kind::Directory {
                     stack.push(join(&dir, &name));
                 } else {
