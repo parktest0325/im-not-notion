@@ -311,6 +311,30 @@ class VisitReports(unittest.TestCase):
         self.assertEqual(self.report(client_name="' OR 1=1 --")["events"], 0)
         self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), digest)
 
+    def test_b158_user_agent_is_limited_to_one_activity_page(self):
+        path = sample(self.root)
+        self.assertTrue(all(row["user_agent"] is None for row in self.report()["rows"]))
+        agent = "Mozilla/5.0 (compatible; Googlebot/2.1; +https://example.test/ua-test)"
+        with closing(sqlite3.connect(path)) as con:
+            con.executescript("""
+                ALTER TABLE visit_log ADD COLUMN client TEXT;
+                ALTER TABLE visit_log ADD COLUMN user_agent TEXT;
+            """)
+            con.execute("UPDATE visit_log SET client='bot',user_agent=? WHERE id=1", (agent,))
+            con.execute("UPDATE visit_log SET client='browser',user_agent='other-page-only' WHERE id=32")
+            con.commit()
+        digest = hashlib.sha256(path.read_bytes()).digest()
+        first = self.report()
+        self.assertEqual(first["rows"][0]["user_agent"], agent)
+        self.assertNotIn("other-page-only", json.dumps(first))
+        self.assertIn("other-page-only", json.dumps(self.report(page=1)))
+        self.assertEqual(self.report(client="bot")["rows"][0]["user_agent"], agent)
+        for group in ("addresses", "pages", "locations", "referrers", "regions", "posts"):
+            report = self.report(group)
+            self.assertNotIn("user_agent", json.dumps(report))
+            self.assertNotIn("ua-test", json.dumps(report))
+        self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), digest)
+
     def test_b156_legacy_path_uses_declared_roots(self):
         sample(self.root, legacy=True)
         root = self.root / "content"

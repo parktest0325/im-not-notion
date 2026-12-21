@@ -146,7 +146,8 @@ def activity_filters(columns, q, where, params, referrer):
                      " OR instr(lower(path),lower(?))>0 OR instr(post_id,?)>0)")
         params.extend((text, text, encode_path(text), text))
     fields = (activity + " AS activity," + private + " AS is_private," + source + " AS source_kind,"
-              + client + " AS client," + column("client_name") + " AS client_name")
+              + client + " AS client," + column("client_name") + " AS client_name,"
+              + column("user_agent") + " AS user_agent")
     return fields, failed, source
 
 
@@ -243,6 +244,7 @@ def read_report(db, q, out):
                       params + [MAX_POINTS + 1])
         out["truncated_map"] = len(points) > MAX_POINTS
         out["points"] = points[:MAX_POINTS]
+        # B158. User-Agent is part of the bounded event page only. No hover RPC.
         if group == "events":
             query = ("SELECT id,visited_at,ip,country,region,city,path,title,kind,"
                      + referrer + " AS referrer, " + detail + source)

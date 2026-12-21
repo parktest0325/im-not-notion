@@ -29,7 +29,7 @@ def configure(folder, web, admin, themes):
     cfg.write_text(
         f'listen="127.0.0.1:{web}"\nmanagement_port={admin}\nsite_title="INN Test"\n'
         f'theme="default"\ncontent_dir="content"\nbase_url="{base}"\n'
-        'database="data/blog.sqlite3"\nvisit_details=true\n'
+        'database="data/blog.sqlite3"\nvisit_details=true\nvisit_user_agent="all"\n'
         'sections=[{id="research",label="연구 기록",layout="list"}]\n'
         'post_password_hash="$argon2id$v=19$m=19456,t=2,p=1$PD97QhT0/X6NCKBEVUYavQ$GXOYSg9ojyauhQAOhSf/oHXU+Ce+Mxf4ntvT9gUf9Ro"\n'
         '[features]\nvisits=true\ncomments=false\nguestbook=false\n', encoding="utf8")
@@ -194,7 +194,7 @@ def exercise(ui, tab, root, base, screenshots):
         with urlopen(Request(base + "/blog/post/", headers={"User-Agent": agent})) as result:
             assert result.status == 200
     with closing(sqlite3.connect(root / "data/blog.sqlite3")) as db:
-        db.execute("UPDATE visit_log SET client_name=NULL WHERE client_name='curl'")
+        db.execute("UPDATE visit_log SET client_name=NULL,user_agent=NULL WHERE client_name='curl'")
         db.commit()
     label("기록 접속 유형").select_option("bot")
     counts(5, 5, 5, 0)
@@ -207,7 +207,25 @@ def exercise(ui, tab, root, base, screenshots):
     assert [s.strip() for s in table.locator(".client").all_text_contents()].count("자동화 추정") == 2
     expect(table.locator("[aria-expanded]")).to_have_count(0)
     capture("b157-automation")
+    # B158. Inspect the stored request header in the WebView without a new query.
+    hint = page.get_by_role("tooltip")
+    client_buttons = table.get_by_role("button", name="자동화 추정", exact=True)
+    client_buttons.nth(3).hover()  # Historical row with no captured header.
+    expect(hint).to_have_count(0)
+    client_buttons.last.hover()
+    expect(hint).to_contain_text("Mozilla/5.0 (compatible; ExampleBot/1.2)")
+    page.keyboard.press("Escape")
+    expect(hint).to_have_count(0)
+    button("프로그램 필터 · Googlebot").focus()
+    expect(hint).to_contain_text("Mozilla/5.0 Googlebot/2.1")
+    expect(button("프로그램 필터 · Googlebot")).to_have_attribute("aria-describedby", "visit-user-agent")
+    button("프로그램 필터 · Googlebot").blur()
+    expect(hint).to_have_count(0)
+    client_buttons.first.hover()
+    expect(hint).to_contain_text("kakaotalk-scrap/123")
+    capture("b158-agent")
     for width in (1220, 880, 520, 420):
+        page.mouse.move(30, 50)
         page.set_viewport_size(dict(width=width, height=760))
         page.wait_for_timeout(120)
         assert panel.evaluate("e=>e.scrollWidth <= e.clientWidth+1"), width
@@ -215,9 +233,16 @@ def exercise(ui, tab, root, base, screenshots):
         assert table.locator(".program").evaluate_all("buttons=>buttons.every(b=>b.scrollWidth <= b.clientWidth+1)"), width
         if width == 520:
             capture("b157-narrow")
+        button("프로그램 필터 · Googlebot").hover()
+        expect(hint).to_contain_text("Mozilla/5.0 Googlebot/2.1")
+        assert hint.evaluate("""el => {const r=el.getBoundingClientRect();
+            return r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight}"""), width
+        if width == 420:
+            capture("b158-narrow")
     page.set_viewport_size(dict(width=1440, height=960))
     button("프로그램 필터 · Googlebot").click()
     counts(1, 1, 1, 0)
+    expect(hint).to_have_count(0)
     expect(table).not_to_contain_text("User-Agent")
     expect(table).to_contain_text("Googlebot")
     expect(button("조건으로 알림 만들기")).to_be_disabled()
@@ -239,6 +264,27 @@ def exercise(ui, tab, root, base, screenshots):
     counts(1, 1, 1, 0)
     expect(table).to_contain_text("네트워크 실험")
     expect(table).not_to_contain_text("자동화 추정")
+    button("브라우저").hover()
+    expect(hint).to_contain_text("Mozilla/5.0 Chrome/135.0 Safari/537.36")
+    button("필터 초기화").click()
+    expect(hint).to_have_count(0)
+    # A long, untrusted header must wrap and remain literal, including markup.
+    odd = 'OddApp/1.0 <img id="ua-untrusted" src=x> & ' + "a" * 1800
+    with urlopen(Request(base + "/blog/post/", headers={"User-Agent": odd})) as response:
+        assert response.status == 200
+    label("기록 접속 유형").select_option("other")
+    counts(1, 1, 1, 0)
+    page.set_viewport_size(dict(width=420, height=730))
+    button("기타").hover()
+    expect(hint).to_contain_text(odd)
+    expect(hint.locator("img")).to_have_count(0)
+    assert hint.evaluate("""el => {const r=el.getBoundingClientRect();return r.left>=0 && r.top>=0 &&
+        r.right<=innerWidth && r.bottom<=innerHeight && el.scrollWidth<=el.clientWidth+1}""")
+    hint.hover()
+    hint.evaluate("el=>el.scrollTop=el.scrollHeight")
+    expect(hint).to_be_visible()
+    page.mouse.move(2, 2)  # Outside even a full-width tooltip.
+    expect(hint).to_have_count(0)
     assert not (root / "data/notifications.json").exists()
     assert not errors, errors
 
@@ -272,7 +318,7 @@ def check(innk, themes, binary=BINARY, screenshots=None):
         finally:
             proc.terminate()
             proc.wait(timeout=8)
-    print("B152/B153/B154/B156/B157 OK", binary)
+    print("B152/B153/B154/B156/B157/B158 OK", binary)
 
 
 if __name__ == "__main__":

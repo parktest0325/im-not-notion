@@ -242,6 +242,12 @@ python tests/windows_capabilities.py
 
 프로그램 이름을 누르면 [VisitorPanel.select](../../src/visits/VisitorPanel.svelte)가 `VisitQuery.client_name`을 보냅니다. [activity_filters](../../src-tauri/src/services/visitor_report.py)는 로컬과 SSH에서 같은 SQLite 매개변수로 이름을 정확히 비교합니다. 열이 없으면 `NULL`로 취급합니다. 접속 유형을 변경하면 [ActivityControls.update](../../src/visits/ActivityControls.svelte)가 이름을 지웁니다. 이름은 조회 전용이라 선택 중에는 알림 조건으로 가져올 수 없습니다.
 
+## B158 · 방문별 User-Agent 툴팁
+
+[visitor_report.py](../../src-tauri/src/services/visitor_report.py)의 `activity_filters`가 `user_agent` 열을 확인합니다. [VisitRow](../../src-tauri/src/types/visits.rs)에는 `read_report`가 조회한 방문 기록 한 페이지에 한해 원문을 포함합니다. 열이 없는 DB는 `NULL`로 읽고 필드가 비어 있으면 Rust 응답에서 생략합니다. IP·페이지·지역·유입별 합계에는 포함하지 않습니다.
+
+[ActivityTable](../../src/visits/ActivityTable.svelte)의 분류·프로그램 버튼에 연결한 [userAgentHint](../../src/visits/userAgentHint.ts)는 화면 좌표를 기준으로 한 번에 하나의 툴팁만 표시합니다. 문자열은 텍스트 노드로 넣습니다. 마우스를 올리거나 Tab으로 이동할 때 추가 서버 요청을 보내지 않습니다. [Windows 앱 테스트](../../tests/windows_activity.py)에서 포커스·Esc·긴 문자열·좁은 창·필터 전환을, [보고서 테스트](../../tests/test_visits.py)에서 현재 페이지에만 값이 포함되는지 확인합니다.
+
 `npm test`와 `python tests/test_visits.py`로 [필터와 구버전 DB](../../tests/test_visits.py)를 검사합니다. Windows에서는 `python tests/windows_activity.py <innk.exe> <themes>`로 [실제 INN, Chrome과 임시 서버](../../tests/windows_activity.py)의 일회용 주소, 한글 글 경로, 재시도, 화면 폭, 검색, 집계와 알림 이동을 확인합니다.
 
 

@@ -79,6 +79,9 @@ pub struct VisitRow {
     pub source_kind: Option<String>,
     pub client: Option<String>,
     pub client_name: Option<String>,
+    // B158. Available only on individual visits when recorded by the server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_agent: Option<String>,
     #[typeshare(serialized_as = "Option<f64>")]
     pub failures: Option<u64>,
     pub ip: Option<String>,
