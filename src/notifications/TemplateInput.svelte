@@ -3,9 +3,11 @@
   import { fields, type Variable } from "./model";
   export let value: string;
   export let json = false;
+  export let rules = false;
   export let includeTitle: boolean;
   let editor: HTMLTextAreaElement;
-  $: keys = (Object.keys(fields) as Variable[]).filter(k => json || k !== "message");
+  $: keys = (Object.keys(fields) as Variable[]).filter(k => (json || k !== "message") &&
+    (rules || !["activity","visibility","source","client"].includes(k)));
   $: label = json ? "웹훅 JSON 본문" : "메시지 양식";
   function insert(key: Variable) {
     const token = "{{" + key + "}}";

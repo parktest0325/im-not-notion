@@ -32,11 +32,11 @@ struct Features {
 }
 
 impl Workspace {
-    // B151. Notifications need an innk management port, even on sites with no database.
-    pub fn notification_settings(&self) -> Result<(u16, String)> {
+    // B151/B153. Both notification rules and INN launch attribution work without a database.
+    pub fn management_endpoint(&self) -> Result<(u16, String)> {
         ensure!(
-            self.info.profile == WorkspaceProfile::Innk && self.info.capabilities.notifications,
-            "innk에서만 알림을 설정할 수 있습니다."
+            self.info.profile == WorkspaceProfile::Innk,
+            "innk 연결을 확인하세요."
         );
         let name = self
             .info

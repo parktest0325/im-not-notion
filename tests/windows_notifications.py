@@ -34,7 +34,15 @@ def exercise(ui, root, folder):
     button("웹훅 채널 추가").click()
     label("채널 이름").fill("글 열람 알림")
     label("글 제목 포함").check()
-    label("비공개 글 열람").check()
+    # B152. Existing channels open in the common rule editor on current innk.
+    expect(label("규칙 1 활동")).to_have_value("protected_read")
+    label("또는 규칙 추가").select_option("private_read")
+    label("규칙 2 유입").select_option("not_inn")
+    label("규칙 2 접속 유형").select_option("no_bots")
+    label("규칙 2 경로 시작").fill("/blog/os/")
+    label("규칙 2 글 범위").select_option("public")
+    expect(button("저장")).to_be_disabled()
+    label("규칙 2 글 범위").select_option("any")
     label("미리보기 이벤트").select_option("private_read")
     message = label("메시지 양식")
     message.fill("읽음: 여기에 · {{event}}")
@@ -79,7 +87,10 @@ def exercise(ui, root, folder):
     channel, = json.loads(saved.read_text(encoding="utf8"))["channels"]
     assert channel["target"]["url"] == destination and channel["target"]["bearer"] == token
     assert channel["enabled"] and channel["include_title"] is False
-    assert set(channel["events"]) == {"protected_read", "private_read"}
+    assert not channel.get("events")
+    assert [item["when"] for item in channel["rules"]] == ["protected_read", "private_read"]
+    assert channel["rules"][1] == dict(when="private_read", scope="any", source="not_inn",
+                                       client="no_bots", path="/blog/os/")
     label("알림 사용").uncheck()
     button("저장").click()
     expect(status).to_contain_text("끈 상태로 저장")
@@ -132,7 +143,7 @@ def check(innk, themes, binary=BINARY):
         finally:
             proc.terminate()
             proc.wait(timeout=8)
-    print("B151 OK", binary)
+    print("B151/B152 OK", binary)
 
 
 if __name__ == "__main__":

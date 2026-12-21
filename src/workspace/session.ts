@@ -5,6 +5,7 @@ import { serverTools } from "./serverTools";
 import { createToolTabs } from "./toolTabs";
 import { relativeFilePath } from "../stores";
 import { createContentTree } from "./contentTree";
+import type { Rule } from "../activity/filters";
 import type { WorkspaceDocument, OpenedWorkspace } from "../types/generated";
 
 const key = Symbol("workspace");
@@ -21,6 +22,8 @@ export function provideSession({ site, plugin_local_path }: OpenedWorkspace) {
   onDestroy(relativeFilePath.subscribe(path => { if (path) tabs.select(null); }));
   const session = {
     tabs,
+    // B154. Only an explicit click transfers these five filters between panels.
+    visitRule: writable<Rule|null>(null),
     site,
     tree,
     pluginPath: plugin_local_path,

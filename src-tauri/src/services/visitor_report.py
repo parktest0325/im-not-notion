@@ -26,6 +26,11 @@ def inside(root, name):
     return root
 
 
+def encode_path(value):
+    # The innk path encoder retains /, -, . and _. urllib always leaves ~ unescaped.
+    return quote(value, safe="/-_.").replace("~", "%7E")
+
+
 def post_names(folder, records):
     """Fill legacy post IDs on one page from bounded local headers. Never read Markdown over SSH."""
     pending = {row["post_id"]: row for row in records}
@@ -66,7 +71,7 @@ def post_names(folder, records):
                 relative = path.relative_to(folder)
                 part = relative.parent if name == "index.md" and len(relative.parts) > 1 else relative.with_suffix("")
                 route = part.as_posix()
-                post["path"] = "/" + ("" if route.startswith("projects/") else "blog/") + quote(route) + "/"
+                post["path"] = "/" + ("" if route.startswith("projects/") else "blog/") + encode_path(route) + "/"
                 if not pending:
                     return
             except OSError:
@@ -75,6 +80,67 @@ def post_names(folder, records):
 
 def rows(db, sql, params=()):
     return [dict(row) for row in db.execute(sql, params)]
+
+
+# B154. One predicate supplies every table, counter and map. Unrecorded
+# facts remain unknown on older servers; today's post metadata may differ.
+def activity_filters(columns, q, where, params, referrer):
+    def column(name, default="NULL"):
+        return name if name in columns else default
+
+    old_activity = ("CASE kind WHEN 'page' THEN 'page_view' WHEN 'locked' THEN 'protected_view'"
+                    " WHEN 'unlock' THEN 'protected_read' ELSE 'read' END")
+    activity = "coalesce(" + column("activity") + "," + old_activity + ")"
+    private = column("is_private")
+    old_source = ("CASE " + referrer + " WHEN 'legacy' THEN 'legacy' WHEN 'direct' THEN 'unattributed'"
+                  " WHEN 'unattributed' THEN 'unattributed' WHEN 'internal' THEN 'internal'"
+                  " WHEN 'inn' THEN 'inn' ELSE 'external' END")
+    source = "coalesce(" + column("source_kind") + "," + old_source + ")"
+    client = "coalesce(" + column("client") + ",'legacy')"
+    failed = "coalesce(" + column("activity") + "='password_failed',0)"
+
+    event = q.get("activity") or "any"
+    general = {"article": "kind!='page'", "read": "kind IN ('post','unlock')",
+               "protected_read": "kind='unlock'", "protected_view": "kind='locked' AND NOT " + failed,
+               "page_view": "kind='page'"}
+    if event in general:
+        where.append(general[event])
+    elif event in ("public_read", "private_read", "password_read", "shared_read", "password_failed"):
+        where.append(column("activity") + " = ?")
+        params.append(event)
+    elif event != "any":
+        raise ValueError("unknown activity")
+
+    scope = q.get("scope") or "any"
+    if scope in ("protected", "unprotected"):
+        where.append("kind IN ('locked','unlock')" if scope == "protected" else "kind='post'")
+    elif scope in ("private", "public"):
+        where.append(private + " = ?")
+        params.append(int(scope == "private"))
+    elif scope != "any":
+        raise ValueError("unknown visibility")
+
+    for field, expr, exclude, value in (("source", source, "not_inn", "inn"),
+                                        ("client", client, "no_bots", "bot")):
+        choice = q.get(field)
+        if choice and choice != "any":
+            where.append(expr + (" != ?" if choice == exclude else " = ?"))
+            params.append(value if choice == exclude else choice)
+
+    prefix = q.get("prefix")
+    if prefix:
+        # No LIKE wildcard interpretation. Compare encoded and literal filenames.
+        escaped = encode_path(prefix)
+        where.append("(instr(path,?)=1 OR instr(path,?)=1)")
+        params.extend((prefix, escaped))
+    text = (q.get("search") or "").strip()
+    if text:
+        where.append("(instr(lower(title),lower(?))>0 OR instr(lower(path),lower(?))>0"
+                     " OR instr(lower(path),lower(?))>0 OR instr(post_id,?)>0)")
+        params.extend((text, text, encode_path(text), text))
+    fields = (activity + " AS activity," + private + " AS is_private," + source + " AS source_kind,"
+              + client + " AS client")
+    return fields, failed, source
 
 
 def read_report(db, q, out):
@@ -126,12 +192,19 @@ def read_report(db, q, out):
         # B147. Older servers have no column. NULL also marks pre-migration records.
         columns = {row[1] for row in db.execute("PRAGMA table_info(visit_log)")}
         referrer = "coalesce(referrer,'legacy')" if "referrer" in columns else "'legacy'"
+        if "source_kind" in columns and "referrer" in columns:
+            # Old direct records have no fetch metadata. Group them separately
+            # so selecting one source applies precisely the count in its row.
+            referrer = ("CASE WHEN source_kind IS NULL AND referrer='direct' THEN 'unattributed'"
+                        " ELSE coalesce(referrer,'legacy') END")
         if q.get("referrer") is not None:
             where.append(referrer + " = ?")
             params.append(q["referrer"])
+        detail, failed, source_kind = activity_filters(columns, q, where, params, referrer)
         source = " FROM visit_log" + (" WHERE " + " AND ".join(where) if where else "")
         totals = ("count(*) AS events,count(DISTINCT ip) AS visitors,"
-                  "coalesce(sum(kind != 'unlock'),0) AS views,"
+                  "coalesce(sum(kind != 'unlock' AND NOT " + failed + "),0) AS views,"
+                  "coalesce(sum(" + failed + "),0) AS failures,"
                   "coalesce(sum(kind IN ('post','unlock')),0) AS reads")
         out.update(db.execute("SELECT " + totals + source, params).fetchone())
         out["countries"] = rows(db, "SELECT country,country_code,count(*) AS views" + source
@@ -165,7 +238,7 @@ def read_report(db, q, out):
         out["points"] = points[:MAX_POINTS]
         if group == "events":
             query = ("SELECT id,visited_at,ip,country,region,city,path,title,kind,"
-                     + referrer + " AS referrer" + source)
+                     + referrer + " AS referrer, " + detail + source)
             order = "visited_at DESC,id DESC"
         else:
             # The latest visit supplies the label for a grouping. Use one MAX on the monotone id.
@@ -173,7 +246,8 @@ def read_report(db, q, out):
                 "addresses": ("ip,country,region,city,path,title", "ip"),
                 "pages": ("path,title", "path"),
                 "locations": ("country,region,city", "country,region,city"),
-                "referrers": (referrer + " AS referrer", referrer),
+                "referrers": (referrer + " AS referrer," + source_kind + " AS source_kind",
+                              referrer + "," + source_kind),
             }[group]
             query = ("SELECT " + fields + ",visited_at,max(id) AS latest," + totals
                      + source + " GROUP BY " + keys)
@@ -190,7 +264,7 @@ def report(args):
     cfg, q = args["config"], args["query"]
     out = dict(available=False, tracking=cfg["enabled"], details=cfg["details"], geo=cfg["geo"],
                map_auto=cfg["map_auto"], destination=None,
-               has_history=False, all_views=0, all_reads=0, views=0, reads=0, visitors=0, events=0,
+               has_history=False, all_views=0, all_reads=0, views=0, reads=0, visitors=0, events=0, failures=0,
                total=0, page=0, page_size=PAGE_SIZE, countries=[], places=[], points=[], rows=[], truncated_map=False)
     if not cfg.get("database"):
         return out

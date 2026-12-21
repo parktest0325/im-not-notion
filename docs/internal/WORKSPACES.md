@@ -226,9 +226,18 @@ python tests/windows_capabilities.py
 
 [알림 설정 탭](../../src/notifications/NotificationPanel.svelte)은 `notifications` 기능이 있는 innk에서만 열립니다. [draft · preview · validate](../../src/notifications/model.ts)는 서버의 예시 값으로 문구를 한 번만 치환합니다. 저장된 주소와 토큰은 읽지 않습니다. `Ctrl+S`와 저장 버튼은 같은 `submit`을 실행합니다. 테스트는 별도 확인 후 현재 입력을 한 번 전송합니다.
 
-`notification_settings` 명령은 [notification_service::run](../../src-tauri/src/services/notification_service.rs)과 [manage](../../src-tauri/src/services/notifications.py)를 통해 사이트 폴더에 일회용 요청을 기록하고 관리 포트에는 ID만 보냅니다. 로컬과 SSH가 같은 요청을 사용합니다. [서버](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b151.md)는 `revision`이 일치할 때만 저장하고 채널 설정에서 비밀값을 제외한 응답을 돌려줍니다. 설정이 충돌하면 서버 값을 다시 읽습니다. 로그인 정보나 메시지 초안을 INN 설정에 저장하지 않습니다.
+`notification_settings` 명령은 [notification_service::run](../../src-tauri/src/services/notification_service.rs)과 [manage](../../src-tauri/src/services/owner_request.py)를 통해 사이트 폴더에 일회용 요청을 기록하고 관리 포트에는 ID만 보냅니다. 로컬과 SSH가 같은 요청을 사용합니다. [서버](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b151.md)는 `revision`이 일치할 때만 저장하고 채널 설정에서 비밀값을 제외한 응답을 돌려줍니다. 설정이 충돌하면 서버 값을 다시 읽습니다. 로그인 정보나 메시지 초안을 INN 설정에 저장하지 않습니다.
 
 `npm test`에서 [양식과 자격 증명](../../tests/notifications.test.mjs)을 검증합니다. Windows에서는 `python tests/windows_notifications.py <innk.exe> <themes>`로 [실제 앱과 DB 없는 임시 서버](../../tests/windows_notifications.py)의 저장, 사용 중지, 삭제, 테스트 취소, 좁은 화면과 Hugo 전환을 확인합니다.
+
+## B152–B154 · 알림 규칙과 방문 활동
+
+- [RuleFields](../../src/activity/RuleFields.svelte)를 [RuleEditor](../../src/notifications/RuleEditor.svelte)와 [ActivityControls](../../src/visits/ActivityControls.svelte)가 함께 씁니다. [fromQuery · toQuery](../../src/activity/filters.ts)는 활동, 범위, 유입, 프로그램 분류와 경로 시작만 변환합니다. `visitRule`은 현재 작업 공간 메모리에만 남습니다. `NotificationPanel.importRule`에서 가져온 뒤 사용자가 저장할 때만 변경 요청을 보냅니다. `defaults.rule_limit`가 없는 서버에는 기존 이벤트 선택을 보여 줍니다.
+- [TopBar.openPage](../../src/topbar/TopBar.svelte)에서 `prepare_site_visit`을 호출합니다. [prepare_visit](../../src-tauri/src/services/visitor_service.rs)과 알림 명령은 [site_query::owner](../../src-tauri/src/services/site_query.rs)를 공유합니다. [도우미](../../src-tauri/src/services/owner_request.py)는 `open_page`를 사이트별 일회용 파일로 보내며 응답에서 읽은 UUID만 브라우저 주소에 붙입니다. 실패하면 원래 주소를 엽니다. 표식은 인증이나 보호 글 접근 권한에 사용하지 않습니다.
+- [VisitorPanel.load](../../src/visits/VisitorPanel.svelte)가 `VisitQuery`를 보내면 사이트에서 [activity_filters · read_report](../../src-tauri/src/services/visitor_report.py)가 같은 조건으로 숫자, 지도, 그룹과 페이지를 조회합니다. [ActivityTable](../../src/visits/ActivityTable.svelte)은 실패와 본문 열람, 출처, 요청 당시 공개 여부를 구분합니다. 실패 행은 `kind=locked`와 `activity=password_failed`를 함께 가지며 조회 수에 더하지 않습니다. 이전 데이터에는 확인할 수 있는 항목만 표시합니다.
+
+`npm test`와 `python tests/test_visits.py`로 [필터와 구버전 DB](../../tests/test_visits.py)를 검사합니다. Windows에서는 `python tests/windows_activity.py <innk.exe> <themes>`로 [실제 INN, Chrome과 임시 서버](../../tests/windows_activity.py)의 일회용 주소, 한글 글 경로, 재시도, 화면 폭, 검색, 집계와 알림 이동을 확인합니다.
+
 
 ## B150 · 대한민국 행정구역 확대
 

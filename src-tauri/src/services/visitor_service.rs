@@ -6,6 +6,22 @@ use serde_json::json;
 use std::net::IpAddr;
 const REPORT: &str = include_str!("visitor_report.py");
 
+// B153. Only an opaque ID can be returned. Never launch a URL supplied by a server.
+pub fn prepare_visit(workspace: &Workspace, path: String) -> Result<String> {
+    ensure!(
+        workspace.info.capabilities.visitor_stats,
+        "innk 연결을 확인하세요."
+    );
+    ensure!(
+        path.starts_with('/') && path.len() <= 4096,
+        "글 주소를 확인하세요."
+    );
+    let report = super::site_query::owner(workspace, json!({"kind":"open_page", "path":path}))?;
+    let ticket = report["ticket"].as_str().context("열기 표식이 없습니다.")?;
+    let id = uuid::Uuid::parse_str(ticket).context("열기 표식을 확인하세요.")?;
+    Ok(id.to_string())
+}
+
 pub fn report(workspace: &Workspace, mut query: VisitQuery) -> Result<VisitReport> {
     let settings = workspace.visit_settings()?;
     ensure!(
@@ -20,6 +36,12 @@ pub fn report(workspace: &Workspace, mut query: VisitQuery) -> Result<VisitRepor
             .to_string();
     }
     for value in [
+        &query.activity,
+        &query.scope,
+        &query.source,
+        &query.client,
+        &query.prefix,
+        &query.search,
         &query.path,
         &query.country,
         &query.region,

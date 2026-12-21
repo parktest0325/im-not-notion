@@ -26,6 +26,8 @@ export function serverTools(id: string) {
   }
 
   return {
+    // B153. The server receives only a local pathname, never the browser address.
+    prepareVisit: (path: string) => call<string>("prepare_site_visit", { path }),
     // B151. Fields containing secrets are write-only and belong to the current server.
     notifications: (action: NotificationAction) => call<NotificationReport | {sent: true}>("notification_settings", { action }),
     community: (action: CommunityAction) => call<CommunityReport>("community", { action }),

@@ -74,7 +74,9 @@ Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](htt
 
 [국가별 지도와 지역 상세](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b146.md)에서 나라를 선택하면 지역 경계와 도시별 출발점이 펼쳐집니다. 세계 지도에서는 국가별 대표점 하나를 사용합니다. [유입 경로](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b147.md)를 누르면 외부 사이트, 내부 이동, 직접 방문이나 출처 미상, 이전 기록을 구분해 볼 수 있습니다.
 
-innk에 연결한 뒤 왼쪽 **[알림 설정](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b151.md)**을 열면 텔레그램과 HTTPS 웹훅을 등록할 수 있습니다. 보호 글이나 비공개 글을 열 때 받을 문구와 JSON을 직접 작성하고 미리보기로 확인하세요. **알림 사용**을 켜고 저장하면 즉시 적용되며 INN을 종료해도 innk가 전송합니다. 테스트 전송은 실제 수신처로 예시 한 건을 보냅니다.
+**방문 통계 → [방문 기록](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b154.md)**에서 잠금 화면, 비밀번호 실패, 인증 수단별 열람과 일반 방문을 구분합니다. **본문 열람 전체 → 비공개 글 → INN 제외**를 고르면 [사이트 보기로 연 방문](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b153.md)을 빼고 비공개 본문 열람을 확인할 수 있습니다. **조건으로 알림 만들기**를 누르면 같은 조건으로 알림을 편집할 수 있습니다. 이 단계에서 자동으로 저장하거나 발송하지 않습니다.
+
+innk에 연결한 뒤 왼쪽 **[알림 설정](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b151.md)**을 열면 텔레그램과 HTTPS 웹훅을 등록할 수 있습니다. [활동과 범위, 유입, 접속 유형과 경로](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b152.md)를 조합하고 메시지와 JSON을 직접 작성하세요. **알림 사용**을 켜고 저장하면 즉시 적용되며 INN을 종료해도 innk가 전송합니다. 테스트 전송은 실제 수신처로 예시 한 건을 보냅니다.
 
 [대한민국 상세 지도](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b150.md)에서 도시를 선택하고 구역을 누르거나 휠로 확대하면 읍·면·동 경계까지 볼 수 있습니다. 구역에 마우스를 올려 전체 지명을 확인하세요. 지도 자료는 앱에 포함되며 아래쪽 **SGIS / vuski**에서 [출처와 이용 조건](src/visits/korea/README.md)을 확인할 수 있습니다.
 

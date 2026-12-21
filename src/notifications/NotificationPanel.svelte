@@ -3,16 +3,18 @@
   import { onMount, onDestroy } from "svelte";
   import { Plus, RefreshCw, Save, Send, Trash2, Webhook, Check } from "lucide-svelte";
   import ConfirmModal from "../component/ConfirmModal.svelte";
+  import { describeRule } from "../activity/filters";
+  import RuleEditor from "./RuleEditor.svelte";
   import TemplateInput from "./TemplateInput.svelte";
   import { session } from "../workspace/session";
   import { describe } from "../workspace/api";
-  import { draft, events, preset, preview, validate, type Action, type Channel, type ChannelKind,
+  import { draft, events, example, examples, rulesError, preset, preview, validate, type Action, type Channel, type ChannelKind,
     type Draft, type ReadEvent, type Report } from "./model";
 
-  const { site, tools, tabs } = session();
+  const { site, tools, tabs, visitRule } = session();
   const { active } = tabs;
   const host = site.site_url?.replace(/^https?:\/\//, "").replace(/\/$/, "") || "innk";
-  const options = Object.keys(events) as ReadEvent[];
+  const options:ReadEvent[] = ["protected_read", "private_read"];
   type Prompt = {title:string; message:string; label:string; action:()=>void; danger?:boolean};
   let pending: Prompt | null = null;
   let data: Report | undefined;
@@ -25,18 +27,29 @@
   let closed = false;
   let scroll: HTMLDivElement;
 
+  $: if ($active === "notifications" && $visitRule && scroll) scroll.scrollTop = 0;
   $: saved = data?.channels.find(c => c.id === current?.id);
   $: dirty = !!current && JSON.stringify(current) !== initial;
-  $: sample = data && current ? preview(current, data.samples[event]) : undefined;
+  $: available = current ? examples(current) : [];
+  $: if (available.length && !available.includes(event)) event = available[0];
+  $: issue = current?.rules && rulesError(current.rules);
+  $: sample = data && current && available.includes(event) && data.samples[event]
+    ? preview(current, example(current, data, event)) : undefined;
   $: limited = data && data.channels.length >= data.defaults.limit;
   $: editing = !saved && !!data?.channels.length;
-  $: if (current && current.events.length && !current.events.includes(event)) event = current.events[0];
+  function importRule(append:boolean) {
+    if (!current?.rules || !$visitRule) return;
+    current.rules = append ? [...current.rules, $visitRule] : [$visitRule];
+    event = examples(current)[0] ?? event;
+    $visitRule = null;
+    error = notice = "";
+  }
 
   function display(report:Report, source:Channel | ChannelKind) {
     data = report;
     current = draft(report, source);
     initial = JSON.stringify(current);
-    event = current.events[0];
+    event = examples(current)[0] ?? "protected_read";
     error = notice = "";
     if (scroll) scroll.scrollTop = 0;
   }
@@ -149,6 +162,22 @@
               on:click={() => select("webhook")}><Plus size={14}/>웹훅</button>
           {:else}<small>최대 {data.defaults.limit}개</small>{/if}
         </nav>
+        {#if $visitRule}
+          <div class="suggested">
+            <strong>방문 기록에서 가져온 조건</strong>
+            <p>{describeRule($visitRule)}</p>
+            <div class="actions">
+              {#if current.rules}
+                <button class="action" disabled={busy} on:click={()=>importRule(false)}>이 조건만 사용</button>
+                <button class="action" disabled={busy || current.rules.length >= (data.defaults.rule_limit ?? 8)}
+                  on:click={()=>importRule(true)}>기존 규칙에 추가</button>
+              {:else}
+                <p>규칙을 사용하려면 innk 서버를 업데이트하세요.</p>
+              {/if}
+              <button class="link" on:click={()=> $visitRule = null}>닫기</button>
+            </div>
+          </div>
+        {/if}
         <fieldset disabled={busy} on:input={() => { notice = error = ""; }}>
           <div class="title">
             {#if current.target.kind === "telegram"}<Send size={16}/>{:else}<Webhook size={17}/>{/if}
@@ -192,22 +221,27 @@
                 <p>공개 HTTPS 주소로 JSON을 POST합니다. 주소를 변경하면 인증 토큰도 다시 입력하세요.</p>
               {/if}
               <div class="rule">
-                <h3>알림을 받을 때</h3>
-                {#each options as kind}
-                  <label class="check"><input type="checkbox" value={kind} bind:group={current.events}/>{events[kind]}</label>
-                {/each}
-                <p>본문을 열었을 때만 보냅니다. 잠금 화면과 잘못된 비밀번호 입력은 제외합니다.</p>
+                {#if current.rules}
+                  <RuleEditor bind:rules={current.rules} limit={data.defaults.rule_limit ?? 8}/>
+                  {#if issue}<p role="alert">{issue}</p>{/if}
+                {:else}
+                  <h3>알림을 받을 때</h3>
+                  {#each options as kind}
+                    <label class="check"><input type="checkbox" value={kind} bind:group={current.events}/>{events[kind]}</label>
+                  {/each}
+                  <p>이 서버는 본문 열람 알림을 지원합니다. 추가 규칙은 innk 업데이트 후 사용할 수 있습니다.</p>
+                {/if}
                 <label class="check"><input type="checkbox" bind:checked={current.include_title}/>글 제목 포함</label>
                 <p>{current.include_title ? "비공개 제목도 선택한 수신처에 전달될 수 있습니다." : "제목 변수는 빈 값으로 전송됩니다."}</p>
               </div>
               <p class="security">인증 정보는 서버에 저장합니다. 메시지와 본문 양식에는 비밀값을 넣지 마세요.</p>
             </div>
             <div class="stack">
-              <TemplateInput bind:value={current.message} includeTitle={current.include_title}>
+              <TemplateInput bind:value={current.message} includeTitle={current.include_title} rules={!!current.rules}>
                 <button class="link" on:click={() => {if (current && data) current.message = data.defaults.message;}}>기본 양식</button>
               </TemplateInput>
               {#if current.target.kind === "webhook"}
-                <TemplateInput json bind:value={current.target.body} includeTitle={current.include_title}>
+                <TemplateInput json bind:value={current.target.body} includeTitle={current.include_title} rules={!!current.rules}>
                   <select aria-label="JSON 양식 선택" on:change={e => applyPreset(e.currentTarget)}>
                     <option value="">양식 선택</option>
                     <option value="default">기본 JSON</option>
@@ -220,8 +254,8 @@
                 <div class="line">
                   <h3>미리보기</h3>
                   <select aria-label="미리보기 이벤트" bind:value={event}>
-                    {#each options as kind}
-                      <option value={kind} disabled={!!current.events.length && !current.events.includes(kind)}>{events[kind]}</option>
+                    {#each available as kind}
+                      <option value={kind}>{events[kind]}</option>
                     {/each}
                   </select>
                 </div>
@@ -241,8 +275,8 @@
           <button class="icon danger" aria-label="알림 채널 삭제" title="채널 삭제" disabled={busy} on:click={remove}><Trash2 size={15}/></button>
         {/if}
         <div class="actions">
-          <button disabled={busy || !!sample?.error} class="action" on:click={() => submit(true)}><Send size={14}/>테스트 전송</button>
-          <button disabled={busy || !dirty || !!sample?.error} class="action btn-primary" on:click={() => submit()}><Save size={14}/>저장</button>
+          <button disabled={busy || !!issue || !sample || !!sample.error} class="action" on:click={() => submit(true)}><Send size={14}/>테스트 전송</button>
+          <button disabled={busy || !dirty || !!issue || !sample || !!sample.error} class="action btn-primary" on:click={() => submit()}><Save size={14}/>저장</button>
         </div>
       </footer>
     {/if}
@@ -302,6 +336,9 @@
   .line { justify-content:space-between; flex-wrap:wrap; }
   .link { color:var(--accent-strong); font-size:12px; padding:3px 5px; }
   p { font-size:12px; color:var(--muted-fg); overflow-wrap:anywhere; line-height:1.6; }
+  .suggested { padding:10px 12px; margin-top:10px; border-left:2px solid var(--accent-color);
+    background:var(--accent-tint); display:grid; gap:6px; }
+  .suggested .actions { margin-left:0; }
   .security { border-left:2px solid var(--border-color); padding-left:10px; }
   pre { padding:11px 13px; border-left:2px solid var(--accent-color); border-radius:2px;
     background:var(--code-block-bg); white-space:pre-wrap; overflow-wrap:anywhere; max-height:240px;

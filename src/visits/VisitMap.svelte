@@ -106,7 +106,8 @@
     // B146/B147. New filters can move every point outside a previous manual zoom.
     // Paging and switching table columns should keep the current view.
     const key = JSON.stringify([filter.country, filter.region, filter.city, filter.ip,
-      filter.days, filter.path, filter.referrer, totals]);
+      filter.days, filter.path, filter.referrer, filter.activity, filter.scope,
+      filter.source, filter.client, filter.prefix, filter.search, totals]);
     if (key === lastFocus) return;
     lastFocus = key;
     expanded = selected = undefined;

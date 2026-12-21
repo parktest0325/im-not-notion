@@ -62,3 +62,13 @@ pub async fn notification_settings(
     })
     .await
 }
+
+// B153. An existing innk site connection can prepare an attribution-only redirect.
+#[tauri::command]
+pub async fn prepare_site_visit(state: Shared<'_>, id: String, path: String) -> Response<String> {
+    with_workspace(state, id, move |workspace| {
+        ServerTool::Visitors.check(workspace)?;
+        crate::services::visitor_service::prepare_visit(workspace, path)
+    })
+    .await
+}

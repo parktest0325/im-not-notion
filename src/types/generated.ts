@@ -334,6 +334,12 @@ export interface VisitQuery {
 	group: VisitGroup;
 	page: number;
 	days: number;
+	activity?: string;
+	scope?: string;
+	source?: string;
+	client?: string;
+	prefix?: string;
+	search?: string;
 	ip?: string;
 	path?: string;
 	referrer?: string;
@@ -343,6 +349,11 @@ export interface VisitQuery {
 }
 
 export interface VisitRow {
+	activity?: string;
+	is_private?: number;
+	source_kind?: string;
+	client?: string;
+	failures?: number;
 	ip?: string;
 	referrer?: string;
 	country?: string;
@@ -373,6 +384,7 @@ export interface VisitReport {
 	views: number;
 	reads: number;
 	events: number;
+	failures: number;
 	total: number;
 	page: number;
 	page_size: number;

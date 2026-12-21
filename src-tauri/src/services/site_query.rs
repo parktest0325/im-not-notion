@@ -1,9 +1,9 @@
 //! B74, B93. Resolve all site paths and execute a fixed helper on the workspace host.
 use super::{config_service::get_app_config, python::python, ssh_service};
 use crate::types::config::cms_config::SiteEngine;
-use anyhow::{ensure, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use im_not_notion::workspace::Workspace;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     io::Write,
     process::{Command, Stdio},
@@ -32,6 +32,27 @@ fn local_query(script: &'static str, payload: &Value) -> Result<String> {
     input?;
     ensure!(result.status.success(), "로컬 사이트와 설정을 확인하세요.");
     Ok(String::from_utf8(result.stdout)?)
+}
+
+// B151/B153. Both requests are scoped to the connected workspace and its
+// loopback management endpoint. A browser cannot submit a site path or port.
+pub(super) fn owner(workspace: &Workspace, action: Value) -> Result<Value> {
+    let (port, config) = workspace.management_endpoint()?;
+    let payload = json!({"port":port,"config":config,"action":action});
+    ensure!(
+        serde_json::to_vec(&payload)?.len() <= 64 * 1024,
+        "요청 크기를 줄여 주세요."
+    );
+    let raw = query(workspace, include_str!("owner_request.py"), payload).map_err(|_| {
+        anyhow::anyhow!(
+            "서버의 관리 요청을 처리하지 못했습니다. 서버 연결과 Python 3을 확인하세요."
+        )
+    })?;
+    let data: Value = serde_json::from_str(&raw).context("관리 응답을 읽지 못했습니다.")?;
+    if let Some(error) = data.get("error").and_then(Value::as_str) {
+        bail!("{}", error)
+    }
+    Ok(data)
 }
 
 pub(super) fn query(

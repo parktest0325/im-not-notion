@@ -169,6 +169,7 @@ class Editor:
         expect(button).to_have_attribute("data-hint", expected)
         expect(button).to_be_enabled()
         button.click()
+        self.page.wait_for_function("window.siteClicks.length > 0", timeout=10000)
         assert self.page.evaluate("window.siteClicks.splice(0)") == [expected], expected
 
     def field(self, label):

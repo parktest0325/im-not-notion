@@ -9,7 +9,7 @@
   import { session } from "../workspace/session";
   export let confirmClose: () => Promise<boolean>;
   export let saveMetadata: (change: (text: string) => string) => Promise<boolean>;
-  const { site, tree, current, busy, tabs: { active: tool } } = session();
+  const { site, tree, current, busy, tools, tabs: { active: tool } } = session();
   const { hidden_dir: hiddenDir, section_index: index, metadata_visibility: byField } = site.capabilities;
 
   // B48. During a tab switch neither the last document nor the homepage is the target.
@@ -17,12 +17,30 @@
   $: target = $relativeFilePath ? active?.page_url : site.site_url;
   $: fullFilePath.set((active?.hidden && hiddenDir ? "/" + hiddenDir : "") + $relativeFilePath);
 
+  // B153. Show/copy the original address. Only the browser launch uses a
+  // one-time redirect. Legacy servers can still open the original page.
+  let opening = false;
   async function openPage() {
-    if (!target) return;
+    if (!target || opening) return;
+    opening = true;
+    let address = target;
     try {
-      await open(target);
+      if (site.profile === "innk" && site.capabilities.visitor_stats && site.site_url) {
+        try {
+          const page = new URL(address);
+          if (page.origin !== new URL(site.site_url).origin || page.search || page.hash) throw Error();
+          const ticket = await tools.prepareVisit(page.pathname);
+          if (!/^[0-9a-f-]{36}$/.test(ticket)) throw Error();
+          address = new URL("/_inn/open/" + ticket, page.origin).href;
+        } catch {
+          addToast("INN 방문 표시를 사용할 수 없어 일반 주소로 엽니다.");
+        }
+      }
+      await open(address);
     } catch {
       addToast("사이트 주소를 열 수 없습니다.");
+    } finally {
+      opening = false;
     }
   }
 
@@ -59,7 +77,7 @@
     <slot name="protection" />
     {#if site.site_url}
       <button class="editor-icon" data-hint={target} aria-label="사이트 보기" aria-describedby="site-link-hint"
-        disabled={!target} on:click={openPage}>
+        disabled={!target || opening} on:click={openPage}>
         <ExternalLink size={16}/>
       </button>
       <span id="site-link-hint" hidden>{target}</span>

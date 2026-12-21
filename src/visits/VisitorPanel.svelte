@@ -8,6 +8,7 @@
   import VisitMap from "./VisitMap.svelte";
   import type { Location } from "./visitGeometry";
   import type { Coordinates } from "./mapGeometry";
+  import ActivityControls from "./ActivityControls.svelte";
   import VisitTable from "./VisitTable.svelte";
 
   const { tools, site } = session();
@@ -25,10 +26,12 @@
   let report: VisitReport | null = null;
   let correction: Coordinates | undefined;
   let search = "";
+  let mapOpen = true;
   let emphasis: Location | undefined;
   let busy = false;
   let error = "";
   let revision = 0;
+  let pending: VisitQuery | undefined;
   let tableAnchor: HTMLDivElement;
   $: lifetime = query.group === Group.Posts || query.group === Group.Regions;
   $: filtered = !!(query.ip || query.country || query.path || query.referrer);
@@ -40,6 +43,7 @@
 
   async function load(next: VisitQuery, scrollToRows = false) {
     const current = ++revision;
+    pending = next;
     busy = true;
     error = "";
     try {
@@ -56,11 +60,14 @@
     } catch (e) {
       if (current === revision) error = e instanceof Error ? e.message : String(e);
     } finally {
-      if (current === revision) busy = false;
+      if (current === revision) {
+        pending = undefined;
+        busy = false;
+      }
     }
   }
   function change(filter: Partial<VisitQuery>, scroll = false) {
-    load({ ...query, ...filter, page: 0 }, scroll);
+    load({ ...(pending || query), ...filter, page: 0 }, scroll);
   }
   function select(filter: Partial<VisitQuery>) {
     change({ ...filter, group: Group.Events });
@@ -86,6 +93,9 @@
       <h1>방문 통계</h1>
       <span class="host">{origin || "innk"}</span>
       <div class="buttons">
+        <button class="map-toggle" aria-expanded={mapOpen} on:click={()=> mapOpen=!mapOpen}>
+          {mapOpen ? "지도 접기" : "지도 펼치기"}
+        </button>
         <select aria-label="통계 기간" value={lifetime ? "lifetime" : String(query.days)}
           disabled={busy || !report?.available} on:change={e => period(e.currentTarget.value)}>
           <option value="1">최근 24시간</option>
@@ -118,7 +128,16 @@
           {#if !lifetime}<div><span>고유 IP</span><strong data-testid="unique-visitors">{fmt(report.visitors)}</strong></div>{/if}
           <div><span>{lifetime ? "누적 페이지 조회" : "페이지 조회"}</span><strong data-testid="page-views">{fmt(lifetime ? report.all_views : report.views)}</strong></div>
           <div><span>{lifetime ? "누적 본문 조회" : "본문 조회"}</span><strong data-testid="article-views">{fmt(lifetime ? report.all_reads : report.reads)}</strong></div>
+          {#if !lifetime}
+            <button class:has-failures={report.failures>0} disabled={busy} aria-label="비밀번호 실패 기록"
+              aria-pressed={query.activity==="password_failed"} title="비밀번호 실패 기록만 보기"
+              on:click={()=>change({group:Group.Events,activity:query.activity==="password_failed"?undefined:"password_failed"},true)}>
+              <span>비밀번호 실패</span>
+              <strong data-testid="password-failures">{fmt(report.failures)}</strong>
+            </button>
+          {/if}
         </div>
+        {#if mapOpen}
         <div class="geography">
           <VisitMap {report} {lifetime} {query} {emphasis} bind:correction selectRegion={filterCountry}/>
           <div class="locations">
@@ -154,6 +173,7 @@
             </p>
           </div>
         </div>
+        {/if}
         <div class="view" bind:this={tableAnchor}>
           <nav aria-label="통계 보기">
             {#each lifetime ? aggregates : groups as mode}
@@ -168,28 +188,30 @@
             </form>
           {/if}
         </div>
+        {#if !lifetime}
+          <ActivityControls query={pending || query} {busy} {change} reset={()=>load({...initial,days:query.days})}/>
+        {/if}
         {#if filtered}
           <div class="filters">
             {#if query.ip}<button on:click={() => change({ip:undefined})}>{query.ip}<X size={13}/></button>{/if}
             {#if region}<button on:click={() => change({country:undefined,region:undefined,city:undefined})}>{region}<X size={13}/></button>{/if}
             {#if query.referrer}<button on:click={() => change({referrer:undefined})}>유입 · {sourceName(query.referrer)}<X size={13}/></button>{/if}
             {#if query.path}<button on:click={() => change({path:undefined})}>{query.path}<X size={13}/></button>{/if}
-            <button class="reset" on:click={() => load({...initial,days:query.days})}>필터 초기화</button>
           </div>
         {/if}
         <VisitTable {query} {report} {select} turn={page => load({...query, page}, true)}/>
-        <aside>
-          {#if !lifetime}
-            고유 IP는 같은 IP를 한 번만 셉니다. 여러 명이 한 IP를 공유할 수 있습니다.
-            조회 기간을 바꿔도 기록은 삭제되지 않습니다.
-            시간은 이 기기 기준입니다.
-            {#if query.group === Group.Referrers || query.group === Group.Events}
-              유입 경로는 방문 직전의 사이트입니다. 브라우저가 출처를 보내지 않으면 직접 방문과 구분할 수 없습니다.
-              수집을 시작하기 전의 방문은 이전 기록으로 표시합니다.
+        <details>
+          <summary>집계 기준과 유입 경로 안내</summary>
+          <ul>
+            <li>시각은 이 기기 기준입니다. 기간을 바꿔도 저장된 기록은 유지됩니다.</li>
+            <li>페이지 조회에는 잠금 화면이 포함됩니다. 비밀번호 실패는 지도와 기록에만 반영합니다.</li>
+            {#if !lifetime}
+              <li>고유 IP는 중복을 제외한 주소 수입니다. 여러 사람이 같은 IP를 쓸 수 있습니다.</li>
+              <li>INN은 사이트 보기로 연 방문입니다. INN 제외 조건에는 출처가 확인되지 않은 방문도 포함됩니다.</li>
+              <li>자동화와 직접 실행은 추정값입니다. 과거에 수집하지 않은 항목은 이전 기록으로 표시합니다.</li>
             {/if}
-          {/if}
-          페이지 조회에는 잠금 화면이 포함됩니다. 본문 조회는 글을 열었을 때만 셉니다.
-        </aside>
+          </ul>
+        </details>
       </div>
     {/if}
   </div>
@@ -202,16 +224,23 @@
   header,.view,.filters { gap:10px; flex-wrap:wrap; }
   h1,h2,p { margin:0; }
   h1 { font-weight:600; font-size:18px; }
-  .host,.locations p,aside { color:var(--muted-fg); font-size:12px; }
+  .host,.locations p,details { color:var(--muted-fg); font-size:12px; }
+  summary { cursor:pointer; padding:6px 0; }
+  ul { padding-left:20px; margin:4px 0 10px; line-height:1.75; }
   .host { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; max-width:45%; }
   .buttons { margin-left:auto; gap:8px; }
   select,form { border:1px solid var(--input-border); background:var(--input-bg-color); color:var(--reverse-primary-color); border-radius:3px; font:inherit; }
   select { padding:4px 6px; }
   .notice { font-size:12px; margin-top:12px; background:var(--secondary-color); padding:8px 12px; border-left:2px solid var(--warning-color); }
   .pending { opacity:.7; pointer-events:none; }
-  .totals { display:grid; grid-template-columns:repeat(3, 1fr); margin:20px 0; }
+  .totals { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); margin:18px 0; }
+  .map-toggle,.totals button { color:inherit; font:inherit; border:0; padding:0; background:none; text-align:left; }
+  .map-toggle { padding:4px 8px; font-size:12px; color:var(--muted-fg); }
+  .map-toggle:hover,.totals button:hover span,.totals button[aria-pressed=true] span { color:var(--accent-strong); }
+  .totals button.has-failures strong { color:var(--error-color); }
+  .totals button:focus-visible,.map-toggle:focus-visible { outline:1px solid var(--accent-strong); }
   .totals.lifetime { grid-template-columns:repeat(2, 1fr); }
-  .totals > div { border-left:1px solid var(--border-color); display:flex; flex-direction:column; padding-left:clamp(10px,3cqi,40px); }
+  .totals > div,.totals > button { border-left:1px solid var(--border-color); display:flex; flex-direction:column; padding-left:clamp(10px,3cqi,40px); }
   .totals > div:first-child { border-left:0; padding-left:0; }
   .totals span { color:var(--muted-fg); font-size:12px; }
   strong { font-size:clamp(18px,3.3cqi,27px); font-variant-numeric:tabular-nums; line-height:1.3; font-weight:600; }
@@ -242,7 +271,10 @@
   form input { width:148px; padding:4px 8px; font:12px var(--font-ui); color:inherit; background:transparent; border:0; outline:none; }
   .filters { gap:5px; padding:3px 0 10px; }
   .filters button { background:var(--accent-tint); color:var(--accent-strong); font:12px var(--font-ui); border:0; gap:6px; padding:5px 8px; border-radius:3px; overflow-wrap:anywhere; }
-  .filters .reset { background:transparent; color:var(--muted-fg); }
+  @container (max-width:490px) {
+    .totals { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 0; }
+    .totals > div:nth-child(3) { padding-left:0; border-left:0; }
+  }
   @container (min-width:1020px) { .ranks { max-height:279px; } }
   @container (max-width:640px) {
     .geography { grid-template-columns:1fr; }

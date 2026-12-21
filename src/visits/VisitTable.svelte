@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { placeName, sourceName } from "./places";
+  import ActivityTable from "./ActivityTable.svelte";
+  import { placeName, originFilter, originName } from "./places";
   import { ChevronLeft, ChevronRight } from "lucide-svelte";
   import { VisitGroup as Group, type VisitQuery, type VisitReport } from "../types/generated";
   export let query: VisitQuery;
   export let report: VisitReport;
   export let select: (filter: Partial<VisitQuery>) => void;
   export let turn: (page: number) => void;
-  const kinds: Record<string, string> = { page: "페이지", post: "본문", locked: "잠금 화면", unlock: "보호글 열람" };
   const clock = new Intl.DateTimeFormat("ko-KR", {
     year:"numeric", month:"2-digit", day:"2-digit",
     hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23"
@@ -19,8 +19,8 @@
     try { return decodeURI(value); } catch { return value; }
   }
   $: group = query.group;
-  $: sources = group === Group.Events || group === Group.Referrers;
-  $: ip = group === Group.Events || group === Group.Addresses;
+  $: sources = group === Group.Referrers;
+  $: ip = group === Group.Addresses;
   $: area = ip || group === Group.Locations || group === Group.Regions;
   $: path = ip || group === Group.Pages || group === Group.Posts;
   $: total = group === Group.Regions || group === Group.Posts;
@@ -32,29 +32,28 @@
   }
 </script>
 
-<div class="visit-list" bind:this={table}>
+<div class="visit-list" class:events={group===Group.Events} bind:this={table}>
+  {#if group === Group.Events}
+    <ActivityTable rows={report.rows} {select}/>
+  {:else}
   <table>
     <thead>
       <tr>
-        {#if group === Group.Events}<th>방문 시각</th>{/if}
         {#if ip}<th>IP 주소</th>{/if}
         {#if area}<th>{group === Group.Addresses ? "최근 지역" : "접속 지역"}</th>{/if}
         {#if path}<th>{group === Group.Addresses ? "최근 페이지" : group === Group.Posts ? "글" : "페이지"}</th>{/if}
         {#if sources}<th>유입 경로</th>{/if}
-        {#if group === Group.Events}
-          <th>활동</th>
-        {:else if total}
+        {#if total}
           <th class="numeric">{group === Group.Posts ? "본문 조회" : "페이지 조회"}</th>
         {:else}
           {#if !ip}<th class="numeric">고유 IP</th>{/if}
-          <th class="numeric">페이지 조회</th><th class="numeric">본문 조회</th><th>마지막 방문</th>
+          <th class="numeric">페이지 조회</th><th class="numeric">본문 조회</th><th class="numeric">실패</th><th>마지막 방문</th>
         {/if}
       </tr>
     </thead>
     <tbody>
       {#each report.rows as row}
         <tr>
-          {#if group === Group.Events}<td class="date">{localDate(row.visited_at)}</td>{/if}
           {#if ip}
             <td class="ip"><button title={row.ip} on:click={() => select({ip:row.ip})}>{row.ip}</button></td>
           {/if}
@@ -81,18 +80,17 @@
           {/if}
           {#if sources}
             <td class="source">
-              <button aria-label={"유입 경로 필터 · " + sourceName(row.referrer)}
-                title={row.referrer?.includes("://") ? row.referrer : sourceName(row.referrer)}
-                on:click={() => select({referrer:row.referrer})}>{sourceName(row.referrer)}</button>
+              <button aria-label={"유입 경로 필터 · " + originName(row)}
+                title={row.referrer?.includes("://") ? row.referrer : originName(row)}
+                on:click={() => select(originFilter(row))}>{originName(row)}</button>
             </td>
           {/if}
-          {#if group === Group.Events}
-            <td class:locked={row.kind === "locked"} class="kind">{kinds[row.kind || ""] || row.kind}</td>
-          {:else if total}
+          {#if total}
             <td class="numeric">{format(row.views)}</td>
           {:else}
             {#if !ip}<td class="numeric">{format(row.visitors)}</td>{/if}
             <td class="numeric">{format(row.views)}</td><td class="numeric">{format(row.reads)}</td>
+            <td class="numeric" class:failed={!!row.failures}>{format(row.failures)}</td>
             <td class="date">{localDate(row.visited_at)}</td>
           {/if}
         </tr>
@@ -101,6 +99,7 @@
       {/each}
     </tbody>
   </table>
+  {/if}
 </div>
 <footer>
   <span>총 {format(report.total)}건</span>
@@ -113,6 +112,7 @@
 
 <style>
   .visit-list { display:block; overflow-x:auto; width:100%; }
+  .visit-list.events { overflow:visible; }
   table { width:100%; border-collapse:collapse; text-align:left; font-size:12px; font-variant-numeric:tabular-nums; }
   th, td { padding:9px 12px; border-bottom:1px solid var(--border-color); vertical-align:middle; }
   th { color:var(--muted-fg); background:var(--secondary-color); font-weight:500; white-space:nowrap; }
@@ -127,9 +127,9 @@
   small { font-family:var(--font-mono); font-size:11px; display:block; color:var(--muted-fg); margin-top:2px; }
   .ip { color:var(--accent-strong); font-family:var(--font-mono); min-width:104px; overflow-wrap:anywhere; }
   .numeric { text-align:right; }
-  .date, .kind { width:1%; white-space:nowrap; }
+  .date { width:1%; white-space:nowrap; }
   .date { color:var(--muted-fg); }
-  .locked { color:var(--warning-color); }
+  .failed { color:var(--error-color); }
   .blank { text-align:center; padding:24px 6px; color:var(--muted-fg); }
   footer { padding:10px 0; color:var(--muted-fg); display:flex; gap:8px; align-items:center; justify-content:end; min-height:28px; font-size:12px; }
   footer span:first-child { margin-right:auto; }

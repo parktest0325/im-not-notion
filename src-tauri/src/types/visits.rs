@@ -23,6 +23,13 @@ pub struct VisitQuery {
     pub group: VisitGroup,
     pub page: u32,
     pub days: u16,
+    // B154. Filter the entire selected range on the connected server.
+    pub activity: Option<String>,
+    pub scope: Option<String>,
+    pub source: Option<String>,
+    pub client: Option<String>,
+    pub prefix: Option<String>,
+    pub search: Option<String>,
     pub ip: Option<String>,
     pub path: Option<String>,
     pub referrer: Option<String>,
@@ -65,6 +72,12 @@ pub struct VisitPoint {
 #[typeshare]
 #[derive(Serialize, Deserialize)]
 pub struct VisitRow {
+    pub activity: Option<String>,
+    pub is_private: Option<u8>,
+    pub source_kind: Option<String>,
+    pub client: Option<String>,
+    #[typeshare(serialized_as = "Option<f64>")]
+    pub failures: Option<u64>,
     pub ip: Option<String>,
     pub referrer: Option<String>,
     pub country: Option<String>,
@@ -118,6 +131,8 @@ pub struct VisitReport {
     pub reads: u64,
     #[typeshare(serialized_as = "f64")]
     pub events: u64,
+    #[typeshare(serialized_as = "f64")]
+    pub failures: u64,
     #[typeshare(serialized_as = "f64")]
     pub total: u64,
     pub page: u32,

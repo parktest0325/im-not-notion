@@ -187,6 +187,87 @@ class VisitReports(unittest.TestCase):
         self.assertIsNone(self.report()["destination"])
         self.assertEqual(self.report()["events"], 36)
 
+    def test_b154_actions_filters_aggregation_and_legacy_gaps(self):
+        path = sample(self.root, empty=True)
+        with closing(sqlite3.connect(path)) as con:
+            for column in ["referrer TEXT", "activity TEXT", "is_private INTEGER",
+                           "source_kind TEXT", "client TEXT"]:
+                con.execute("ALTER TABLE visit_log ADD COLUMN " + column)
+            cases = [
+                ("post", "private_read", 1, "inn", "browser", "inn"),
+                ("post", "private_read", 1, "withheld", "browser", "direct"),
+                ("post", "private_read", 1, "external", "bot", "https://search.example"),
+                ("post", "public_read", 0, "direct", "browser", "direct"),
+                ("locked", "protected_view", 1, "internal", "browser", "internal"),
+                ("locked", "password_failed", 1, "missing", "unknown", "direct"),
+                ("unlock", "password_read", 1, "internal", "browser", "internal"),
+                ("unlock", "shared_read", 0, "external", "browser", "https://search.example"),
+                ("page", "page_view", None, "invalid", "other", "direct"),
+                ("post", None, None, None, None, "direct"),
+                ("unlock", None, None, None, None, None),
+            ]
+            for i, (kind, activity, private, source, client, referrer) in enumerate(cases):
+                url = "/blog/%ED%95%9C%EA%B8%80/a_b%7E/" if i < 3 else "/blog/notes/"
+                con.execute("""INSERT INTO visit_log VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (int(time.time()), "192.0.2." + str(i+1), "South Korea", "KR", "서울", "Seoul",
+                             37.56, 126.98, url, ENTRY, "한글 Rust" if i < 3 else "Title", kind,
+                             referrer, activity, private, source, client))
+            con.commit()
+        digest = hashlib.sha256(path.read_bytes()).digest()
+        view = self.report(days=1)
+        self.assertEqual((view["events"], view["views"], view["reads"], view["failures"]), (11, 7, 8, 1))
+        self.assertEqual([r["activity"] for r in view["rows"][:2]], ["protected_read", "read"])
+        self.assertIsNone(view["rows"][1]["is_private"])
+        self.assertEqual(self.report(activity="read")["events"], 8)
+        self.assertEqual(self.report(activity="protected_read")["events"], 3)
+        self.assertEqual(self.report(activity="protected_view")["events"], 1)
+        self.assertEqual(self.report(activity="article")["events"], 10)
+        self.assertEqual(self.report(scope="protected")["events"], 5)
+        self.assertEqual(self.report(scope="unprotected")["events"], 5)
+        self.assertEqual(self.report(scope="public")["events"], 2)
+        self.assertEqual(self.report(scope="private")["events"], 6)
+        self.assertEqual(self.report(client="no_bots")["events"], 10)
+        self.assertEqual(self.report(source="not_inn")["events"], 10)
+        self.assertEqual(self.report(client="bot")["events"], 1)
+        self.assertEqual(self.report(source="inn")["events"], 1)
+        self.assertEqual(self.report(search="rust")["events"], 3)
+        self.assertEqual(self.report(search="한글/a_b~")["events"], 3)
+        self.assertEqual(self.report(search="한글/a%b")["events"], 0)
+        self.assertEqual(self.report(search=ENTRY[3:15])["events"], 11)
+        self.assertEqual(self.report(search="' OR 1=1 --")["events"], 0)
+        self.assertEqual(self.report(prefix="/blog/_")["events"], 0)
+        self.assertEqual(self.report(prefix="/blog/%ED%95%9C")["events"], 3)
+        combined = dict(activity="private_read", source="not_inn", client="no_bots", scope="private",
+                        search="한글", prefix="/blog/한글/a_b~", country="South Korea")
+        self.assertEqual(self.report(**combined)["rows"][0]["ip"], "192.0.2.2")
+        for group in ["events", "pages", "addresses", "locations", "referrers"]:
+            data = self.report(group, **combined)
+            self.assertEqual((data["events"], data["total"], data["points"][0]["views"],
+                              data["places"][0]["views"], data["countries"][0]["views"]), (1, 1, 1, 1, 1))
+            failed = self.report(group, activity="password_failed")
+            self.assertEqual((failed["events"], failed["views"], failed["reads"], failed["failures"]), (1, 0, 0, 1))
+            if group != "events":
+                self.assertEqual(failed["rows"][0]["failures"], 1)
+        origins = self.report("referrers")
+        self.assertEqual({r["source_kind"] for r in origins["rows"]}, {
+            "legacy", "inn", "direct", "invalid", "internal", "external", "withheld", "missing", "unattributed"})
+        for row in origins["rows"]:
+            src = row["source_kind"]
+            match = (dict(referrer=row["referrer"]) if src in ("legacy", "external", "internal", "unattributed")
+                     else dict(source=src))
+            self.assertEqual(self.report(**match)["events"], row["events"])
+        self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), digest)
+
+    def test_b154_old_records_do_not_assume_visibility_or_source(self):
+        sample(self.root)
+        self.assertEqual(self.report(activity="public_read")["events"], 0)
+        self.assertEqual(self.report(scope="private")["events"], 0)
+        self.assertEqual(self.report(source="inn")["events"], 0)
+        self.assertEqual(self.report(activity="password_failed")["events"], 0)
+        self.assertEqual(self.report(activity="protected_read")["events"], 9)
+        old = self.report()["rows"][0]
+        self.assertEqual((old["source_kind"], old["client"], old["is_private"]), ("legacy", "legacy", None))
+
     def test_b74_legacy_statistics_and_missing_db(self):
         self.assertFalse(self.report()["available"])
         self.assertFalse((self.root / DATABASE).exists())

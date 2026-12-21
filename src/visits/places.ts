@@ -1,4 +1,6 @@
 // B74, B146. Keep the DB country as a filter key even with localized map labels.
+import { sources } from "../activity/filters";
+import type { VisitQuery, VisitRow } from "../types/generated";
 import countries from "./countries.json";
 import countryInfo from "./countryInfo.json";
 
@@ -51,7 +53,24 @@ export function placeName(place: { country?: string; region?: string; city?: str
 // B147. Direct navigation and a browser withholding its source cannot be separated.
 export function sourceName(key?: string) {
   if (!key || key === "legacy") return "이전 기록";
+  if (key === "inn") return "INN";
   if (key === "internal") return "사이트 내부";
-  if (key === "direct") return "직접 / 출처 미상";
+  if (key === "direct" || key === "unattributed") return "직접 / 출처 미상";
   return key.replace(/^https:\/\//, "");
+}
+
+// B154. Preserve a specific external origin. For a known local source use
+// its portable filter so the same condition can become a notification.
+export function originName(row:VisitRow) {
+  const key = row.source_kind;
+  return key && ["direct","missing","invalid","withheld"].includes(key)
+    ? sources[key as keyof typeof sources] : sourceName(row.referrer);
+}
+
+export function originFilter(row:VisitRow):Partial<VisitQuery> {
+  const key = row.source_kind;
+  if (key && ["direct","missing","invalid","withheld","inn"].includes(key)) {
+    return {source:key,referrer:undefined};
+  }
+  return {referrer:row.referrer};
 }
