@@ -128,6 +128,12 @@ def activity_filters(columns, q, where, params, referrer):
             where.append(expr + (" != ?" if choice == exclude else " = ?"))
             params.append(value if choice == exclude else choice)
 
+    # B157. NULL on an older database means no recorded evidence. The named
+    # filter is applied before pagination, counters and geographic aggregation.
+    if q.get("client_name"):
+        where.append(column("client_name") + " = ?")
+        params.append(q["client_name"])
+
     prefix = q.get("prefix")
     if prefix:
         # No LIKE wildcard interpretation. Compare encoded and literal filenames.
@@ -140,7 +146,8 @@ def activity_filters(columns, q, where, params, referrer):
                      " OR instr(lower(path),lower(?))>0 OR instr(post_id,?)>0)")
         params.extend((text, text, encode_path(text), text))
     fields = (activity + " AS activity," + private + " AS is_private," + source + " AS source_kind,"
-              + client + " AS client")
+              + client + " AS client," + column("client_name") + " AS client_name,"
+              + column("client_match") + " AS client_match")
     return fields, failed, source
 
 

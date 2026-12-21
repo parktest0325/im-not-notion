@@ -345,6 +345,7 @@ export interface VisitQuery {
 	scope?: string;
 	source?: string;
 	client?: string;
+	client_name?: string;
 	prefix?: string;
 	search?: string;
 	ip?: string;
@@ -360,6 +361,8 @@ export interface VisitRow {
 	is_private?: number;
 	source_kind?: string;
 	client?: string;
+	client_name?: string;
+	client_match?: string;
 	failures?: number;
 	ip?: string;
 	referrer?: string;

@@ -1,11 +1,20 @@
 <script lang="ts">
   // B154. A single visit, the action it produced and its source stay on one row.
+  import { Info } from "lucide-svelte";
   import { clients } from "../activity/filters";
   import { placeName, originName, originFilter } from "./places";
   import type { VisitQuery, VisitRow } from "../types/generated";
 
   export let rows: VisitRow[];
   export let select: (filter:Partial<VisitQuery>)=>void;
+  // B157. The server keeps one fixed signature per match. Older rows lack it.
+  let evidence: VisitRow | null = null;
+  $: if (evidence && !rows.includes(evidence)) evidence = null;
+  function reason(marker:string) {
+    if (marker === "bot") return "User-Agent가 “bot”으로 끝납니다.";
+    if (marker === "bot ") return "User-Agent에서 “bot” 뒤에 공백이 발견됐습니다.";
+    return "User-Agent에 “" + marker + "” 문자열이 있습니다.";
+  }
   const names:Record<string,string> = {
     page_view:"페이지 방문", protected_view:"잠금 화면", password_read:"비밀번호 열람",
     shared_read:"공유 권한 열람", password_failed:"비밀번호 실패", public_read:"일반 글 열람",
@@ -56,12 +65,40 @@
           <button class:owner={row.source_kind==="inn"} aria-label={"유입 경로 필터 · " + originName(row)}
             title={row.referrer?.includes("://") ? row.referrer : originName(row)} on:click={()=>select(originFilter(row))}>{originName(row)}</button>
           {#if row.client && row.client!=="legacy"}
-            <button class="secondary" class:bot={row.client==="bot"} on:click={()=>select({client:row.client})}>
-              {describeClient(row.client)}
-            </button>
+            <div class="client">
+              <button class="secondary" class:bot={row.client==="bot"} on:click={()=>select({client:row.client,client_name:undefined})}>
+                {describeClient(row.client)}
+              </button>
+              {#if row.client==="bot" && row.client_match}
+                <button class="secondary why" aria-expanded={evidence===row}
+                  aria-label={"판단 근거 · " + (row.client_name || "프로그램 미확인")}
+                  title={reason(row.client_match)} on:click={()=>evidence=evidence===row ? null : row}>
+                  <Info size={12}/>근거
+                </button>
+              {/if}
+            </div>
+            {#if row.client==="bot"}
+              {#if row.client_name}
+                <button class="program" aria-label={"프로그램 필터 · " + row.client_name}
+                  title={row.client_name + " 기록만 보기"} on:click={()=>select({client_name:row.client_name})}>
+                  {row.client_name}
+                </button>
+              {:else}
+                <small>{row.client_match ? "프로그램 미확인" : "이전 기록 · 근거 없음"}</small>
+              {/if}
+            {/if}
           {/if}
         </td>
       </tr>
+      {#if evidence===row && row.client_match}
+        <tr class="evidence">
+          <td colspan="5">
+            <strong>{row.client_name || "프로그램 미확인"}</strong>
+            {reason(row.client_match)}
+            <span>요청자가 바꿀 수 있는 값이라 실제 접속 주체와 다를 수 있습니다.</span>
+          </td>
+        </tr>
+      {/if}
     {:else}
       <tr><td colspan="5" class="blank">조건에 맞는 방문 기록이 없습니다.</td></tr>
     {/each}
@@ -90,6 +127,14 @@
   .page span { font-weight:500; }
   .source>button:first-child,.ip>button:first-child { color:var(--accent-strong); }
   .source .owner { font-weight:700; letter-spacing:.4px; }
+  .client,.why { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .why { gap:3px; flex-wrap:nowrap; }
+  .program { font-weight:500; }
+  .why[aria-expanded="true"] { color:var(--accent-strong); }
+  .evidence { background:var(--secondary-color); }
+  .evidence td { line-height:1.65; overflow-wrap:anywhere; }
+  .evidence strong { margin-right:6px; }
+  .evidence span { display:inline; color:var(--muted-fg); white-space:normal; }
   .secondary.bot { color:var(--warning-color); }
   .private { color:var(--accent-strong); }
   .event { font-size:11.5px; color:var(--muted-fg); padding:2px 6px; border-radius:3px;
@@ -108,11 +153,14 @@
     tr { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:7px 14px;
       border-bottom:1px solid var(--border-color); padding:12px 4px; }
     td { padding:0; border:0; }
-    .page,.blank { grid-column:1/-1; }
+    .page,.blank,.evidence td { grid-column:1/-1; }
+    .client { justify-content:flex-end; }
+    .client button { margin-left:0; }
+    .source small { text-align:right; }
     .time { align-self:center; }
     .time small { display:inline; margin-left:8px; }
     .kind { display:flex; gap:5px; align-items:center; justify-content:flex-end; }
-    .source button { margin-left:auto; text-align:right; }
+    .source>button { margin-left:auto; text-align:right; }
   }
   @container (max-width:400px) {
     .time small { display:block; margin:0; }

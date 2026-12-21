@@ -40,6 +40,7 @@ pub fn report(workspace: &Workspace, mut query: VisitQuery) -> Result<VisitRepor
         &query.scope,
         &query.source,
         &query.client,
+        &query.client_name,
         &query.prefix,
         &query.search,
         &query.path,

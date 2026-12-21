@@ -20,14 +20,16 @@
   }
   $: value = fromQuery(query);
   $: issue = ruleError(value);
-  $: partial = !!(query.ip || query.path || query.country || query.referrer || query.search);
+  $: partial = !!(query.ip || query.path || query.country || query.referrer || query.search || query.client_name);
   $: filtered = hasRule(query) || partial;
   function clear() {
     search = "";
     reset();
   }
   function update(next:Rule) {
-    change(toQuery(next));
+    const filter = toQuery(next);
+    if (next.client !== value.client) filter.client_name = undefined;
+    change(filter);
   }
   function transfer() {
     $visitRule = {...value};
@@ -48,7 +50,7 @@
     {#if filtered}<button disabled={busy} class="reset" on:click={clear}>필터 초기화</button>{/if}
     {#if site.capabilities.notifications}
       <button class="alert" disabled={busy || !!issue || partial}
-        title={partial ? "IP, 지역, 개별 출처, 페이지와 검색어 필터를 해제한 뒤 사용하세요." : "위의 조건을 알림 설정으로 가져갑니다. 자동 저장하거나 전송하지 않습니다."}
+        title={partial ? "프로그램, IP, 지역, 개별 출처, 페이지와 검색어 필터를 해제한 뒤 사용하세요." : "위의 조건을 알림 설정으로 가져갑니다. 자동 저장하거나 전송하지 않습니다."}
         on:click={transfer}><BellPlus size={14}/>조건으로 알림 만들기</button>
     {/if}
   </div>

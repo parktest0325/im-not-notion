@@ -189,6 +189,55 @@ def exercise(ui, tab, root, base, screenshots):
     expect(panel).to_be_visible()
     button("필터 초기화").click()
     expect(table).to_contain_text("연구 기록")
+    # B157. Use the real HTTP recorder and simulate one pre-update bot row.
+    for agent in ("curl/8.9", "GPTBot/32", "Mozilla/5.0 Googlebot/2.1", "kakaotalk-scrap/123"):
+        with urlopen(Request(base + "/blog/post/", headers={"User-Agent": agent})) as result:
+            assert result.status == 200
+    with closing(sqlite3.connect(root / "data/blog.sqlite3")) as db:
+        db.execute("UPDATE visit_log SET client_name=NULL,client_match=NULL WHERE client_name='curl'")
+        db.commit()
+    label("기록 접속 유형").select_option("bot")
+    counts(5, 5, 5, 0)
+    for text in ["프로그램 미확인", "Googlebot", "GPTBot", "카카오톡 미리보기", "이전 기록 · 근거 없음"]:
+        expect(table).to_contain_text(text)
+    expect(table).not_to_contain_text("kakaotalk-scrap/123")
+    why = button("판단 근거 · 카카오톡 미리보기")
+    why.click()
+    expect(why).to_have_attribute("aria-expanded", "true")
+    expect(table).to_contain_text("User-Agent에 “kakaotalk-scrap”")
+    expect(table).not_to_contain_text("kakaotalk-scrap/123")
+    expect(table).to_contain_text("실제 접속 주체와 다를 수 있습니다")
+    capture("b157-automation")
+    for width in (880, 520, 420):
+        page.set_viewport_size(dict(width=width, height=760))
+        page.wait_for_timeout(100)
+        assert panel.evaluate("e=>e.scrollWidth <= e.clientWidth+1"), width
+        expect(why).to_be_visible()
+        if width == 520:
+            capture("b157-narrow")
+    page.set_viewport_size(dict(width=1440, height=960))
+    button("판단 근거 · 프로그램 미확인").click()
+    expect(why).to_have_attribute("aria-expanded", "false")
+    expect(table).to_contain_text("User-Agent에 “bot/”")
+    button("프로그램 필터 · Googlebot").click()
+    counts(1, 1, 1, 0)
+    expect(table).not_to_contain_text("User-Agent")
+    expect(table).to_contain_text("Googlebot")
+    expect(button("조건으로 알림 만들기")).to_be_disabled()
+    button("프로그램 필터 해제 · Googlebot").click()
+    counts(5, 5, 5, 0)
+    expect(button("조건으로 알림 만들기")).to_be_enabled()
+    button("프로그램 필터 · 카카오톡 미리보기").click()
+    counts(1, 1, 1, 0)
+    label("기록 활동").select_option("public_read")
+    expect(panel).to_have_attribute("aria-busy", "false")
+    expect(button("프로그램 필터 해제 · 카카오톡 미리보기")).to_be_visible()
+    label("기록 접속 유형").select_option("no_bots")
+    expect(button("프로그램 필터 해제 · 카카오톡 미리보기")).to_have_count(0)
+    counts(1, 1, 1, 0)
+    expect(table).to_contain_text("네트워크 실험")
+    expect(table).not_to_contain_text("자동화 추정")
+    assert not (root / "data/notifications.json").exists()
     assert not errors, errors
 
 
@@ -221,7 +270,7 @@ def check(innk, themes, binary=BINARY, screenshots=None):
         finally:
             proc.terminate()
             proc.wait(timeout=8)
-    print("B152/B153/B154 OK", binary)
+    print("B152/B153/B154/B156/B157 OK", binary)
 
 
 if __name__ == "__main__":

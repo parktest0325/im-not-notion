@@ -236,6 +236,12 @@ python tests/windows_capabilities.py
 - [TopBar.openPage](../../src/topbar/TopBar.svelte)에서 `prepare_site_visit`을 호출합니다. [prepare_visit](../../src-tauri/src/services/visitor_service.rs)과 알림 명령은 [site_query::owner](../../src-tauri/src/services/site_query.rs)를 공유합니다. [도우미](../../src-tauri/src/services/owner_request.py)는 `open_page`를 사이트별 일회용 파일로 보내며 응답에서 읽은 UUID만 브라우저 주소에 붙입니다. 실패하면 원래 주소를 엽니다. 표식은 인증이나 보호 글 접근 권한에 사용하지 않습니다.
 - [VisitorPanel.load](../../src/visits/VisitorPanel.svelte)가 `VisitQuery`를 보내면 사이트에서 [activity_filters · read_report](../../src-tauri/src/services/visitor_report.py)가 같은 조건으로 숫자, 지도, 그룹과 페이지를 조회합니다. [ActivityTable](../../src/visits/ActivityTable.svelte)은 실패와 본문 열람, 출처, 요청 당시 공개 여부를 구분합니다. 실패 행은 `kind=locked`와 `activity=password_failed`를 함께 가지며 조회 수에 더하지 않습니다. 이전 데이터에는 확인할 수 있는 항목만 표시합니다.
 
+## B157 · 자동화 판별 근거와 프로그램 필터
+
+[innk의 분류기](https://git.dongkim.dev/blog/innk/-/blob/master/src/activity/agent.rs)가 기록한 `client_name`과 `client_match`를 [VisitRow](../../src-tauri/src/types/visits.rs)의 선택 필드로 읽습니다. [ActivityTable.reason](../../src/visits/ActivityTable.svelte)은 이름, 일반 표식과 과거 기록을 구분합니다. INN은 IP나 현재 설정으로 과거의 프로그램을 추정하지 않습니다.
+
+프로그램 이름을 누르면 [VisitorPanel.select](../../src/visits/VisitorPanel.svelte)가 `VisitQuery.client_name`을 보냅니다. [activity_filters](../../src-tauri/src/services/visitor_report.py)는 로컬과 SSH에서 같은 SQLite 매개변수로 이름을 정확히 비교합니다. 열이 없으면 `NULL`로 취급합니다. 접속 유형을 변경하면 [ActivityControls.update](../../src/visits/ActivityControls.svelte)가 이름을 지웁니다. 이름은 조회 전용이라 선택 중에는 알림 조건으로 가져올 수 없습니다.
+
 `npm test`와 `python tests/test_visits.py`로 [필터와 구버전 DB](../../tests/test_visits.py)를 검사합니다. Windows에서는 `python tests/windows_activity.py <innk.exe> <themes>`로 [실제 INN, Chrome과 임시 서버](../../tests/windows_activity.py)의 일회용 주소, 한글 글 경로, 재시도, 화면 폭, 검색, 집계와 알림 이동을 확인합니다.
 
 

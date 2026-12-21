@@ -37,7 +37,7 @@
   let pending: VisitQuery | undefined;
   let tableAnchor: HTMLDivElement;
   $: lifetime = query.group === Group.Posts || query.group === Group.Regions;
-  $: filtered = !!(query.ip || query.country || query.path || query.referrer);
+  $: filtered = !!(query.ip || query.country || query.path || query.referrer || query.client_name);
   $: ranks = query.country ? report?.places ?? []
     : [...(report?.countries ?? [])].sort((a, b) => b.views - a.views);
   $: max = ranks[0]?.views || 1;
@@ -196,6 +196,11 @@
         {/if}
         {#if filtered}
           <div class="filters">
+            {#if query.client_name}
+              <button aria-label={"프로그램 필터 해제 · " + query.client_name} on:click={() => change({client_name:undefined})}>
+                프로그램 · {query.client_name}<X size={13}/>
+              </button>
+            {/if}
             {#if query.ip}<button on:click={() => change({ip:undefined})}>{query.ip}<X size={13}/></button>{/if}
             {#if region}<button on:click={() => change({country:undefined,region:undefined,city:undefined})}>{region}<X size={13}/></button>{/if}
             {#if query.referrer}<button on:click={() => change({referrer:undefined})}>유입 · {sourceName(query.referrer)}<X size={13}/></button>{/if}
@@ -211,7 +216,8 @@
             {#if !lifetime}
               <li>고유 IP는 중복을 제외한 주소 수입니다. 여러 사람이 같은 IP를 쓸 수 있습니다.</li>
               <li>INN은 사이트 보기로 연 방문입니다. INN 제외 조건에는 출처가 확인되지 않은 방문도 포함됩니다.</li>
-              <li>자동화와 직접 실행은 추정값입니다. 과거에 수집하지 않은 항목은 이전 기록으로 표시합니다.</li>
+              <li>자동화 추정은 요청의 User-Agent에 포함된 문자열을 기준으로 합니다. 프로그램 이름을 누르면 같은 프로그램의 기록을 모아 보고, 근거를 누르면 일치한 문자열을 확인할 수 있습니다.</li>
+              <li>User-Agent는 요청자가 바꿀 수 있습니다. 프로그램과 직접 실행은 추정값이며, 예전에 수집하지 않은 정보는 복원하지 않습니다.</li>
             {/if}
           </ul>
         </details>

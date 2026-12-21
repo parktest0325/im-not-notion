@@ -28,6 +28,8 @@ pub struct VisitQuery {
     pub scope: Option<String>,
     pub source: Option<String>,
     pub client: Option<String>,
+    // B157. Exact server-supplied program label, independent of the coarse type.
+    pub client_name: Option<String>,
     pub prefix: Option<String>,
     pub search: Option<String>,
     pub ip: Option<String>,
@@ -76,6 +78,8 @@ pub struct VisitRow {
     pub is_private: Option<u8>,
     pub source_kind: Option<String>,
     pub client: Option<String>,
+    pub client_name: Option<String>,
+    pub client_match: Option<String>,
     #[typeshare(serialized_as = "Option<f64>")]
     pub failures: Option<u64>,
     pub ip: Option<String>,

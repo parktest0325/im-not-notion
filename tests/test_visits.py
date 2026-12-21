@@ -268,6 +268,46 @@ class VisitReports(unittest.TestCase):
         old = self.report()["rows"][0]
         self.assertEqual((old["source_kind"], old["client"], old["is_private"]), ("legacy", "legacy", None))
 
+    def test_b157_program_evidence_legacy_columns_and_filtered_totals(self):
+        path = sample(self.root)
+        with closing(sqlite3.connect(path)) as con:
+            con.executescript("""
+                ALTER TABLE visit_log ADD COLUMN client TEXT;
+                UPDATE visit_log SET client='bot' WHERE id IN (1,2,3,4,7,31);
+            """)
+        older = self.report(client="bot")
+        self.assertEqual(older["events"], 6)
+        self.assertTrue(all(r["client_name"] is None and r["client_match"] is None for r in older["rows"]))
+        self.assertEqual(self.report(client_name="Googlebot")["events"], 0)
+        with closing(sqlite3.connect(path)) as con:
+            con.executescript("""
+                ALTER TABLE visit_log ADD COLUMN client_name TEXT;
+                ALTER TABLE visit_log ADD COLUMN client_match TEXT;
+                UPDATE visit_log SET client_match='Googlebot',client_name='Googlebot' WHERE id IN (1,7,31);
+                UPDATE visit_log SET client_match='kakaotalk-scrap',client_name='카카오톡 미리보기' WHERE id=2;
+                UPDATE visit_log SET client_match='bot/' WHERE id=3;
+            """)
+        digest = hashlib.sha256(path.read_bytes()).digest()
+        bots = self.report(client="bot")
+        self.assertEqual(bots["events"], 6)
+        evidence = {r["id"]: (r["client_name"], r["client_match"]) for r in bots["rows"]}
+        self.assertEqual(evidence[1], ("Googlebot", "Googlebot"))
+        self.assertEqual(evidence[2], ("카카오톡 미리보기", "kakaotalk-scrap"))
+        self.assertEqual(evidence[3], (None, "bot/"))
+        self.assertEqual(evidence[4], (None, None))
+        for group in ("events", "pages", "addresses", "locations", "referrers"):
+            result = self.report(group, days=1, client_name="Googlebot", country="South Korea")
+            self.assertEqual((result["events"], result["visitors"], result["views"], result["reads"]),
+                             (2, 1, 2, 1))
+            for field in ("points", "places", "countries"):
+                self.assertEqual([point["views"] for point in result[field]], [2])
+        self.assertEqual(self.report(client_name="Googlebot")["events"], 3)
+        self.assertEqual(self.report(client_name="카카오톡 미리보기")["events"], 1)
+        self.assertEqual(self.report(client_name="Googlebot", client="no_bots")["events"], 0)
+        self.assertEqual(self.report(client_name="Googlebot%")["events"], 0)
+        self.assertEqual(self.report(client_name="' OR 1=1 --")["events"], 0)
+        self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), digest)
+
     def test_b156_legacy_path_uses_declared_roots(self):
         sample(self.root, legacy=True)
         root = self.root / "content"
