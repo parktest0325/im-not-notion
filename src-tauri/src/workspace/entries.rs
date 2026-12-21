@@ -113,7 +113,8 @@ impl Workspace {
                 let dest = join(&new, &name);
                 if kind == Kind::Directory {
                     pending.push((path, dest));
-                } else if name.ends_with(".md") {
+                } else if name.ends_with(".md") && !self.is_folder_index(&name) {
+                    // B161. A directory rename already carries its settings intact.
                     self.engine.path(&path, false)?;
                     self.engine.validate_move(&path, &dest)?;
                     self.check_new_path(&dest)?;
@@ -141,7 +142,22 @@ impl Workspace {
             let bundle = entries
                 .iter()
                 .any(|(n, k)| n == "index.md" && *k == Kind::File);
+            // B162. Delete a restrictive policy only after all descendants.
+            // The plan is reversed before execution.
+            if !images
+                && self.info.capabilities.folder_settings
+                && entries
+                    .iter()
+                    .any(|(n, k)| self.is_folder_index(n) && *k == Kind::File)
+            {
+                let index = self.full(&join(&folder, "_index.md"));
+                super::profile::folder_visibility(&self.store.read(&index)?)?;
+                plan.push((index, Kind::File));
+            }
             for (name, kind) in entries {
+                if !images && kind == Kind::File && self.is_folder_index(&name) {
+                    continue;
+                }
                 validate(&name)?;
                 let path = join(&folder, &name);
                 if kind == Kind::Directory {

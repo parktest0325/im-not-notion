@@ -1,6 +1,6 @@
 import type { DocumentChanges } from "../content/documentChanges";
 import { invoke } from "@tauri-apps/api/core";
-import type { WorkspaceDocument, FileSystemNode, WorkspaceError, WorkspaceSave, WorkspaceInfo, WorkspaceMatch } from "../types/generated";
+import type { FolderDocument, WorkspaceDocument, FileSystemNode, WorkspaceError, WorkspaceSave, WorkspaceInfo, WorkspaceMatch } from "../types/generated";
 
 export function describe(error: unknown): string {
   if (typeof error === "object" && error && "message" in error) return String(error.message);
@@ -16,6 +16,10 @@ export function workspaceApi({ id }: WorkspaceInfo) {
   return {
     // B54. The server resolves folders or registered sections after checking the ID.
     list: (directory: string) => invoke<FileSystemNode[]>("workspace_list", { id, directory }),
+    // B161. A folder document never enters article history or autosave.
+    folder: (directory: string) => invoke<FolderDocument>("workspace_folder", { id, directory }),
+    saveFolder: (directory: string, revision: string, text: string) =>
+      invoke<void>("workspace_save_folder", { id, directory, revision, text }),
     connected: () => invoke<boolean>("check_connection", { id }),
     setHidden: (path: string, state: boolean) => invoke<void>("toggle_hidden_file", { id, path, state }),
     syncPastedRefs: (filePath: string, pastedText: string) =>

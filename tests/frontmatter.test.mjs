@@ -514,3 +514,22 @@ test("B95 retries failures and bounds cache by encoded length and entry count", 
   assert.equal(get("a"), "a");
   assert.ok(cache.source("other.md", "a") instanceof Promise);
 });
+
+// B161, B162. Folder settings have a separate schema and default visibility.
+test("innk folder settings preserve aliases, comments, CRLF and notes", async () => {
+  const { newFolder, folderValues, saveFolderValues, folderScope } = await vite.ssrLoadModule("/src/workspace/folderProperties.ts");
+  const source = "\uFEFF---\r\n# Name\r\ntitle: OS\r\naliases: [Old/Section]\r\nweight: 2 # earlier\r\n---\r\nNotes\r\n";
+  const values = folderValues(source);
+  assert.deepEqual(values, { title: "OS", description: "", visibility: "public", weight: 2 });
+  const changed = saveFolderValues(source, { ...values, weight: -2, description: "커널과 장치", visibility: "private" });
+  assert.equal(changed, source.replace("2 #", "-2 #").replace("---\r\nNotes", 'visibility: "private"\r\ndescription: "커널과 장치"\r\n---\r\nNotes'));
+  assert.equal(folderValues(changed).visibility, "private");
+  assert.equal(folderScope("private", "public"),"private");
+  assert.equal(folderScope("draft", "private"),"draft");
+  assert.equal(folderScope("public", "draft"),"draft");
+  const fresh=saveFolderValues(newFolder,{ ...folderValues(newFolder), title: "개발 / Rust", weight: 0 });
+  assert.deepEqual(folderValues(fresh), { title: "개발 / Rust", description: "", visibility: "public", weight: 0 });
+  assert.equal(saveFolderValues(fresh, folderValues(newFolder)), newFolder);
+  assert.throws(() => saveFolderValues(newFolder, { ...values, weight: 2147483648 }));
+  assert.throws(() => folderValues("---\nvisibility: privat\n---\n"));
+});

@@ -18,7 +18,27 @@ pub(super) fn matches(table: &toml::Table) -> bool {
     table.contains_key("content_dir") || table.contains_key("post_password_hash")
 }
 
-pub(super) fn layout(path: &str, table: &toml::Table) -> Result<Layout> {
+// B161. Read the theme contract once per connection, never once per post.
+// Sites with no theme metadata keep their editable legacy category field.
+fn folder_navigation(store: &super::Store, config: &toml::Table) -> bool {
+    let Some(name) = config.get("theme").and_then(toml::Value::as_str) else {
+        return false;
+    };
+    if name.contains('/') || super::validate(name).is_err() {
+        return false;
+    }
+    let Ok(Some(raw)) = store.existing_text(&format!("themes/{name}/theme.toml")) else {
+        return false;
+    };
+    toml::from_str::<toml::Table>(raw.trim_start_matches('\u{feff}')).is_ok_and(|settings| {
+        settings
+            .get("folder_navigation")
+            .and_then(toml::Value::as_bool)
+            == Some(true)
+    })
+}
+
+pub(super) fn layout(store: &super::Store, path: &str, table: &toml::Table) -> Result<Layout> {
     let content = table
         .get("content_dir")
         .and_then(toml::Value::as_str)
@@ -36,6 +56,7 @@ pub(super) fn layout(path: &str, table: &toml::Table) -> Result<Layout> {
     Ok(Layout {
         engine: Box::new(InnkEngine {
             sections: sections::read(table)?,
+            folder_navigation: folder_navigation(store, table),
         }),
         content: read_dir(content)?,
         shared,
@@ -51,6 +72,7 @@ pub(super) fn layout(path: &str, table: &toml::Table) -> Result<Layout> {
 // B54. File, project and publication conventions belong to the engine.
 struct InnkEngine {
     sections: Vec<ContentSection>,
+    folder_navigation: bool,
 }
 
 impl InnkEngine {
@@ -78,6 +100,8 @@ impl BlogEngine for InnkEngine {
             image_syntax: super::ImageSyntax::Attributes,
             plugins: true,
             metadata_visibility: true,
+            folder_settings: true,
+            folder_navigation: self.folder_navigation,
             server_restart: true,
             visitor_stats: true,
             community: true,
@@ -90,7 +114,10 @@ impl BlogEngine for InnkEngine {
         use PostField::*;
         let mut fields = vec![Title, Date, Visibility, Protected, Tags, Description];
         if self.section(path).is_empty() {
-            fields.extend([Category, Series, SeriesOrder]);
+            if !self.folder_navigation {
+                fields.push(Category);
+            }
+            fields.extend([Series, SeriesOrder]);
         }
         fields.push(Id);
         fields
@@ -277,6 +304,52 @@ enum Visibility {
     Draft,
     Public,
     Private,
+}
+
+// B161, B162. Mirror innk::posts::folders::Settings. This document has no
+// article ID, password or body of its own. Do not normalize the input on read.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Folder {
+    title: Option<String>,
+    #[serde(rename = "description")]
+    _description: Option<String>,
+    #[serde(default, rename = "weight")]
+    _weight: i32,
+    #[serde(default = "public_folder")]
+    visibility: Visibility,
+    #[serde(default)]
+    aliases: Vec<String>,
+}
+
+fn public_folder() -> Visibility {
+    Visibility::Public
+}
+
+pub(crate) fn folder_visibility(text: &str) -> Result<&'static str> {
+    let (yaml, _) = frontmatter(text)?;
+    let folder: Folder = serde_yaml_ng::from_str(yaml)
+        .map_err(|_| anyhow::anyhow!("_index.md의 필드와 값을 확인하세요."))?;
+    if let Some(title) = folder.title {
+        ensure!(
+            !title.trim().is_empty() && !title.trim().chars().any(char::is_control),
+            "폴더 표시 이름을 확인하세요."
+        );
+    }
+    for path in folder.aliases {
+        ensure!(
+            !path.chars().any(char::is_control)
+                && path
+                    .split('/')
+                    .all(|s| !matches!(s.trim(), "" | "." | "..")),
+            "이전 카테고리 경로를 확인하세요."
+        );
+    }
+    Ok(match folder.visibility {
+        Visibility::Public => "public",
+        Visibility::Private => "private",
+        Visibility::Draft => "draft",
+    })
 }
 
 fn frontmatter(text: &str) -> Result<(&str, usize)> {

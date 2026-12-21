@@ -128,6 +128,8 @@ export interface WorkspaceCapabilities {
 	section_index?: string;
 	hidden_dir?: string;
 	metadata_visibility: boolean;
+	folder_settings: boolean;
+	folder_navigation: boolean;
 	sync_images: boolean;
 	image_syntax: ImageSyntax;
 	plugins: boolean;
@@ -144,6 +146,12 @@ export enum WorkspaceProfile {
 	Markdown = "markdown",
 	Hugo = "hugo",
 	Innk = "innk",
+}
+
+export interface FolderDocument {
+	text?: string;
+	revision: string;
+	inherited: string;
 }
 
 export interface WorkspaceInfo {

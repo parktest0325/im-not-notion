@@ -2,6 +2,7 @@
 //! to rediscover the profile or combine it with a transport.
 mod hugo;
 mod innk;
+pub(super) use innk::folder_visibility;
 mod markdown;
 pub use hugo::hugo_image_dir;
 
@@ -106,9 +107,9 @@ impl Layout {
         let table = toml::from_str::<toml::Table>(source.trim_start_matches('\u{feff}'))
             .map_err(|_| anyhow::anyhow!("{path} 설정의 TOML 형식을 확인하세요."))?;
         match profile {
-            Some(Innk) => innk::layout(path, &table),
+            Some(Innk) => innk::layout(store, path, &table),
             Some(Hugo) => hugo::layout(path, &table),
-            None if innk::matches(&table) => innk::layout(path, &table),
+            None if innk::matches(&table) => innk::layout(store, path, &table),
             None if hugo::matches(path, &table) => hugo::layout(path, &table),
             None => {
                 anyhow::bail!("연결할 사이트를 확인할 수 없습니다. 설정 파일 경로를 확인하세요.")
@@ -197,6 +198,9 @@ pub struct WorkspaceCapabilities {
     pub hidden_dir: Option<String>,
     // B69. The hide button updates a YAML field in this engine.
     pub metadata_visibility: bool,
+    // B161, B162. Read and edit folder metadata independently of article tabs.
+    pub folder_settings: bool,
+    pub folder_navigation: bool,
     pub sync_images: bool,
     pub image_syntax: ImageSyntax,
     pub plugins: bool,

@@ -8,7 +8,9 @@ use crate::services::{
 };
 use crate::types::plugin::HookEvent;
 use anyhow::{Context, Result};
-use im_not_notion::workspace::{Conflict, Workspace, WorkspaceDocument, WorkspaceMatch};
+use im_not_notion::workspace::{
+    Conflict, FolderDocument, Workspace, WorkspaceDocument, WorkspaceMatch,
+};
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
 use tauri::{command, State};
@@ -269,6 +271,30 @@ pub async fn workspace_read(
     path: String,
 ) -> Response<WorkspaceDocument> {
     with_workspace(state, id, move |w| w.read(&path)).await
+}
+
+// B161, B162. Only a directory is accepted. The workspace chooses the filename.
+#[command]
+pub async fn workspace_folder(
+    state: Shared<'_>,
+    id: String,
+    directory: String,
+) -> Response<FolderDocument> {
+    with_workspace(state, id, move |w| w.folder(&directory)).await
+}
+
+#[command]
+pub async fn workspace_save_folder(
+    state: Shared<'_>,
+    id: String,
+    directory: String,
+    revision: String,
+    text: String,
+) -> Response<()> {
+    with_workspace(state, id, move |w| {
+        w.save_folder(&directory, &revision, &text)
+    })
+    .await
 }
 
 // B79. Keep password hashing on a background thread in the desktop app.

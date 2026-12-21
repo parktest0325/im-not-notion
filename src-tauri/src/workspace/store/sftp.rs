@@ -10,6 +10,7 @@ use std::{
 pub(super) struct SftpStorage {
     sftp: Sftp,
     root: PathBuf,
+    session: Option<ssh2::Session>,
 }
 
 impl SftpStorage {
@@ -20,7 +21,16 @@ impl SftpStorage {
         );
         let root = sftp.realpath(Path::new(root))?;
         ensure!(sftp.stat(&root)?.is_dir(), "서버 폴더가 없습니다.");
-        Ok(Self { sftp, root })
+        Ok(Self {
+            sftp,
+            root,
+            session: None,
+        })
+    }
+
+    pub(super) fn with_session(mut self, session: ssh2::Session) -> Self {
+        self.session = Some(session);
+        self
     }
 
     pub(super) fn site_root(&self) -> Result<&str> {
@@ -85,6 +95,16 @@ impl Storage for SftpStorage {
 
     fn publish(&self, path: &str, bytes: &[u8], expected: Option<&str>) -> Result<()> {
         crate::sftp_file::write_checked(&self.sftp, &self.absolute(path), bytes, expected, 0o644)
+    }
+
+    fn publish_folder(&self, path: &str, bytes: &[u8], expected: Option<&str>) -> Result<()> {
+        crate::sftp_file::write_folder(
+            &self.sftp,
+            self.session.as_ref(),
+            &self.absolute(path),
+            bytes,
+            expected,
+        )
     }
 
     fn mkdir(&self, path: &str) -> Result<()> {

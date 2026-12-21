@@ -5,6 +5,7 @@ import errno
 import json
 import os
 import shutil
+import shlex
 import socket
 import subprocess
 import tempfile
@@ -21,6 +22,31 @@ class Account(paramiko.ServerInterface):
 
     def check_channel_request(self, kind, chanid):
         return paramiko.OPEN_SUCCEEDED if kind == "session" else paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
+
+
+# B162. Emulate only an atomic rename on the fixed, disposable test path.
+# No shell or system commands are executed by this fixture.
+def policy_account(root):
+    class PolicyAccount(Account):
+        def check_channel_exec_request(self, channel, command):
+            args = shlex.split(command.decode())
+            target = "/site/content/분류/_index.md"
+            if (len(args) != 5 or args[:3] != ["mv", "-fT", "--"] or args[4] != target
+                    or not args[3].startswith("/site/content/분류/.inn-")
+                    or Path(args[3]).parent != Path(target).parent):
+                return False
+
+            def complete():
+                channel.recv(1)
+                old, new = root / args[3].lstrip("/"), root / target.lstrip("/")
+                assert b"visibility: private" in new.read_bytes()
+                os.replace(old, new)
+                channel.send_exit_status(0)
+                channel.close()
+
+            threading.Thread(target=complete, daemon=True).start()
+            return True
+    return PolicyAccount
 
 
 def sftp_result(fn):
@@ -213,7 +239,7 @@ def main():
         first_server(repo, root)
         (root / "site/content").mkdir(parents=True)
         (root / "site/config.toml").write_text('content_dir = "content"\n', encoding="utf-8")
-        with fixture(root) as port:
+        with fixture(root, account=policy_account(root)) as port:
             subprocess.run(
                 ["cargo", "test", "--manifest-path", "src-tauri/Cargo.toml", "--locked",
                  "--test", "sftp", "--", "--ignored"],

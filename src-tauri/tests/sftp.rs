@@ -19,6 +19,27 @@ fn sftp_workspace() -> anyhow::Result<()> {
     // B46, B47. These operations run even on an SFTP-only server with no shell.
     assert!(site.info.remote);
     site.create_directory("분류")?;
+    // B162. SFTP-only v3 cannot replace a policy without a visibility gap.
+    // The read-only old policy stays in place if the capability is absent.
+    let original = "---\ntitle: 문서\nvisibility: private\n---\n";
+    let updated = original.replace("문서", "개발 기록");
+    site.save_folder("분류", &site.folder("분류")?.revision, original)?;
+    let checkpoint = site.folder("분류")?;
+    assert!(site
+        .save_folder("분류", &checkpoint.revision, &updated)
+        .is_err());
+    assert_eq!(site.folder("분류")?.text.as_deref(), Some(original));
+    let ssh = Workspace::open(
+        Store::ssh(session.clone(), "/site", false)?,
+        WorkspaceProfile::Innk,
+        None,
+    )?;
+    ssh.save_folder("분류", &checkpoint.revision, &updated)?;
+    assert_eq!(site.folder("분류")?.text.as_deref(), Some(updated.as_str()));
+    assert!(ssh
+        .save_folder("분류", &checkpoint.revision, original)
+        .is_err());
+    drop(ssh);
     let draft = site.create("분류/first.md", "첫 글")?;
     let body = draft
         .text
@@ -29,6 +50,10 @@ fn sftp_workspace() -> anyhow::Result<()> {
         draft.path
     );
     site.move_directory("분류", "문서/새 폴더")?;
+    assert_eq!(
+        site.folder("문서/새 폴더")?.text.as_deref(),
+        Some(updated.as_str())
+    );
     assert!(site
         .remove_entry("문서/새 폴더/first.md", false, Some("stale"))
         .is_err());

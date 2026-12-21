@@ -47,6 +47,10 @@ trait Storage: Send {
     fn read_file(&self, path: &str) -> Result<Vec<u8>>;
     fn post_state(&self, path: &str) -> Result<inn_agent::frontmatter::PostState>;
     fn publish(&self, path: &str, bytes: &[u8], expected: Option<&str>) -> Result<()>;
+    // B162. A folder policy must never be absent between two versions.
+    fn publish_folder(&self, path: &str, bytes: &[u8], expected: Option<&str>) -> Result<()> {
+        self.publish(path, bytes, expected)
+    }
     fn mkdir(&self, path: &str) -> Result<()>;
     fn remove(&self, path: &str, kind: Kind) -> Result<()>;
     fn rename(&self, from: &str, to: &str) -> Result<()>;
@@ -96,7 +100,7 @@ impl Store {
 
     // B53. Negotiate only at connection time and keep SFTP for ordinary files.
     pub fn ssh(session: ssh2::Session, root: &str, enabled: bool) -> Result<Self> {
-        let storage = SftpStorage::open(session.sftp()?, root)?;
+        let storage = SftpStorage::open(session.sftp()?, root)?.with_session(session.clone());
         let agent = if enabled && checked_kind(&storage, "inn-agent")? == Some(Kind::File) {
             Agent::connect(session, storage.site_root()?).ok()
         } else {
@@ -202,6 +206,22 @@ impl Store {
             self.prepare(path)?;
         }
         self.storage.publish(path, bytes, expected)
+    }
+
+    pub(super) fn write_folder(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        expected: Option<&str>,
+    ) -> Result<()> {
+        let (dir, name) = split(path);
+        ensure!(
+            name == "_index.md" && self.kind(dir)? == Some(Kind::Directory),
+            Conflict
+        );
+        let kind = self.kind(path)?;
+        ensure!(kind == expected.map(|_| Kind::File), Conflict);
+        self.storage.publish_folder(path, bytes, expected)
     }
 
     // B53. Check a cached document with a digest only when supported. Without

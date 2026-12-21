@@ -8,6 +8,7 @@ export interface Field {
   label: string;
   kind: Kind;
   hint?: string;
+  optionalTitle?: boolean;
 }
 
 // Hugo JSON headers have no delimiter. Find the end of the first object,
@@ -111,16 +112,21 @@ export function updateField(doc: Header, field: Field, input: string | boolean):
   const previous = map.get(key, true);
   const keyNode = map.items.find(pair => isScalar(pair.key) && pair.key.value === key)?.key;
   const uneditable = new Error("이 속성은 Markdown 원문에서 수정하세요. 다른 속성은 그대로 유지됩니다.");
-  if (input === String(valueOf(doc, field)) || input === valueOf(doc, field)) return start + yaml + tail;
+  const current = valueOf(doc, field);
+  if (current !== undefined && (input === String(current) || input === current)) return start + yaml + tail;
   let next: string | boolean | number | string[] = input;
   if (kind === "number" && input !== "") {
     next = Number(input);
-    if (!Number.isInteger(next) || next < 1 || next > 4294967295) throw new Error("순서는 1 이상의 정수로 입력하세요.");
+    if (key === "weight") {
+      if (!Number.isInteger(next) || next < -2147483648 || next > 2147483647) {
+        throw new Error("폴더 순서는 -2147483648부터 2147483647까지의 정수로 입력하세요.");
+      }
+    } else if (!Number.isInteger(next) || next < 1 || next > 4294967295) throw new Error("순서는 1 이상의 정수로 입력하세요.");
   }
   if (kind === "tags") {
     next = String(input).split(",").map(word => word.trim()).filter(Boolean);
   }
-  const clear = input === "" && key !== "title" && kind !== "tags";
+  const clear = input === "" && (key !== "title" || field.optionalTitle) && kind !== "tags";
   const serialized = JSON.stringify(next);
   let updated = yaml;
   if (!map.has(key)) {

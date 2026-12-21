@@ -64,6 +64,27 @@ fn render_sites() -> Result<()> {
         Some("http://127.0.0.1/blog/notes/guide/")
     );
     assert_eq!(moved.text.lines().nth(1), page.text.lines().nth(1));
+    // B161–B163. Save the same folder metadata as INN's folder dialog.
+    let notes = innk.folder("notes")?;
+    innk.save_folder(
+        "notes",
+        &notes.revision,
+        "---\ntitle: Folder notes\nweight: 3\nvisibility: public\n---\n",
+    )?;
+    let hidden = innk.create("concealed/child/note.md", "Unlisted by parent")?;
+    innk.save(
+        &hidden.path,
+        &hidden.revision,
+        hidden
+            .text
+            .replace("visibility: draft", "visibility: public")
+            + "FOLDER-PRIVATE-BODY",
+    )?;
+    innk.save_folder(
+        "concealed",
+        &innk.folder("concealed")?.revision,
+        "---\ntitle: Private subtree\nvisibility: private\n---\n",
+    )?;
     innk.create("draft.md", "INNK-DRAFT")?;
     // Exercise both kinds of protection with the public test fixture's password.
     let config: toml::Table =

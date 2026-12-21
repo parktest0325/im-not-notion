@@ -3,6 +3,8 @@ mod agent;
 mod assets;
 mod cache;
 mod entries;
+mod folders;
+pub use folders::FolderDocument;
 pub mod links;
 mod move_hugo;
 mod move_post;

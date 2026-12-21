@@ -59,9 +59,9 @@ use commands::{
     },
     workspace_command::{
         workspace_attach, workspace_close, workspace_create, workspace_discard_images,
-        workspace_hash_post_password, workspace_image, workspace_list, workspace_move,
-        workspace_open_server, workspace_read, workspace_remove, workspace_save, workspace_search,
-        workspace_sites, WorkspaceState,
+        workspace_folder, workspace_hash_post_password, workspace_image, workspace_list,
+        workspace_move, workspace_open_server, workspace_read, workspace_remove, workspace_save,
+        workspace_save_folder, workspace_search, workspace_sites, WorkspaceState,
     },
 };
 
@@ -109,6 +109,8 @@ fn main() -> Result<()> {
             workspace_open_server,
             workspace_close,
             workspace_list,
+            workspace_folder,
+            workspace_save_folder,
             workspace_search,
             workspace_remove,
             workspace_read,

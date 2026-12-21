@@ -44,7 +44,10 @@ impl Workspace {
                     stack.push(join(&dir, &name));
                 } else {
                     ensure!(
-                        !name.ends_with(".md") || (bundle && dir == folder && name == "index.md"),
+                        !name.ends_with(".md")
+                            || (bundle
+                                && dir == folder
+                                && (name == "index.md" || self.is_folder_index(&name))),
                         "다른 글이 들어 있는 폴더를 한 글과 함께 이동할 수 없습니다."
                     );
                 }

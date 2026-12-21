@@ -71,6 +71,66 @@ pub fn write_checked(
     expected: Option<&str>,
     default_mode: u32,
 ) -> Result<()> {
+    write(sftp, full, bytes, expected, default_mode, Replace::Ordinary)
+}
+
+// B162. SFTP v3 may reject atomic replacement. Moving an old _index.md
+// out of the way, even briefly, would remove its restrictions. Use a single
+// same-directory rename via the existing SSH session, or leave it untouched.
+enum Replace<'a> {
+    Ordinary,
+    Policy(Option<&'a ssh2::Session>),
+}
+
+pub(crate) fn write_folder(
+    sftp: &Sftp,
+    session: Option<&ssh2::Session>,
+    full: &Path,
+    bytes: &[u8],
+    expected: Option<&str>,
+) -> Result<()> {
+    write(sftp, full, bytes, expected, 0o600, Replace::Policy(session))
+}
+
+fn replace_policy(
+    sftp: &Sftp,
+    session: Option<&ssh2::Session>,
+    tmp: &Path,
+    full: &Path,
+    old: &str,
+) -> Result<()> {
+    fn quote(path: &Path) -> Result<String> {
+        let raw = path.to_str().context("UTF-8 경로가 필요합니다.")?;
+        ensure!(
+            raw.starts_with('/') && !raw.chars().any(char::is_control),
+            "폴더 경로를 확인하세요."
+        );
+        Ok(format!("'{}'", raw.replace('\'', "'\\''")))
+    }
+    let ssh = session.context("서버에서 폴더 설정을 한 번에 교체할 수 없습니다.")?;
+    let mut channel = ssh.channel_session()?;
+    channel.handle_extended_data(ssh2::ExtendedData::Ignore)?;
+    let command = format!("mv -fT -- {} {}", quote(tmp)?, quote(full)?);
+    check(sftp, full, Some(old))?;
+    channel.exec(&command)?;
+    channel.send_eof()?;
+    std::io::copy(&mut channel, &mut std::io::sink())?;
+    channel.wait_close()?;
+    ensure!(
+        channel.exit_status()? == 0,
+        "서버에서 폴더 설정을 교체하지 못했습니다."
+    );
+    Ok(())
+}
+
+fn write(
+    sftp: &Sftp,
+    full: &Path,
+    bytes: &[u8],
+    expected: Option<&str>,
+    default_mode: u32,
+    replace: Replace<'_>,
+) -> Result<()> {
     let tmp = sibling(full, "")?;
     let mode = if expected.is_some() {
         let stat = match sftp.lstat(full) {
@@ -97,7 +157,10 @@ pub fn write_checked(
         let flags = expected.is_none().then(RenameFlags::empty);
         if let Err(error) = sftp.rename(&tmp, full, flags) {
             if let (Some(old), ErrorCode::SFTP(4 | 8 | 11)) = (expected, error.code()) {
-                return replace_v3(sftp, &tmp, full, old);
+                return match replace {
+                    Replace::Ordinary => replace_v3(sftp, &tmp, full, old),
+                    Replace::Policy(session) => replace_policy(sftp, session, &tmp, full, old),
+                };
             }
             return Err(error).context("서버에서 임시 파일을 교체하지 못했습니다.");
         }

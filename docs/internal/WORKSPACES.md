@@ -372,3 +372,11 @@ Windows MSVC 빌드에서 [Cargo 설정](../../.cargo/config.toml)이 libssh2의
 4. [VisitorPanel](../../src/visits/VisitorPanel.svelte)이 목록 주소와 표시 이름을 매핑합니다. [누적 통계](../../src-tauri/src/services/visitor_report.py)는 기존 기록에 제목과 경로가 필요할 때 전달받은 폴더 목록을 사용합니다. 과거 방문 로그의 경로는 변경하지 않습니다.
 
 [워크스페이스 검사](../../src-tauri/tests/workspace.rs), [탐색기 검사](../../tests/content-tree.test.mjs), [실제 서버와 렌더링](../../src-tauri/tests/render_sites.rs), [Windows 로컬·SSH](../../tests/windows_sections.py), [사이트 보기와 활동 기록](../../tests/windows_activity.py)에서 검증합니다.
+
+## B161–B163 폴더 속성
+
+`Layout::resolve`가 사이트를 열 때 `innk::folder_navigation`으로 활성 테마만 한 번 읽어 글 속성의 `category` 표시 여부를 정합니다. [폴더 편집](../../src/workspace/FolderProperties.svelte)은 `folder_settings`가 있는 연결에서만 제공하고 기존 Hugo의 `section_index`와 분리합니다. `workspace_folder`와 `workspace_save_folder`가 [Workspace::folder와 save_folder](../../src-tauri/src/workspace/folders.rs)를 호출합니다.
+
+상위 공개 범위와 원본으로 만든 버전을 재검사하고 [설정 원문](../../src/workspace/folderProperties.ts)의 해당 값만 바꿉니다. `_index.md` 생성·교체에는 첨부나 글 ID 생성 처리가 들어가지 않습니다. SFTP v3에서 덮어쓰기가 거부되면 [replace_policy](../../src-tauri/src/sftp_file.rs)가 기존 SSH 세션의 `mv -fT`로 같은 폴더 안에서 교체합니다. 이것도 불가능하면 기존 문서를 옮기지 않고 중단합니다. 폴더 삭제 계획에서도 정책 파일을 하위 항목보다 늦게 제거합니다.
+
+`npm test`와 `cargo test --manifest-path src-tauri/Cargo.toml --locked --test workspace`에서 필드 보존, 이름 변경, 삭제, 잘못된 입력과 충돌을 확인합니다. `python tests/loopback_sftp.py`에서 원격 성공·실패를, `python tests/windows_folders.py`에서 실제 창을 검증합니다. 서버와의 호환성은 innk의 [check_workspace.py](https://git.dongkim.dev/blog/innk/-/blob/master/tools/check_workspace.py)로 확인합니다.

@@ -5,6 +5,7 @@
     import { childPath, parentPath, roots, filterTree, pathsWithParents } from "../workspace/contentTree";
     import { describe, relative } from "../workspace/api";
     import PathDialog from "../workspace/PathDialog.svelte";
+    import FolderProperties from "../workspace/FolderProperties.svelte";
     import SearchResults from "./SearchResults.svelte";
     import { groupByFile, type ResultGroup } from "./searchResults";
     import { Search, RefreshCw, File, Folder, FolderOpen, FilePlus, FolderPlus, FolderInput, ChevronsUpDown, ChevronsDownUp, ChevronRight, ChevronDown, Tags, X } from "lucide-svelte";
@@ -36,6 +37,13 @@
     $: if (searchView || !visible) resetSelection();
     $: multiple = ($selection?.size ?? 0) > 1;
     let dialog: PathDialog;
+    let folderPath = "";
+    function folderProperties() {
+        const node = $treeContextMenu;
+        treeContextMenu.set(null);
+        if (!node || !node.isDir || node.isSection || multiple || $busy) return;
+        folderPath = relative(node.path);
+    }
     let searchSeq = 0;
     let tagsSeq = 0;
     let lastChange = 0;
@@ -574,6 +582,9 @@
 </div>
 
 <PathDialog bind:this={dialog} />
+{#if folderPath}
+    <FolderProperties directory={folderPath} close={() => folderPath = ""} />
+{/if}
 
 <!-- 트리 우클릭 컨텍스트 메뉴 -->
 {#if $treeContextMenu}
@@ -593,6 +604,9 @@
         {#if $treeContextMenu.isDir && (!multiple || $treeContextMenu.isSection)}
             <button class="btn-plain hover-surface" on:click={() => menuCreate("File")}>{tree.createLabel(tree.sectionOf($treeContextMenu.path))}</button>
             <button class="btn-plain hover-surface" on:click={() => menuCreate("Directory")}>새 폴더</button>
+            {#if site.capabilities.folder_settings && !$treeContextMenu.isSection}
+                <button class="btn-plain hover-surface" on:click={folderProperties}>폴더 속성</button>
+            {/if}
         {/if}
         {#if !$treeContextMenu.isSection}
             {#if $treeContextMenu.isDir}<div class="border-t modal-divider"></div>{/if}

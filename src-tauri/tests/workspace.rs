@@ -924,6 +924,7 @@ fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::
             ]),
             plugins: true,
             metadata_visibility: true,
+            folder_settings: true,
             visitor_stats: true,
             community: true,
             notifications: true,
@@ -1302,6 +1303,145 @@ fn b156_invalid_config_does_not_silently_reclassify_content() -> anyhow::Result<
             .expect("invalid sections");
         assert!(error.to_string().contains("sections"));
         assert!(!error.to_string().contains("DoNotDisplayThis"));
+    }
+    Ok(())
+}
+
+// B161, B162. A folder setting must survive directory moves, and cannot become
+// an editable article or make a protected subtree disappear from the editor.
+#[test]
+fn b161_folder_index_follows_directory_without_becoming_an_article() -> anyhow::Result<()> {
+    let (root, editor) = site();
+    let base = root.path().join("articles");
+    let doc = editor.create("docs/rust/guide.md", "Guide")?;
+    let policy =
+        "---\ntitle: 체계\nvisibility: private\naliases: [Old/Path]\nweight: -1\n---\nNotes";
+    let folder = editor.folder("docs")?;
+    assert!(editor.info.capabilities.folder_settings);
+    assert!(folder.text.is_none());
+    assert_eq!(folder.inherited, "public");
+    assert!(!base.join("docs/_index.md").exists());
+    editor.save_folder("docs", &folder.revision, policy)?;
+    let leaf = editor.folder("docs/rust")?;
+    assert_eq!(leaf.inherited, "private");
+    editor.save_folder(
+        "docs/rust",
+        &leaf.revision,
+        "---\nvisibility: public\n---\n",
+    )?;
+    assert_eq!(editor.list("docs")?.len(), 1);
+    assert_eq!(editor.list("docs/rust")?.len(), 1);
+    assert!(editor.read("docs/_index.md").is_err());
+    assert!(editor
+        .create("docs/_index.md", "Must not be a post")
+        .is_err());
+    assert_eq!(editor.read("docs/rust/guide.md")?.text, doc.text);
+    editor.move_directory("docs", "new")?;
+    assert_eq!(editor.folder("new")?.text.as_deref(), Some(policy));
+    assert_eq!(editor.folder("new/rust")?.inherited, "private");
+    assert_eq!(editor.read("new/rust/guide.md")?.text, doc.text);
+    editor.move_directory("new/rust", "new/code")?;
+    editor.remove_entry("new/code/guide.md", false, Some(&doc.revision))?;
+    assert!(base.join("new/code/_index.md").is_file());
+    editor.remove_entry("new", true, None)?;
+    assert!(!base.join("new").exists());
+    Ok(())
+}
+
+#[test]
+fn b162_folder_conflicts_invalid_settings_and_inherited_visibility() -> anyhow::Result<()> {
+    let (root, editor) = site();
+    editor.create("a/b/note.md", "Note")?;
+    let base = root.path().join("articles");
+    let a = editor.folder("a")?;
+    let b = editor.folder("a/b")?;
+    for invalid in [
+        "---\nvisibility: privat\n---",
+        "---\nweight: 2147483648\n---",
+        "---\nfoo: false\n---",
+        "---\ntitle: ' '\n---",
+        "---\naliases: [a/../b]\n---",
+        "missing",
+    ] {
+        assert!(editor.save_folder("a", &a.revision, invalid).is_err());
+        assert!(!base.join("a/_index.md").exists());
+    }
+    let public = "---\nvisibility: public\n---\n";
+    editor.save_folder("a", &a.revision, "---\nvisibility: private\n---\n")?;
+    for (path, rev) in [("a", a.revision), ("a/b", b.revision)] {
+        assert!(editor
+            .save_folder(path, &rev, public)
+            .unwrap_err()
+            .is::<Conflict>());
+    }
+    let b = editor.folder("a/b")?;
+    editor.save_folder("a/b", &b.revision, public)?;
+    let b = editor.folder("a/b")?;
+    assert_eq!(b.inherited, "private");
+    fs::write(base.join("_index.md"), "---\nvisibility: draft\n---\n")?;
+    assert_eq!(editor.folder("a/b")?.inherited, "draft");
+    assert!(editor
+        .save_folder("a/b", &b.revision, public)
+        .unwrap_err()
+        .is::<Conflict>());
+    fs::write(base.join("a/b/_index.md"), "unexpected data")?;
+    assert!(editor.remove_entry("a", true, None).is_err());
+    assert!(base.join("a/b/note.md").is_file());
+    assert!(base.join("a/_index.md").is_file());
+    for path in [
+        "",
+        "/a",
+        "../a",
+        "a/..",
+        "a/b/note.md",
+        "_index.md",
+        "missing",
+        "a/file.assets",
+    ] {
+        assert!(editor.folder(path).is_err());
+    }
+    let plain = Workspace::open(Store::local(&base)?, Markdown, None)?;
+    assert!(plain.folder("a").is_err());
+    assert!(!plain.info.capabilities.folder_settings);
+    Ok(())
+}
+
+#[test]
+fn b161_bundle_folder_policy_moves_with_index() -> anyhow::Result<()> {
+    let (_dir, editor) = site();
+    let doc = editor.create("start/index.md", "Title")?;
+    let folder = editor.folder("start")?;
+    let policy = "---\nweight: 2\nvisibility: draft\n---\n";
+    editor.save_folder("start", &folder.revision, policy)?;
+    let moved = editor.move_post("start/index.md", &doc.revision, "other/index.md")?;
+    assert_eq!(moved.text, doc.text);
+    assert_eq!(editor.folder("other")?.text.as_deref(), Some(policy));
+    Ok(())
+}
+
+#[test]
+fn b161_theme_selects_folder_or_per_article_category() -> anyhow::Result<()> {
+    use im_not_notion::workspace::PostField;
+    let (root, _) = site();
+    let theme = root.path().join("themes/note");
+    fs::create_dir_all(&theme)?;
+    fs::write(
+        root.path().join("config.toml"),
+        "content_dir='articles'\ntheme='note'\n",
+    )?;
+    let original = "---\ntitle: Hello\ncategory: Old\nvisibility: public\n---\nBody";
+    fs::write(root.path().join("articles/hello.md"), original)?;
+    for mode in [true, false] {
+        fs::write(
+            theme.join("theme.toml"),
+            format!("folder_navigation={mode}"),
+        )?;
+        let editor = Workspace::open(Store::local(root.path())?, Innk, None)?;
+        let doc = editor.read("hello.md")?;
+        assert_eq!(editor.info.capabilities.folder_navigation, mode);
+        assert_eq!(doc.fields.contains(&PostField::Category), !mode);
+        assert!(doc.fields.contains(&PostField::Series));
+        assert_eq!(doc.text, original);
     }
     Ok(())
 }
