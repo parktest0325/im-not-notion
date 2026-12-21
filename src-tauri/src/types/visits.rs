@@ -79,7 +79,6 @@ pub struct VisitRow {
     pub source_kind: Option<String>,
     pub client: Option<String>,
     pub client_name: Option<String>,
-    pub client_match: Option<String>,
     #[typeshare(serialized_as = "Option<f64>")]
     pub failures: Option<u64>,
     pub ip: Option<String>,

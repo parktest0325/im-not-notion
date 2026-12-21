@@ -76,7 +76,7 @@ Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](htt
 
 **방문 통계 → [방문 기록](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b154.md)**에서 잠금 화면, 비밀번호 실패, 인증 수단별 열람과 일반 방문을 구분합니다. **본문 열람 전체 → 비공개 글 → INN 제외**를 고르면 [사이트 보기로 연 방문](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b153.md)을 빼고 비공개 본문 열람을 확인할 수 있습니다. **조건으로 알림 만들기**를 누르면 같은 조건으로 알림을 편집할 수 있습니다. 이 단계에서 자동으로 저장하거나 발송하지 않습니다.
 
-**방문 기록 → 접속 유형 → 자동화 추정**에서 [프로그램과 판별 근거](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b157.md)를 볼 수 있습니다. 이름을 누르면 해당 프로그램으로 추정한 기록만 남고 **근거**를 누르면 User-Agent에 일치한 문자열을 확인합니다. 업데이트 이전 기록에는 새 정보가 없습니다.
+**방문 기록 → 접속 유형 → 자동화 추정**에서 [프로그램 이름](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b157.md)을 누르면 해당 프로그램의 방문만 표시합니다. 이름을 알 수 없는 요청에는 **자동화 추정**만 표시합니다.
 
 innk에 연결한 뒤 왼쪽 **[알림 설정](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b151.md)**을 열면 텔레그램과 HTTPS 웹훅을 등록할 수 있습니다. [활동과 범위, 유입, 접속 유형과 경로](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b152.md)를 조합하고 메시지와 JSON을 직접 작성하세요. 창 아래에서 **방문 알림**을 켜고 저장하면 다음 방문부터 INN을 종료해도 innk가 전송합니다. 테스트 전송은 꺼진 상태에서도 실제 수신처로 예시 한 건을 보내며 방문 알림 설정은 바꾸지 않습니다.
 

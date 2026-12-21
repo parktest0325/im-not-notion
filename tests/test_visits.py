@@ -268,7 +268,7 @@ class VisitReports(unittest.TestCase):
         old = self.report()["rows"][0]
         self.assertEqual((old["source_kind"], old["client"], old["is_private"]), ("legacy", "legacy", None))
 
-    def test_b157_program_evidence_legacy_columns_and_filtered_totals(self):
+    def test_b157_program_names_legacy_columns_and_filtered_totals(self):
         path = sample(self.root)
         with closing(sqlite3.connect(path)) as con:
             con.executescript("""
@@ -277,7 +277,7 @@ class VisitReports(unittest.TestCase):
             """)
         older = self.report(client="bot")
         self.assertEqual(older["events"], 6)
-        self.assertTrue(all(r["client_name"] is None and r["client_match"] is None for r in older["rows"]))
+        self.assertTrue(all(r["client_name"] is None and "client_match" not in r for r in older["rows"]))
         self.assertEqual(self.report(client_name="Googlebot")["events"], 0)
         with closing(sqlite3.connect(path)) as con:
             con.executescript("""
@@ -290,11 +290,14 @@ class VisitReports(unittest.TestCase):
         digest = hashlib.sha256(path.read_bytes()).digest()
         bots = self.report(client="bot")
         self.assertEqual(bots["events"], 6)
-        evidence = {r["id"]: (r["client_name"], r["client_match"]) for r in bots["rows"]}
-        self.assertEqual(evidence[1], ("Googlebot", "Googlebot"))
-        self.assertEqual(evidence[2], ("카카오톡 미리보기", "kakaotalk-scrap"))
-        self.assertEqual(evidence[3], (None, "bot/"))
-        self.assertEqual(evidence[4], (None, None))
+        names = {r["id"]: r["client_name"] for r in bots["rows"]}
+        self.assertEqual(names[1], "Googlebot")
+        self.assertEqual(names[2], "카카오톡 미리보기")
+        self.assertIsNone(names[3])
+        self.assertIsNone(names[4])
+        # An upgraded DB may have an unused column. The report omits it entirely.
+        self.assertTrue(all("client_match" not in row for row in bots["rows"]))
+        self.assertNotIn("kakaotalk-scrap", json.dumps(bots))
         for group in ("events", "pages", "addresses", "locations", "referrers"):
             result = self.report(group, days=1, client_name="Googlebot", country="South Korea")
             self.assertEqual((result["events"], result["visitors"], result["views"], result["reads"]),

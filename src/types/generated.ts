@@ -362,7 +362,6 @@ export interface VisitRow {
 	source_kind?: string;
 	client?: string;
 	client_name?: string;
-	client_match?: string;
 	failures?: number;
 	ip?: string;
 	referrer?: string;
