@@ -43,6 +43,10 @@ percent-encoding = "2"
 argon2 = "0.6"
 pulldown-cmark = { version = "0.13", default-features = false }
 
+# B76. Keep the embedded debug app separate from Cargo test and Tauri dev binaries.
+[profile.standalone-debug]
+inherits = "dev"
+
 [features]
 # This feature is used for production builds or when a dev server is not specified, DO NOT REMOVE!!
 custom-protocol = ["tauri/custom-protocol"]

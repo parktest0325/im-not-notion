@@ -1,4 +1,4 @@
-"""B76. Check the Windows shell and actual INN window icons after both --no-bundle builds."""
+"""B76. Run after build:debug, a release build and cargo test, with Vite stopped."""
 import ctypes as c
 from ctypes import wintypes as w
 import struct
@@ -54,16 +54,20 @@ def check_badge(bgra, debug):
 
 if __name__ == "__main__":
     with sync_playwright() as pw:
-        for profile, source in [("debug", "debug.ico"), ("release", "nottion.ico")]:
+        # Cargo tests can replace target/debug with a build that requires Vite.
+        for profile, source in [("standalone-debug", "debug.ico"), ("release", "nottion.ico")]:
+            debug = profile == "standalone-debug"
             binary = ROOT / "src-tauri/target" / profile / "im_not_notion.exe"
             shell = shell_icon(binary)
             assert shell == shell_icon(ROOT / "src-tauri/icons" / source), profile
-            check_badge(shell, profile == "debug")
+            check_badge(shell, debug)
             # Both processes have the same name and local manifest. Only the Cargo profile differs.
             with test_workspace() as folder:
                 seed(folder, binary=binary)
                 with editor(pw, folder) as ui:
+                    # editor() also requires the embedded tauri.localhost origin.
                     ui.connected("innk")
+                    ui.find("본문 확인")
                     icon = user.SendMessageW(w.HWND(ui.hwnd), 0x007F, 0, 0)  # WM_GETICON, ICON_SMALL
-                    check_badge(pixels(w.HICON(icon)), profile == "debug")
-            print(f"{profile}: shell and window icons OK ({source})")
+                    check_badge(pixels(w.HICON(icon)), debug)
+            print(f"{profile}: embedded UI, local document, shell and window icons OK ({source})")

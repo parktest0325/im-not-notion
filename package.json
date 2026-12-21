@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:debug": "tauri build --debug --no-bundle -- --profile standalone-debug --locked",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "node --test tests/frontmatter.test.mjs tests/connections.test.mjs tests/content-tree.test.mjs tests/visit-map.test.mjs tests/notifications.test.mjs",

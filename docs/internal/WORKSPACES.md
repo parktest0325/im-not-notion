@@ -265,13 +265,15 @@ python tests/windows_capabilities.py
 
 [구현과 설정](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b75.md) · [좌표와 재생 순서](../../tests/visit-map.test.mjs) · [이전 DB와 집계](../../tests/test_visits.py) · [WebView2 동작](../../tests/windows_visits.py)
 
-## CMS-42 · B76 Windows 디버그 아이콘
+## CMS-42 · B76 Windows 디버그 독립 실행과 아이콘
+
+[`npm run build:debug`](../../package.json)는 Tauri로 Vite 결과물을 내장하고 [Cargo의 `standalone-debug` 프로필](../../src-tauri/Cargo.toml)로 빌드한다. `dev`를 상속하므로 디버그 정보와 아이콘을 유지한다. 바로가기는 `src-tauri/target/standalone-debug/im_not_notion.exe`를 가리킨다. `cargo test`와 `tauri dev`가 공유하는 `target/debug`의 실행 파일은 복사하지 않는다.
 
 [빌드 스크립트](../../src-tauri/build.rs)가 Cargo의 `PROFILE=debug`를 확인하면 Windows 실행 파일에 `icons/debug.ico`를 넣고 `inn_debug_icon`을 켠다. [앱 진입점](../../src-tauri/src/main.rs)도 이 조건에서만 같은 파일을 기본 창 아이콘으로 설정한다. 릴리스의 기본 아이콘은 [tauri.conf.json](../../src-tauri/tauri.conf.json)의 `icons/nottion.ico`다. B44의 로컬 설정과 창 제목은 아이콘 선택에 영향을 주지 않는다.
 
 [생성 스크립트](../../tools/debug-icon.mjs)는 `nottion.png` 위에 열린 폴더의 [몬스터](../../public/invader_open.svg)를 얹는다. 원본을 바꾼 뒤 `npm run icon:debug`를 실행하고 `src-tauri/icons/debug.ico`를 함께 커밋한다. 일반 빌드에서는 저장된 아이콘을 바로 사용한다.
 
-[개발 안내](../guide/GETTING_STARTED.md)의 두 `--no-bundle` 빌드를 준비하고 Windows에서 `python tests/windows_icons.py`를 실행한다. [테스트](../../tests/windows_icons.py)는 실행 파일에서 추출한 아이콘을 각각의 원본과 비교한 뒤 같은 이름의 두 테스트 앱을 따로 실행해 창 아이콘의 빨간 배지 위치를 검사한다.
+[개발 안내](../guide/GETTING_STARTED.md)의 `npm run build:debug`와 `npm run tauri build -- --no-bundle`을 실행한 뒤 `cargo test --locked --manifest-path src-tauri/Cargo.toml`을 실행한다. Vite를 끄고 Windows에서 `python tests/windows_icons.py`를 실행한다. [테스트](../../tests/windows_icons.py)는 실행 파일에서 추출한 아이콘을 각각의 원본과 비교한 뒤 같은 이름의 두 테스트 앱을 따로 실행해 내장 주소 `tauri.localhost`에서 글을 찾고 창 아이콘의 빨간 배지 위치를 검사한다.
 
 ## CMS-43 · B77 탐색기에서 폴더 펼치기와 접기
 

@@ -37,6 +37,8 @@ innk 글에서는 탭 오른쪽의 [공개 범위](https://git.dongkim.dev/blog/
 
 [서버 연결과 글 작성](./docs/guide/WORKSPACES.md) · [설치와 실행](./docs/guide/GETTING_STARTED.md) · [편집기 구조와 테스트](./docs/internal/WORKSPACES.md)
 
+Windows에서 개발 서버 없이 INN을 디버그 모드로 사용하려면 `npm run build:debug`를 실행하고 [독립 실행 파일](./docs/guide/GETTING_STARTED.md#windows-디버그-독립-실행과-아이콘) `src-tauri\target\standalone-debug\im_not_notion.exe`를 엽니다.
+
 Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](https://git.dongkim.dev/blog/innk/-/blob/master/tools/local_preview/template/README.md)의 `start.cmd`를 실행하세요. 처음에는 innk가 열립니다. 테스트용 `INN.local.exe`도 연결 추가와 관리를 지원합니다. 목록과 최근 연결은 실행 파일 옆 `INN.local.client.json`에 저장합니다. 추가한 SSH 서버에 저장하면 실제 원격 파일이 변경됩니다.
 
 ![INN에서 여러 글을 탭으로 열어 편집하는 화면](./docs/static/guide-workbench.png)
@@ -46,7 +48,7 @@ Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](htt
 
 | Document | Description |
 |----------|-------------|
-| [GETTING_STARTED.md](./docs/guide/GETTING_STARTED.md) | 빌드, 설치, 실행 방법과 Windows 디버그 아이콘 |
+| [GETTING_STARTED.md](./docs/guide/GETTING_STARTED.md) | 빌드, 설치, 실행 방법과 Windows 디버그 독립 실행 |
 | [WORKSPACES.md](./docs/guide/WORKSPACES.md) | 서버별 사이트 연결, 초안, 글 속성, 이미지, 이동, 충돌 복구 |
 | [SERVER_SETUP.md](./docs/guide/SERVER_SETUP.md) | 기존 Hugo 서버 구성 예시 |
 | [PLUGINS.md](./docs/guide/PLUGINS.md) | Hugo·innk 플러그인 설치, 수동 실행과 예약 |
