@@ -80,6 +80,8 @@ Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](htt
 
 **방문 기록 → 접속 유형 → 자동화 추정**에서 [프로그램 이름](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b157.md)을 누르면 해당 프로그램의 방문만 표시합니다. 이름을 알 수 없는 요청에는 **자동화 추정**만 표시합니다.
 
+방문 기록에서 외부 도메인 위에 마우스를 올리면 [유입 주소](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b159.md)가 표시됩니다. 도메인을 누르면 같은 호스트에서 온 방문을 모아 봅니다. 경로와 쿼리는 서버의 `visit_referrer` 설정과 브라우저가 전달한 주소에 따라 달라집니다.
+
 접속 유형이나 프로그램 이름 위에 마우스를 올리면 [저장된 User-Agent](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b158.md)가 나옵니다. innk에서 `visit_details = true`와 함께 `visit_user_agent = "bots"` 또는 `"all"`을 설정한 뒤 서버를 재시작하세요. 기본값은 `"off"`입니다.
 
 innk에 연결한 뒤 왼쪽 **[알림 설정](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b151.md)**을 열면 텔레그램과 HTTPS 웹훅을 등록할 수 있습니다. [활동과 범위, 유입, 접속 유형과 경로](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b152.md)를 조합하고 메시지와 JSON을 직접 작성하세요. 창 아래에서 **방문 알림**을 켜고 저장하면 다음 방문부터 INN을 종료해도 innk가 전송합니다. 테스트 전송은 꺼진 상태에서도 실제 수신처로 예시 한 건을 보내며 방문 알림 설정은 바꾸지 않습니다.

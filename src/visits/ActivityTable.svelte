@@ -1,8 +1,8 @@
 <script lang="ts">
   // B154. A single visit, the action it produced and its source stay on one row.
   import { clients } from "../activity/filters";
-  import { userAgentHint } from "./userAgentHint";
-  import { placeName, originName, originFilter } from "./places";
+  import { userAgentHint, referrerHint } from "./visitHint";
+  import { placeName, originName, originFilter, referrerAddress } from "./places";
   import type { VisitQuery, VisitRow } from "../types/generated";
 
   export let rows: VisitRow[];
@@ -55,7 +55,7 @@
         </td>
         <td class="source">
           <button class:owner={row.source_kind==="inn"} aria-label={"유입 경로 필터 · " + originName(row)}
-            title={row.referrer?.includes("://") ? row.referrer : originName(row)} on:click={()=>select(originFilter(row))}>{originName(row)}</button>
+            use:referrerHint={referrerAddress(row)} on:click={()=>select(originFilter(row))}>{originName(row)}</button>
           {#if row.client && row.client!=="legacy"}
             <div class="client">
               <button class="secondary" class:bot={row.client==="bot"} use:userAgentHint={row.user_agent}
@@ -108,17 +108,6 @@
   .client span { color:var(--muted-fg); }
   .program { font-size:11px; font-weight:500; min-width:0; }
   .secondary.bot { color:var(--warning-color); }
-  /* B158. The tooltip lives outside the scrolling panel. */
-  :global(.visit-user-agent) {
-    position:fixed; z-index:1000; box-sizing:border-box; width:max-content;
-    max-width:min(490px,calc(100vw - 20px)); padding:9px 12px; overflow:auto;
-    background:var(--secondary-color); color:var(--reverse-primary-color); border:1px solid var(--border-color);
-    border-radius:4px; box-shadow:0 3px 12px #0003; font:12px/1.55 var(--font-mono); white-space:pre-wrap;
-    overflow-wrap:anywhere; user-select:text; cursor:text; overscroll-behavior:contain;
-  }
-  :global(.visit-user-agent strong) {
-    display:block; font:600 11px/1.5 var(--font-ui); color:var(--muted-fg); margin-bottom:4px;
-  }
   .private { color:var(--accent-strong); }
   .event { font-size:11.5px; color:var(--muted-fg); padding:2px 6px; border-radius:3px;
     background:color-mix(in srgb,currentColor 10%,transparent); }

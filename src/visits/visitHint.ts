@@ -1,8 +1,20 @@
-// B158. Only the hovered or keyboard-focused visit owns a tooltip.
+// B158, B159. Only the hovered or keyboard-focused visit owns a tooltip.
 // A page change can reuse the same button for a different row.
 let dismiss: (() => void) | undefined;
 
 export function userAgentHint(button: HTMLButtonElement, value?: string) {
+  return visitHint(button, value, "visit-user-agent", "User-Agent");
+}
+
+export function referrerHint(button: HTMLButtonElement, value?: string) {
+  return visitHint(button, value, "visit-referrer", "Referer");
+}
+
+export function latestReferrerHint(button: HTMLButtonElement, value?: string) {
+  return visitHint(button, value, "visit-referrer", "최근 방문의 Referer");
+}
+
+function visitHint(button: HTMLButtonElement, value: string | undefined, id: string, label: string) {
   let tip: HTMLDivElement | undefined;
   let timer: number | undefined;
 
@@ -64,11 +76,11 @@ export function userAgentHint(button: HTMLButtonElement, value?: string) {
     if (!value) return;
     dismiss = close;
     tip = document.createElement("div");
-    tip.className = "visit-user-agent";
-    tip.id = "visit-user-agent";
+    tip.className = "visit-header-hint";
+    tip.id = id;
     tip.setAttribute("role", "tooltip");
     const title = document.createElement("strong");
-    title.textContent = "User-Agent";
+    title.textContent = label;
     // The header comes from an untrusted visitor. Always render it as text.
     tip.append(title, document.createTextNode(value));
     tip.addEventListener("mouseenter", () => window.clearTimeout(timer));

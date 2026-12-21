@@ -56,7 +56,8 @@ export function sourceName(key?: string) {
   if (key === "inn") return "INN";
   if (key === "internal") return "사이트 내부";
   if (key === "direct" || key === "unattributed") return "직접 / 출처 미상";
-  return key.replace(/^https:\/\//, "");
+  // B159. Match the exact hostname used for grouping, including subdomains.
+  try { return new URL(key).hostname || key; } catch { return key; }
 }
 
 // B154. Preserve a specific external origin. For a known local source use
@@ -65,6 +66,10 @@ export function originName(row:VisitRow) {
   const key = row.source_kind;
   return key && ["direct","missing","invalid","withheld"].includes(key)
     ? sources[key as keyof typeof sources] : sourceName(row.referrer);
+}
+
+export function referrerAddress(row: VisitRow) {
+  return row.referrer?.includes("://") ? row.referrer_url || row.referrer : undefined;
 }
 
 export function originFilter(row:VisitRow):Partial<VisitQuery> {

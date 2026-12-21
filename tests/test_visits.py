@@ -168,6 +168,55 @@ class VisitReports(unittest.TestCase):
         self.assertEqual(self.report(referrer="x' OR 1=1 --")["total"], 0)
         self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), digest)
 
+    def test_b159_referrer_address_is_not_a_group_or_filter(self):
+        path = sample(self.root)
+        # B159. The same host can be represented by a pre-migration origin and
+        # new visits on different schemes, ports, paths and query strings.
+        with closing(sqlite3.connect(path)) as con:
+            con.executescript("""
+                ALTER TABLE visit_log ADD COLUMN referrer TEXT;
+                ALTER TABLE visit_log ADD COLUMN source_kind TEXT;
+                UPDATE visit_log SET referrer='https://example.org' WHERE id<=2;
+                UPDATE visit_log SET referrer='http://example.org:8080' WHERE id=3;
+            """)
+        self.assertEqual(self.report(referrer="http://example.org")["events"], 3)
+        self.assertIsNone(self.report(referrer="https://example.org")["rows"][0]["referrer_url"])
+        with closing(sqlite3.connect(path)) as con:
+            con.executescript("""
+                ALTER TABLE visit_log ADD COLUMN referrer_url TEXT;
+                UPDATE visit_log SET source_kind='external' WHERE id IN (2,3);
+                UPDATE visit_log SET referrer_url='https://example.org/a?id=11' WHERE id=2;
+                UPDATE visit_log SET referrer_url='http://example.org:8080/b?id=12' WHERE id=3;
+                UPDATE visit_log SET referrer='https://news.example.org' WHERE id=4;
+                UPDATE visit_log SET referrer='https://example.org.test' WHERE id=5;
+                UPDATE visit_log SET referrer='http://[2001:db8::1]:8000' WHERE id=6;
+                UPDATE visit_log SET referrer='https://[2001:db8::1]' WHERE id=7;
+                UPDATE visit_log SET referrer='internal' WHERE id=8;
+                UPDATE visit_log SET referrer='https://internal' WHERE id=9;
+                UPDATE visit_log SET referrer='https://example.org',referrer_url='https://example.org/later-page' WHERE id=35;
+            """)
+        by_site = self.report("referrers", days=1, referrer="https://example.org")
+        self.assertEqual((by_site["total"], by_site["events"], by_site["visitors"]), (1, 3, 3))
+        self.assertEqual(by_site["rows"][0]["referrer_url"], "http://example.org:8080/b?id=12")
+        self.assertEqual(self.report("referrers", days=1, source="external")["total"], 5)
+        for key in ("http://example.org:8080", "https://EXAMPLE.ORG", "https://example.org"):
+            visits = self.report(referrer=key, days=1)
+            self.assertEqual([r["referrer_url"] for r in visits["rows"]],
+                             [None, "https://example.org/a?id=11", "http://example.org:8080/b?id=12"])
+            self.assertEqual(sum(p["views"] for p in visits["points"]), 3)
+            self.assertEqual(sum(c["views"] for c in visits["countries"]), 3)
+            self.assertNotIn("later-page", json.dumps(visits))
+        for key, expected in (("https://[2001:db8::1]", 2), ("https://internal", 1), ("internal", 1),
+                              ("https://news.example.org", 1), ("https://example.org.test", 1),
+                              ("https://example.org", 4), ("https://example.orgx", 0)):
+            self.assertEqual(self.report(referrer=key)["events"], expected)
+        for group in ("addresses", "pages", "locations", "regions", "posts"):
+            report = json.dumps(self.report(group))
+            self.assertNotIn("referrer_url", report)
+            self.assertNotIn("id=11", report)
+        self.assertNotIn("later-page", json.dumps(self.report()))
+        self.assertIn("later-page", json.dumps(self.report(page=1)))
+
     def test_b75_destination_is_independent_of_filters_and_points(self):
         path = sample(self.root)
         target = dict(latitude=37.56, longitude=126.98, city="Seoul")

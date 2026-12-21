@@ -1,6 +1,7 @@
 <script lang="ts">
   import ActivityTable from "./ActivityTable.svelte";
-  import { placeName, originFilter, originName } from "./places";
+  import { placeName, originFilter, originName, referrerAddress } from "./places";
+  import { latestReferrerHint } from "./visitHint";
   import { ChevronLeft, ChevronRight } from "lucide-svelte";
   import { VisitGroup as Group, type VisitQuery, type VisitReport } from "../types/generated";
   export let query: VisitQuery;
@@ -81,7 +82,7 @@
           {#if sources}
             <td class="source">
               <button aria-label={"유입 경로 필터 · " + originName(row)}
-                title={row.referrer?.includes("://") ? row.referrer : originName(row)}
+                use:latestReferrerHint={referrerAddress(row)}
                 on:click={() => select(originFilter(row))}>{originName(row)}</button>
             </td>
           {/if}
@@ -111,6 +112,17 @@
 </footer>
 
 <style>
+  /* B158, B159. The tooltip lives outside the scrolling panel. */
+  :global(.visit-header-hint) {
+    position:fixed; z-index:1000; box-sizing:border-box; width:max-content;
+    max-width:min(490px,calc(100vw - 20px)); padding:9px 12px; overflow:auto;
+    background:var(--secondary-color); color:var(--reverse-primary-color); border:1px solid var(--border-color);
+    border-radius:4px; box-shadow:0 3px 12px #0003; font:12px/1.55 var(--font-mono); white-space:pre-wrap;
+    overflow-wrap:anywhere; user-select:text; cursor:text; overscroll-behavior:contain;
+  }
+  :global(.visit-header-hint strong) {
+    display:block; font:600 11px/1.5 var(--font-ui); color:var(--muted-fg); margin-bottom:4px;
+  }
   .visit-list { display:block; overflow-x:auto; width:100%; }
   .visit-list.events { overflow:visible; }
   table { width:100%; border-collapse:collapse; text-align:left; font-size:12px; font-variant-numeric:tabular-nums; }

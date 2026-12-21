@@ -29,7 +29,7 @@ def configure(folder, web, admin, themes):
     cfg.write_text(
         f'listen="127.0.0.1:{web}"\nmanagement_port={admin}\nsite_title="INN Test"\n'
         f'theme="default"\ncontent_dir="content"\nbase_url="{base}"\n'
-        'database="data/blog.sqlite3"\nvisit_details=true\nvisit_user_agent="all"\n'
+        'database="data/blog.sqlite3"\nvisit_details=true\nvisit_user_agent="all"\nvisit_referrer="full"\n'
         'sections=[{id="research",label="연구 기록",layout="list"}]\n'
         'post_password_hash="$argon2id$v=19$m=19456,t=2,p=1$PD97QhT0/X6NCKBEVUYavQ$GXOYSg9ojyauhQAOhSf/oHXU+Ce+Mxf4ntvT9gUf9Ro"\n'
         '[features]\nvisits=true\ncomments=false\nguestbook=false\n', encoding="utf8")
@@ -83,7 +83,7 @@ def exercise(ui, tab, root, base, screenshots):
     assert all(c["name"] != "innk_visit" for c in tab.context.cookies())
     with urlopen(Request(base + "/blog/post/", headers={
             "User-Agent": "Mozilla/5.0 (compatible; ExampleBot/1.2)",
-            "Referer": "https://search.example/hidden?query=not-saved"})) as result:
+            "Referer": "https://search.example/posts/intro?q=sqlite&token=never-store"})) as result:
         assert result.status == 200
     with urlopen(Request(base + "/blog/private/?from=inn", headers={
             "User-Agent": "Mozilla/5.0", "Sec-Fetch-Site": "cross-site"})) as result:
@@ -119,6 +119,19 @@ def exercise(ui, tab, root, base, screenshots):
     button("지도 접기").click()
     counts(7, 5, 5, 1)
     expect(table).to_contain_text("search.example")
+    # B159. The domain is a filter, not a link. The URL is only in the tooltip.
+    address = button("유입 경로 필터 · search.example")
+    expect(address).to_have_text("search.example")
+    expect(table).not_to_contain_text("q=sqlite")
+    address.hover()
+    tooltip = page.get_by_role("tooltip")
+    expect(tooltip).to_contain_text("https://search.example/posts/intro?q=sqlite&token=***")
+    expect(tooltip).not_to_contain_text("never-store")
+    expect(tooltip.locator("a")).to_have_count(0)
+    expect(address).to_have_attribute("aria-describedby", "visit-referrer")
+    capture("b159-source")
+    page.keyboard.press("Escape")
+    expect(tooltip).to_have_count(0)
     expect(table).to_contain_text("주소 미전달")
     expect(table).to_contain_text("비밀번호 열람")
     expect(table).to_contain_text("비공개")
@@ -285,6 +298,35 @@ def exercise(ui, tab, root, base, screenshots):
     expect(hint).to_be_visible()
     page.mouse.move(2, 2)  # Outside even a full-width tooltip.
     expect(hint).to_have_count(0)
+    # B159. Exercise two real URLs on the same host and a separate subdomain.
+    page.set_viewport_size(dict(width=1300, height=870))
+    for source in ("https://news.search.example/test", "http://search.example:8080/path?id=42"):
+        with urlopen(Request(base + "/blog/post/", headers={"Referer": source})) as result:
+            assert result.status == 200
+    button("필터 초기화").click()
+    expect(address).to_have_count(2)
+    expect(address.first).to_have_text("search.example")
+    address.first.focus()
+    expect(tooltip).to_contain_text("http://search.example:8080/path?id=42")
+    address.first.click()
+    counts(2, 2, 2, 0)
+    expect(tooltip).to_have_count(0)
+    expect(table).not_to_contain_text("news.search.example")
+    expect(table).not_to_contain_text("8080")
+    expect(panel.get_by_role("button", name="유입 · search.example")).to_be_visible()
+    address.last.hover()
+    expect(tooltip).to_contain_text("q=sqlite&token=***")
+    capture("b159-filter")
+    button("필터 초기화").click()
+    button("유입 경로").click()
+    expect(address).to_have_count(1)
+    expect(button("유입 경로 필터 · news.search.example")).to_be_visible()
+    address.hover()
+    expect(tooltip).to_contain_text("최근 방문의 Referer")
+    expect(tooltip).to_contain_text("http://search.example:8080/path?id=42")
+    address.click()
+    counts(2, 2, 2, 0)
+    expect(tooltip).to_have_count(0)
     assert not (root / "data/notifications.json").exists()
     assert not errors, errors
 
@@ -318,7 +360,7 @@ def check(innk, themes, binary=BINARY, screenshots=None):
         finally:
             proc.terminate()
             proc.wait(timeout=8)
-    print("B152/B153/B154/B156/B157/B158 OK", binary)
+    print("B152/B153/B154/B156/B157/B158/B159 OK", binary)
 
 
 if __name__ == "__main__":

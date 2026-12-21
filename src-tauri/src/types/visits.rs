@@ -82,6 +82,9 @@ pub struct VisitRow {
     // B158. Available only on individual visits when recorded by the server.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user_agent: Option<String>,
+    // B159. Display only. Filters continue to use the normalized source.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub referrer_url: Option<String>,
     #[typeshare(serialized_as = "Option<f64>")]
     pub failures: Option<u64>,
     pub ip: Option<String>,

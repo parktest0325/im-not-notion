@@ -1,5 +1,6 @@
 """B74. A fixed, read-only report executed beside the active innk database."""
 from contextlib import closing
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -7,7 +8,7 @@ import re
 import sqlite3
 import sys
 import time
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 PAGE_SIZE = 25
 MAX_POINTS = 600
@@ -151,6 +152,20 @@ def activity_filters(columns, q, where, params, referrer):
     return fields, failed, source
 
 
+# B159. An old or new referrer is an origin, never the detailed URL.
+# Keep a distinct namespace for single-label hosts such as http://internal.
+@lru_cache(maxsize=512)
+def referrer_domain(origin):
+    if origin and origin.startswith(("https://", "http://")):
+        try:
+            host = urlsplit(origin).hostname
+            if host:
+                return "//" + host
+        except ValueError:
+            pass
+    return origin
+
+
 def read_report(db, q, out):
     now = int(time.time())
     group = q["group"]
@@ -205,9 +220,19 @@ def read_report(db, q, out):
             # so selecting one source applies precisely the count in its row.
             referrer = ("CASE WHEN source_kind IS NULL AND referrer='direct' THEN 'unattributed'"
                         " ELSE coalesce(referrer,'legacy') END")
-        if q.get("referrer") is not None:
-            where.append(referrer + " = ?")
-            params.append(q["referrer"])
+        # B159. Only source summaries or explicit domain filters need the host.
+        domain = referrer
+        address = "referrer_url" if "referrer_url" in columns else "NULL AS referrer_url"
+        key = q.get("referrer")
+        external = key and key.startswith(("https://", "http://"))
+        if "referrer" in columns and (group == "referrers" or external):
+            db.create_function("referrer_domain", 1, referrer_domain, deterministic=True)
+            # Direct and internal rows need no Python callback on any of the map/count scans.
+            domain = ("CASE WHEN referrer GLOB 'http*://*' THEN referrer_domain(referrer)"
+                      " ELSE " + referrer + " END")
+        if key is not None:
+            where.append((domain if external else referrer) + " = ?")
+            params.append(referrer_domain(key))
         detail, failed, source_kind = activity_filters(columns, q, where, params, referrer)
         source = " FROM visit_log" + (" WHERE " + " AND ".join(where) if where else "")
         totals = ("count(*) AS events,count(DISTINCT ip) AS visitors,"
@@ -247,7 +272,7 @@ def read_report(db, q, out):
         # B158. User-Agent is part of the bounded event page only. No hover RPC.
         if group == "events":
             query = ("SELECT id,visited_at,ip,country,region,city,path,title,kind,"
-                     + referrer + " AS referrer, " + detail + source)
+                     + referrer + " AS referrer, " + address + "," + detail + source)
             order = "visited_at DESC,id DESC"
         else:
             # The latest visit supplies the label for a grouping. Use one MAX on the monotone id.
@@ -255,8 +280,9 @@ def read_report(db, q, out):
                 "addresses": ("ip,country,region,city,path,title", "ip"),
                 "pages": ("path,title", "path"),
                 "locations": ("country,region,city", "country,region,city"),
-                "referrers": (referrer + " AS referrer," + source_kind + " AS source_kind",
-                              referrer + "," + source_kind),
+                # The single max(id) below selects the latest matching row's URL.
+                "referrers": (referrer + " AS referrer," + source_kind + " AS source_kind," + address,
+                              domain + "," + source_kind),
             }[group]
             query = ("SELECT " + fields + ",visited_at,max(id) AS latest," + totals
                      + source + " GROUP BY " + keys)
