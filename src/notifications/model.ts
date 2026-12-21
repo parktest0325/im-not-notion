@@ -7,22 +7,27 @@ export type ReadEvent = keyof typeof events;
 export const fields = {
   event:"이벤트 이름", event_key:"이벤트 코드", access:"열람 방식", site:"사이트 주소",
   activity:"활동 코드", visibility:"공개 범위", source:"유입 분류", client:"접속 유형",
-  time:"시각 (UTC)", post_id:"글 ID", title:"글 제목", message:"작성한 메시지",
+  time:"시각 (UTC)", post_id:"글 ID", title:"글 제목", ip:"접속 IP",
+  location:"접속 지역", country:"국가", region:"시·도", city:"도시", message:"작성한 메시지",
 } as const;
 export type Variable = keyof typeof fields;
-export type Sample = Record<Exclude<Variable, "message">,string>;
+export const locationFields = ["location","country","region","city"] as const;
+type OptionalField = "ip" | typeof locationFields[number];
+export type Sample = Record<Exclude<Variable, "message" | OptionalField>,string> &
+  Partial<Record<OptionalField,string>>;
 export type ChannelKind = "telegram" | "webhook";
 type Destination =
   | {kind:"telegram"; inherited:boolean}
   | {kind:"webhook"; use_bearer:boolean; body:string};
 type Config = {
-  name:string; enabled:boolean; events:ReadEvent[]; rules?:Rule[]; include_title:boolean; message:string;
+  name:string; enabled:boolean; events:ReadEvent[]; rules?:Rule[]; include_title:boolean; include_ip?:boolean; include_location?:boolean; message:string;
 };
 export type Channel = Config & {id:string; target:Destination};
 export type Report = {
   revision:string;
   channels:Channel[];
-  defaults:{body:string; message:string; limit:number; rule_limit?:number};
+  defaults:{body:string; message:string; limit:number; rule_limit?:number; supports_ip?:boolean; supports_location?:boolean;
+    location_mode?:"off"|"local"|"aggregate"|"detailed"};
   samples:Record<ReadEvent, Sample>;
 };
 type Target =
@@ -49,6 +54,9 @@ export function draft(report:Report, source:Channel | ChannelKind):Draft {
     enabled:saved?.enabled ?? false,
     events:rules ? [] : legacy, rules,
     include_title:saved?.include_title ?? false,
+    // B155. Older servers strictly reject unknown channel fields.
+    include_ip:report.defaults.supports_ip ? saved?.include_ip ?? false : undefined,
+    include_location:report.defaults.supports_location ? saved?.include_location ?? false : undefined,
     message:saved?.message ?? report.defaults.message,
     target:kind==="telegram" ? {kind,bot_token:"",chat_id:""} :
       {kind,url:"",bearer:"",use_bearer:hook?.use_bearer ?? false,body:hook?.body ?? report.defaults.body},
@@ -109,19 +117,45 @@ function render(text:string,values:Sample,message?:string) {
   }
 }
 
+// B155. Match only placeholders in the original text and decoded JSON values.
+const ipToken = /\{\{\s*ip\s*\}\}/;
+const locationToken = /\{\{\s*(?:location|country|region|city)\s*\}\}/;
+const messageToken = /\{\{\s*message\s*\}\}/;
+function contains(value:unknown, token:RegExp, depth=0):boolean {
+  if (depth>16) throw Error("웹훅 JSON은 16단계까지만 지원합니다.");
+  if (typeof value==="string") return token.test(value);
+  return !!value && typeof value==="object" &&
+    Object.values(value).some(v => contains(v, token, depth+1));
+}
+
 export function preview(input:Draft,sample:Sample):{text:string; json?:string; error?:string} {
   let text="";
   try {
     const values={...sample, title:input.include_title ? sample.title : ""};
+    if (!input.include_ip && Object.hasOwn(values,"ip")) values.ip="";
+    if (!input.include_location) {
+      for (const key of locationFields) if (Object.hasOwn(values,key)) values[key]="";
+    }
     text=render(input.message,values).trim();
-    if (!text || Array.from(text).length>4096 || Array.from(input.message).length>4096)
+    const bytes=(value:string)=>new TextEncoder().encode(value).length;
+    let body:unknown;
+    if (input.target.kind==="webhook") {
+      if (bytes(input.target.body)>16384) throw Error("웹훅 양식은 16 KiB 이하여야 합니다.");
+      body=JSON.parse(input.target.body);
+      if (!body || typeof body!=="object" || Array.isArray(body) || !Object.keys(body).length)
+        throw Error("비어 있지 않은 JSON 객체를 입력하세요.");
+    }
+    for (const [value,token,label,name] of [
+      [values.ip,ipToken,"IP","ip"], [values.location,locationToken,"지역","location"],
+    ] as const) {
+      if (!value || contains(body,token)) continue;
+      if (body && !contains(body,messageToken))
+        throw Error("접속 "+label+" 전송을 위해 웹훅 JSON 값에 {{"+name+"}} 또는 {{message}}를 넣으세요.");
+      if (!token.test(input.message)) text+=(text ? "\n" : "")+label+" "+value;
+    }
+    if (!input.message.trim() || !text || Array.from(text).length>4096 || Array.from(input.message).length>4096)
       throw Error("메시지는 변수 치환 전후 모두 1~4,096자여야 합니다.");
     if (input.target.kind==="telegram") return {text};
-    const bytes=(value:string)=>new TextEncoder().encode(value).length;
-    if (bytes(input.target.body)>16384) throw Error("웹훅 양식은 16 KiB 이하여야 합니다.");
-    const body=JSON.parse(input.target.body);
-    if (!body || typeof body!=="object" || Array.isArray(body) || !Object.keys(body).length)
-      throw Error("비어 있지 않은 JSON 객체를 입력하세요.");
     let budget=65536;
     function replace(value:unknown,depth=0):unknown {
       if (depth>16) throw Error("웹훅 JSON은 16단계까지만 지원합니다.");

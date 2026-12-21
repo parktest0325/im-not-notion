@@ -1,13 +1,22 @@
 <script lang="ts">
   // B151. Keep the selection when the user clicks an insertion button.
-  import { fields, type Variable } from "./model";
+  import { fields, locationFields, type Variable } from "./model";
   export let value: string;
   export let json = false;
   export let rules = false;
   export let includeTitle: boolean;
+  export let includeIp: boolean | undefined = undefined;
+  export let includeLocation: boolean | undefined = undefined;
+  const locationKeys = new Set<Variable>(locationFields);
   let editor: HTMLTextAreaElement;
   $: keys = (Object.keys(fields) as Variable[]).filter(k => (json || k !== "message") &&
+    (includeIp !== undefined || k !== "ip") &&
+    (includeLocation !== undefined || !locationKeys.has(k)) &&
     (rules || !["activity","visibility","source","client"].includes(k)));
+  $: groups = [
+    keys.filter(key => key !== "ip" && !locationKeys.has(key)),
+    keys.filter(key => key === "ip" || locationKeys.has(key)),
+  ].filter(group => group.length);
   $: label = json ? "웹훅 JSON 본문" : "메시지 양식";
   function insert(key: Variable) {
     const token = "{{" + key + "}}";
@@ -22,17 +31,23 @@
   <textarea bind:this={editor} bind:value aria-label={label} rows={json ? 7 : 5}
     autocomplete="off" spellcheck="false" maxlength={json ? 16384 : 8192}></textarea>
   <div class="vars" role="group" aria-label={label + " 변수"}>
-    {#each keys as key}
-      <button type="button" title={fields[key]} class:message={key === "message"}
-        disabled={key === "title" && !includeTitle} aria-label={label + "에 " + fields[key] + " 삽입"}
-        on:click={() => insert(key)}>{'{{' + key + '}}'}</button>
+    {#each groups as group}
+      <div class="row">
+        {#each group as key}
+          <button type="button" title={fields[key]} class:message={key === "message"}
+            disabled={(key === "title" && !includeTitle) || (key === "ip" && !includeIp) || (locationKeys.has(key) && !includeLocation)}
+            aria-label={label + "에 " + fields[key] + " 삽입"}
+            on:click={() => insert(key)}>{'{{' + key + '}}'}</button>
+        {/each}
+      </div>
     {/each}
   </div>
 </div>
 
 <style>
   .template { min-width:0; display:grid; gap:7px; }
-  .head,.vars { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
+  .vars { display:grid; gap:5px; }
+  .head,.row { display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
   .head { justify-content:space-between; }
   strong { font-weight:600; }
   textarea { padding:8px 10px; resize:vertical; width:100%; min-width:0; min-height:84px; box-sizing:border-box;

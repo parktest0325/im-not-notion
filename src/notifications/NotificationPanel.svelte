@@ -231,17 +231,45 @@
                   {/each}
                   <p>이 서버는 본문 열람 알림을 지원합니다. 추가 규칙은 innk 업데이트 후 사용할 수 있습니다.</p>
                 {/if}
-                <label class="check"><input type="checkbox" bind:checked={current.include_title}/>글 제목 포함</label>
-                <p>{current.include_title ? "비공개 제목도 선택한 수신처에 전달될 수 있습니다." : "제목 변수는 빈 값으로 전송됩니다."}</p>
               </div>
               <p class="security">인증 정보는 서버에 저장합니다. 메시지와 본문 양식에는 비밀값을 넣지 마세요.</p>
             </div>
             <div class="stack">
-              <TemplateInput bind:value={current.message} includeTitle={current.include_title} rules={!!current.rules}>
+              <!-- B155. Keep disclosure controls next to both template editors. -->
+              <div class="disclosure">
+                <div class="fields" role="group" aria-label="채널에 보낼 정보">
+                  <label class="check"><input type="checkbox" bind:checked={current.include_title}/>글 제목 포함</label>
+                  {#if current.include_ip !== undefined}
+                    <label class="check"><input type="checkbox" bind:checked={current.include_ip}/>접속 IP 포함</label>
+                  {/if}
+                  {#if current.include_location !== undefined}
+                    <label class="check"><input type="checkbox" bind:checked={current.include_location}/>접속 지역 포함</label>
+                  {/if}
+                </div>
+                {#if current.include_title}<p>비공개 글 제목도 선택한 수신처로 보냅니다.</p>{/if}
+                {#if current.include_ip || current.include_location}
+                  <p>선택한 접속 정보를 이 수신처에 보냅니다. 변수를 생략하면 메시지 끝에 표시합니다.</p>
+                  {#if current.include_location}
+                    <p>추정 지역은 <code>{'{{location}}'}</code> 전체 또는 <code>{'{{country}}'}</code> 국가, <code>{'{{region}}'}</code> 시·도, <code>{'{{city}}'}</code> 도시 중에서 고르세요.</p>
+                    {#if data.defaults.location_mode === "off"}
+                      <p class="geo-note">방문 통계가 꺼져 있어 실제 알림의 지역은 ‘미확인’으로 표시됩니다.</p>
+                    {:else if data.defaults.location_mode === "local"}
+                      <p class="geo-note">서버에 지역 DB가 설정되지 않아 외부 접속 지역은 ‘미확인’으로 표시됩니다.</p>
+                    {:else if data.defaults.location_mode === "aggregate"}
+                      <p class="geo-note">상세 기록이 꺼져 있어 비밀번호 제출 시 지역은 ‘미확인’으로 표시됩니다.</p>
+                    {/if}
+                  {/if}
+                {:else if current.include_ip !== undefined || current.include_location !== undefined}
+                  <p>선택하지 않은 정보의 변수는 빈 값으로 전송됩니다.</p>
+                {:else if !current.include_title}
+                  <p>제목 변수는 빈 값으로 전송됩니다.</p>
+                {/if}
+              </div>
+              <TemplateInput bind:value={current.message} includeTitle={current.include_title} includeIp={current.include_ip} includeLocation={current.include_location} rules={!!current.rules}>
                 <button class="link" on:click={() => {if (current && data) current.message = data.defaults.message;}}>기본 양식</button>
               </TemplateInput>
               {#if current.target.kind === "webhook"}
-                <TemplateInput json bind:value={current.target.body} includeTitle={current.include_title} rules={!!current.rules}>
+                <TemplateInput json bind:value={current.target.body} includeTitle={current.include_title} includeIp={current.include_ip} includeLocation={current.include_location} rules={!!current.rules}>
                   <select aria-label="JSON 양식 선택" on:change={e => applyPreset(e.currentTarget)}>
                     <option value="">양식 선택</option>
                     <option value="default">기본 JSON</option>
@@ -261,7 +289,7 @@
                 </div>
                 {#if sample?.error}<p role="alert">{sample.error}</p>
                 {:else if sample}<pre data-testid="notification-preview">{sample.json ?? sample.text}</pre>{/if}
-                <p>예시 값으로 표시합니다. INN을 종료해도 서버에서 발송합니다.</p>
+                <p>미리보기와 테스트 전송에는 예시 데이터만 사용합니다. INN을 종료해도 서버에서 발송합니다.</p>
               </div>
             </div>
           </div>
@@ -324,6 +352,11 @@
   .columns { display:grid; grid-template-columns:minmax(240px, .85fr) minmax(0,1.3fr); gap:clamp(20px,4cqi,44px); }
   .stack,.field,.rule,.example { display:flex; flex-direction:column; min-width:0; }
   .stack { gap:13px; }
+  .disclosure { display:grid; gap:5px; padding-bottom:12px; border-bottom:1px solid var(--border-color); }
+  .fields { display:flex; align-items:center; flex-wrap:wrap; gap:6px 18px; padding:2px 0; }
+  .fields label { white-space:nowrap; }
+  .geo-note { border-left:2px solid var(--accent-color); padding-left:8px; color:var(--reverse-primary-color); }
+  .disclosure code { color:var(--reverse-primary-color); font-size:11px; }
   .field { font-weight:500; gap:5px; }
   .check input { width:14px; height:14px; flex:none; margin:0; accent-color:var(--accent-color); }
   .field input,select { border:1px solid var(--input-border); background:var(--input-bg-color); color:inherit;

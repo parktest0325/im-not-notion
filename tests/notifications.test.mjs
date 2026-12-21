@@ -162,3 +162,96 @@ test("B154. Moving filters to a channel keeps only the five reusable conditions"
   assert.equal(JSON.stringify(toQuery(rule())),"{}");
   assert.match(describeRule(portable),/INN 제외/);
 });
+
+const supportsIp = {defaults:{...modern.defaults, supports_ip:true}};
+const visitor = {...sample, ip:"203.0.113.42"};
+
+test("B155. IP remains opt-in, survives refresh and is absent from requests to older servers", () => {
+  for (const kind of ["telegram", "webhook"]) {
+    const older=draft(modern,kind);
+    assert.ok(!("include_ip" in JSON.parse(JSON.stringify(older))));
+    const input=draft(supportsIp,kind);
+    assert.equal(input.include_ip,false);
+    assert.doesNotMatch(preview(input,visitor).text,/203\.0\.113/);
+    input.include_ip=true;
+    const enabled=draft(supportsIp,{...input,id:"1"});
+    assert.equal(enabled.include_ip,true);
+    assert.equal(preview(enabled,visitor).text,"보호 글 열람 · 비밀번호\nIP 203.0.113.42");
+    enabled.include_title=true;
+    enabled.message="{{  ip  }} · {{title}}";
+    const title="{{ip}} is data";
+    assert.equal(preview(enabled,{...visitor,title}).text,"203.0.113.42 · {{ip}} is data");
+    enabled.include_ip=false;
+    assert.equal(preview(enabled,visitor).text,"· "+sample.title);
+    assert.equal(visitor.ip,"203.0.113.42");
+    enabled.include_ip=true;
+    enabled.message="a".repeat(4096);
+    assert.ok(preview(enabled,visitor).error);
+  }
+});
+
+test("B155. Webhook IP placement uses decoded JSON values without inserting a second copy", () => {
+  const input=draft(supportsIp,"webhook");
+  input.include_ip=true;
+  input.message="{{event}}";
+  input.target.body='{"origin":[{"value":"\\u007b{ ip }}"}],"body":"{{ message }}"}';
+  assert.deepEqual(JSON.parse(preview(input,visitor).json), {origin:[{value:visitor.ip}],body:sample.event});
+  input.include_ip=false;
+  assert.deepEqual(JSON.parse(preview(input,visitor).json), {origin:[{value:""}],body:sample.event});
+  input.include_ip=true;
+  input.target.body='{"event":"{{event}}"}';
+  assert.match(preview(input,visitor).error,/접속 IP/);
+  input.target.body='{"body":"{{ message }}"}';
+  input.include_title=true;
+  input.message="{{title}}";
+  assert.deepEqual(JSON.parse(preview(input,{...visitor,title:"{{ip}}"}).json), {body:"{{ip}}\nIP "+visitor.ip});
+  input.target.body='{"address":"{{ip}}"}';
+  assert.deepEqual(JSON.parse(preview(input,visitor).json), {address:visitor.ip});
+  input.target.body='{"{{ip}}":"{{message}}"}';
+  assert.ok(preview(input,visitor).error);
+});
+
+const allFields = {defaults:{...supportsIp.defaults,supports_location:true}};
+const area = {...visitor,country:"South Korea",region:"Gyeonggi-do",city:"Seongnam",location:"South Korea · Gyeonggi-do · Seongnam"};
+
+test("B155. Country, region and city can be selected independently of the original address", () => {
+  assert.ok(!("include_location" in JSON.parse(JSON.stringify(draft(modern,"telegram")))));
+  const input=draft(allFields,"telegram");
+  assert.equal(input.include_location,false);
+  input.message="{{event}} {{ip}} {{location}} {{country}} {{region}} {{city}}";
+  assert.equal(preview(input,area).text,sample.event);
+  input.include_location=true;
+  for (const key of ["country","region","city","location"]) {
+    input.message="{{ "+key+" }}";
+    assert.equal(preview(input,area).text,area[key]);
+  }
+  input.message="{{event}}";
+  assert.equal(preview(input,area).text,sample.event+"\n지역 "+area.location);
+  input.include_ip=true;
+  assert.equal(preview(input,area).text,sample.event+"\nIP "+area.ip+"\n지역 "+area.location);
+  const restored=draft(allFields,{...input,id:"123"});
+  assert.equal(restored.include_location,true);
+  restored.include_location=false;
+  assert.equal(preview(restored,area).text,sample.event+"\nIP "+area.ip);
+});
+
+test("B155. Split webhook fields suppress the automatic location and respect channel consent", () => {
+  const input=draft(allFields,"webhook");
+  input.message="{{activity}} · {{event}}";
+  const data={...area,activity:"private_read"};
+  input.target.body='{"text":"{{message}}","units":["{{country}}","{{ region }}","\\u007b{city}}"],"address":"{{ip}}"}';
+  const text=data.activity+" · "+data.event;
+  for (const enabled of [true,false]) {
+    input.include_location=enabled;
+    input.include_ip=!enabled;
+    assert.deepEqual(JSON.parse(preview(input,data).json),{
+      text,units:enabled ? [area.country,area.region,area.city] : ["","",""],address:enabled ? "" : area.ip,
+    });
+  }
+  input.include_location=true;
+  input.include_ip=false;
+  input.target.body='{"type":"{{activity}}"}';
+  assert.match(preview(input,data).error,/접속 지역/);
+  input.target.body='{"place":"{{city}}"}';
+  assert.deepEqual(JSON.parse(preview(input,data).json),{place:area.city});
+});

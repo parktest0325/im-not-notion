@@ -78,6 +78,8 @@ Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](htt
 
 innk에 연결한 뒤 왼쪽 **[알림 설정](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b151.md)**을 열면 텔레그램과 HTTPS 웹훅을 등록할 수 있습니다. [활동과 범위, 유입, 접속 유형과 경로](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b152.md)를 조합하고 메시지와 JSON을 직접 작성하세요. **알림 사용**을 켜고 저장하면 즉시 적용되며 INN을 종료해도 innk가 전송합니다. 테스트 전송은 실제 수신처로 예시 한 건을 보냅니다.
 
+채널별로 [접속 IP와 추정 지역](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b155.md)을 각각 켜세요. 기본으로 꺼져 있습니다. `{{ip}}`는 IP, `{{location}}`은 국가·시도·도시 한 줄입니다. `{{country}}`, `{{region}}`, `{{city}}` 중 필요한 단위만 쓸 수도 있습니다. 지역은 방문 통계를 위해 이미 확인한 값을 사용합니다.
+
 [대한민국 상세 지도](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b150.md)에서 도시를 선택하고 구역을 누르거나 휠로 확대하면 읍·면·동 경계까지 볼 수 있습니다. 구역에 마우스를 올려 전체 지명을 확인하세요. 지도 자료는 앱에 포함되며 아래쪽 **SGIS / vuski**에서 [출처와 이용 조건](src/visits/korea/README.md)을 확인할 수 있습니다.
 
 [방문 지도](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b75.md)에서 휠로 확대·축소하고 드래그로 이동할 수 있습니다. 서버에 [DB-IP City Lite](https://db-ip.com/db/download/ip-to-city-lite) MMDB를 직접 설치하고 `geoip_db`와 `visit_map_auto = true`를 지정하면 서버가 자기 외부 IP로 위치를 추정합니다. 지도 아래 **도착 위치**에서 연결별로 좌표를 보정하거나 자동 위치로 복원할 수 있습니다. IP Geolocation by [DB-IP](https://db-ip.com/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

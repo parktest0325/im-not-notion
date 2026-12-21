@@ -329,3 +329,9 @@ Windows MSVC 빌드에서 [Cargo 설정](../../.cargo/config.toml)이 libssh2의
 ## CMS-53 · B92 프로젝트와 B93 댓글·방명록
 
 [탐색기](../../src/workspace/contentTree.ts)의 sectionOf가 innk에서만 projects 경로를 나눕니다. [관리 탭](../../src/community/CommunityPanel.svelte)은 작업 ID와 작업 종류를 서버에 전달합니다. [manage](../../src-tauri/src/services/community.py)는 현재 사이트와 관리 서버의 DB가 일치할 때만 기존 관리 폼을 호출합니다. [Windows 검증](../../tests/windows_community.py)은 임시 DB로 삭제, 취소, 계정 차단과 해제를 확인합니다.
+
+## B155 · 알림에 접속 IP와 추정 지역 표시
+
+[알림 편집기](../../src/notifications/NotificationPanel.svelte)는 `defaults.supports_ip`와 `defaults.supports_location`에 따라 두 항목을 따로 표시합니다. `location_mode`가 `off`, `local`, `aggregate`이면 서버가 지역을 확인할 수 없는 경우를 안내합니다. [draft · preview](../../src/notifications/model.ts)는 지원하지 않는 옵션을 전송하지 않고 예시 값에서 꺼진 항목을 비웁니다. `{{ip}}`와 `{{location}}`, `{{country}}`, `{{region}}`, `{{city}}`를 문구와 JSON 값에 배치합니다. 지역 변수 하나를 넣으면 전체 지역 자동 추가를 생략합니다. [서버](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b155.md)가 통계용 지역 조회 한 번으로 채널별 발송과 방문 기록을 처리합니다.
+
+[양식 테스트](../../tests/notifications.test.mjs)와 [Windows 실앱 테스트](../../tests/windows_notifications.py)는 두 항목의 조합, JSON에 넣은 단위, 누락 경고와 재저장을 검증합니다.
