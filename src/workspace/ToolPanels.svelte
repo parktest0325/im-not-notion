@@ -19,9 +19,23 @@
     <FileExplorerPane active={$active === "files"}/>
   </div>
 {/if}
+{#if site.capabilities.community && $opened.includes("community")}
+  <div role="tabpanel" aria-label="댓글·방명록" hidden={$active !== "community"}>
+    {#await import("../community/CommunityPanel.svelte") then panel}
+      <svelte:component this={panel.default}/>
+    {/await}
+  </div>
+{/if}
 {#if site.capabilities.visitor_stats && $opened.includes("visits")}
   <div role="tabpanel" aria-label="방문 통계" hidden={$active !== "visits"}>
     {#await import("../visits/VisitorPanel.svelte") then panel}
+      <svelte:component this={panel.default}/>
+    {/await}
+  </div>
+{/if}
+{#if site.capabilities.notifications && $opened.includes("notifications")}
+  <div role="tabpanel" aria-label="알림 설정" hidden={$active !== "notifications"}>
+    {#await import("../notifications/NotificationPanel.svelte") then panel}
       <svelte:component this={panel.default}/>
     {/await}
   </div>

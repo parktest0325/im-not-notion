@@ -193,6 +193,9 @@ pub struct WorkspaceCapabilities {
     pub server_restart: bool,
     // B74. Only the innk engine has the visit database contract.
     pub visitor_stats: bool,
+    pub community: bool,
+    // B151. Per-site notification delivery is independent of visit tracking.
+    pub notifications: bool,
     pub terminal: bool,
     pub file_explorer: bool,
 }

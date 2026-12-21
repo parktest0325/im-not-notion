@@ -99,11 +99,11 @@ def delay_reply(page, command):
 def late_image(ui):
     # B64, B66. An image can move the preview without resizing the scroll container.
     page = ui.page
-    ui.item("figure.md").click()
-    expect(page.locator(".preview-img").last).to_have_js_property("naturalWidth", 1)
+    # B95. Hold the initial read, which is shared across the mode switch.
     delay_reply(page, "workspace_image")
-    page.locator(".preview-body").get_by_text("다음 줄", exact=True).dblclick()
+    ui.item("figure.md").click()
     page.wait_for_function("typeof window.releaseReply === 'function'")
+    page.locator(".preview-body").get_by_text("다음 줄", exact=True).dblclick()
     code = page.locator(".cm-content")
     code.press("End")
     code.press("Control+.")

@@ -105,6 +105,22 @@ fn update_entries(mut config: AppConfig, mut servers: Vec<ServerEntry>) -> Resul
             entry.ssh_config = Default::default();
             entry.remote_site_dir = None;
         } else {
+            // B89. IPC skips the original ciphertext. Preserve it only for the same login.
+            if let Some(old) = config.servers.iter().find(|s| {
+                s.id == entry.id && s.ssh_config.unreadable.is_some()
+            }) {
+                let ssh = &mut entry.ssh_config;
+                if ssh.password.is_empty() {
+                    ensure!(
+                        (&ssh.host, &ssh.port, &ssh.username)
+                            == (&old.ssh_config.host, &old.ssh_config.port, &old.ssh_config.username),
+                        "접속 대상을 변경하려면 SSH 비밀번호를 다시 입력하세요."
+                    );
+                    ssh.unreadable.clone_from(&old.ssh_config.unreadable);
+                } else {
+                    ssh.unreadable = None;
+                }
+            }
             entry.remote_site_dir =
                 relative_site_dir(entry.remote_site_dir.as_deref())?.map(str::to_owned);
         }
@@ -301,6 +317,36 @@ fn set_hidden_path(new_hidden_path: &str, new_base: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    // B89. Simulate a full settings round trip without using the user's file.
+    #[test]
+    fn b89_unreadable_password_is_isolated() -> Result<()> {
+        let mut entry = ServerEntry { id: "old".into(), ..Default::default() };
+        entry.ssh_config.password = "unknown-ciphertext".into();
+        entry.ssh_config.decrypt_password();
+        let mut other = ServerEntry { id: "other".into(), ..Default::default() };
+        other.ssh_config.password = "test-password".into();
+        other.ssh_config = other.ssh_config.prepare_for_save()?;
+        other.ssh_config.decrypt_password();
+        assert_eq!(other.ssh_config.password, "test-password");
+        let config = AppConfig { servers: vec![entry, other], ..Default::default() };
+        let json = serde_json::to_string(&config.servers)?;
+        assert!(!json.contains("unknown-ciphertext"));
+        let mut entries: Vec<ServerEntry> = serde_json::from_str(&json)?;
+        entries.reverse();
+        let saved = update_entries(config, entries.clone())?;
+        assert_eq!(saved.servers[1].ssh_config.prepare_for_save()?.password, "unknown-ciphertext");
+        entries[1].ssh_config.host = "different".into();
+        assert!(update_entries(saved.clone(), entries.clone()).is_err());
+        entries[1].ssh_config.password = "replacement".into();
+        let replaced = update_entries(saved, entries)?;
+        let mut ssh = replaced.servers[1].ssh_config.prepare_for_save()?;
+        assert_ne!(ssh.password, "replacement");
+        ssh.decrypt_password();
+        assert_eq!(ssh.password, "replacement");
+        assert!(ssh.unreadable.is_none());
+        Ok(())
+    }
+
     // B63. Older clients have no folder and must still use the SFTP home.
     #[test]
     fn remote_settings_stay_in_the_selected_directory() {

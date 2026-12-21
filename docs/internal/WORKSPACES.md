@@ -107,7 +107,7 @@
 ## CMS-24~26 · B58~B60 이미지 편집과 문자 입력
 
 - **B58** [ImageLayout::link](../../src-tauri/src/workspace/assets.rs)는 Hugo의 두 저장 방식 모두 `/상대글경로.md/파일명`을 만든다. [HugoMove::add·commit](../../src-tauri/src/workspace/move_hugo.rs)이 로컬 글과 폴더를 옮길 때 해당 글의 이미지 참조만 복사·갱신하고 실패하면 복구한다. [저장소 시험](../../src-tauri/tests/workspace.rs)과 [구현 규칙](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b58.md)을 참고한다.
-- **B59** [WorkspaceCapabilities](../../src-tauri/src/workspace/profile.rs)의 `image_syntax`를 [inlineImages](../../src/content/inlineImages.ts)에 넘긴다. [ImageTools](../../src/content/ImageTools.svelte)에서 각 위치를 편집하고 [applyImage](../../src/content/MainContent.svelte)가 선택한 글과 원문을 확인한다. 교체는 기존 `workspace_attach`를 호출한다. `imageMarkdown` 결과나 제거할 때의 빈 문자열을 CodeMirror 한 건으로 적용한다. [실패 처리와 표시 규칙](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b59.md)을 참고한다.
+- **B59** [WorkspaceCapabilities](../../src-tauri/src/workspace/profile.rs)의 `image_syntax`를 [inlineImages](../../src/content/inlineImages.ts)에 넘긴다. [ImageTools](../../src/content/ImageTools.svelte)는 편집 모드의 [이미지 도구](../../src/content/inlineImageView.ts)에서 속성 버튼으로 연다. 이미지 자체에는 클릭 동작이 없다. [applyImage](../../src/content/MainContent.svelte)가 선택한 글과 원문을 확인한다. 교체는 기존 `workspace_attach`를 호출한다. `imageMarkdown` 결과나 제거할 때의 빈 문자열을 CodeMirror 한 건으로 적용한다. [실패 처리와 표시 규칙](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b59.md)을 참고한다.
 - **B60** [단축키](../../src/shortcut.ts)와 [상태 표시줄](../../src/component/StatusBar.svelte)이 [팔레트](../../src/content/CharacterPalette.svelte)를 연다. [searchCharacters·rememberCharacter](../../src/content/characters.ts)는 내장 목록과 로컬 기록을 다룬다. [shortcodeAt](../../src/content/characterCompletion.ts)은 [코드 구분자](../../src/content/codeFences.ts)와 Markdown 문법 트리에서 본문인지 확인한다. 선언한 단축키는 `characters`이며 [저장 형식](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b60.md)은 실제 유니코드다.
 - [편집기 단위 시험](../../tests/frontmatter.test.mjs)은 `npm test`로 실행한다. Windows에서는 `npm run tauri build -- --no-bundle` 후 [`python tests/windows_inserts.py`](../../tests/windows_inserts.py)로 두 사이트의 편집·재시작을 확인한다.
 
@@ -137,7 +137,7 @@
 - [편집기](../../src/content/MainContent.svelte)에서 본문에 포커스를 두고 Enter를 누르거나 읽기 중 글 속성을 열면 [`bodyStart`](../../src/workspace/frontmatter.ts)가 YAML·TOML의 구분선이나 유효한 JSON 객체 뒤의 본문 시작을 찾는다. 두 번 클릭하면 해당 줄로 이동한다. 첨부 후 `imageChange`는 머리말에서 시작하는 선택을 교체하지 않고 본문 시작에 링크를 넣는다. 본문에서 시작한 선택은 해당 범위를 교체한다.
 - 먼저 본문을 읽고 지문을 만든다. 편집 중에는 원문의 CRLF 여부를 기억하고 저장 직전에 복원한다. YAML 속성 패널은 주석과 다른 필드를 유지한다. 별칭이나 복합 구조를 안전하게 치환할 수 없으면 원문 편집을 안내한다. Hugo의 TOML·JSON 머리말은 원문으로 다룬다.
 - **B39/B43/B59** [inlineImages](../../src/content/inlineImages.ts)는 경로와 대체 문구, 원문 범위, 설명과 엔진별 크기·정렬을 읽는다. [imageView](../../src/content/inlineImageView.ts)는 읽기와 편집 모두 같은 범위를 줄 상단의 인라인 이미지로 그린다. CodeMirror 커서와 이미지가 한 줄을 공유하고, 이미지가 로드되면 `requestMeasure`로 높이를 갱신한다. 현재 검색이 선택한 부분이 이미지 안에 있으면 문법을 표시한다.
-- innk는 제목, 날짜 형식, 공개 속성, 시리즈 순서, 보호 설정과 기존 UUID를 확인한다. 새 일반 글은 작성할 때 ID를 생성한다. ID가 없는 기존 글은 첫 저장에서만 추가한다. 서버가 먼저 ID를 추가했다면 다시 읽게 한다. 프로젝트에는 자동 발급하지 않는다.
+- innk는 제목, 날짜 형식, 공개 속성, 시리즈 순서, 보호 설정과 기존 UUID를 확인한다. 새 일반 글은 작성할 때 ID를 생성한다. ID가 없는 기존 글은 첫 저장에서만 추가한다. 서버가 먼저 ID를 추가했다면 다시 읽게 한다. 프로젝트도 동일하게 발급한다. B94에서 새 글의 첨부 경로가 이미 존재하면 생성을 중단한다.
 - 저장 요청은 원문 버전과 변경 구간을 전달한다. 일반 SFTP와 로컬에서는 캐시로 편집본을 재구성한 뒤 임시 파일을 완성하고 기존 원문과 다시 비교한다. 로컬에서는 파일 교체를 사용한다. 기존 위치 덮어쓰기를 지원하지 않는 SFTP v3에서는 기존 파일을 임시 보관하고 새 파일을 놓는다. 교체가 실패하면 원본을 복구한다. 이 과정은 여러 번의 원격 요청을 포함하며 서버 간 분산 잠금을 제공하지 않는다.
 - 저장 중 추가로 입력한 글자는 저장 응답으로 덮지 않는다. 원격 파일의 동시 변경이나 삭제는 충돌로 분류하고 자동 저장을 중단한다. 통신 오류와 검증 실패는 별도로 표시한다.
 - `Layout`은 사이트를 열 때 한 가지 `ImageLayout`을 정한다. Markdown·innk는 `Adjacent`, 로컬 Hugo는 `HugoStatic`, 기존 서버 설정으로 연 Hugo는 `HugoSections`를 사용한다. `attach`와 `image`가 `image_file`에서 같은 저장 위치를 구한다. 확장자와 미리보기 형식은 `image_format`에서 함께 정한다. 링크에 들어가는 경로만 인코딩하며 파일명은 원래 문자를 유지한다.
@@ -218,15 +218,29 @@ python tests/windows_capabilities.py
 
 [VisitorPanel](../../src/visits/VisitorPanel.svelte)이 [serverTools.visitors](../../src/workspace/serverTools.ts)로 방문 기록과 집계를 요청한다. [visitor_report](../../src-tauri/src/commands/ssh_command.rs)는 현재 작업 ID와 `visitor_stats`를 확인한다. [visit_settings](../../src-tauri/src/workspace/visits.rs)가 열린 innk 설정의 사이트 내부 상대 경로와 수집 상태를 전달한다. 웹뷰는 DB 파일과 SQL을 지정할 수 없다.
 
-[visitor_service::report](../../src-tauri/src/services/visitor_service.rs)는 PC나 선택된 SSH 세션에서 [visitor_report.py](../../src-tauri/src/services/visitor_report.py)를 Python 3 격리 모드로 실행한다. 방문 조건은 표준 입력 JSON으로 전달한다. 읽기 전용 sqlite3 연결에서 선택한 기간의 지도 600지점과 현재 페이지 25개 행까지 반환한다. 초기 조회는 최근 7일이다. 전체 기간에서는 날짜 조건이 없고 이전 DB의 만료 열도 참조하지 않는다. 상세 기록이 없으면 누적 합계를 안내한다. DB가 없으면 파일을 만들지 않고 설정 안내를 표시한다.
+[visitor_service::report](../../src-tauri/src/services/visitor_service.rs)는 PC나 선택된 SSH 세션에서 [visitor_report.py](../../src-tauri/src/services/visitor_report.py)를 Python 3 격리 모드로 실행한다. 방문 조건은 표준 입력 JSON으로 전달한다. 읽기 전용 sqlite3 연결에서 세계 지도의 국가별 대표점 또는 선택한 국가의 지도 지점 최대 600곳과 현재 페이지 25개 행까지 반환한다. 초기 조회는 최근 24시간이다. 전체 기간에서는 날짜 조건이 없고 이전 DB의 만료 열도 참조하지 않는다. 상세 기록이 없으면 누적 합계를 안내한다. DB가 없으면 파일을 만들지 않고 설정 안내를 표시한다.
 
-[VisitMap](../../src/visits/VisitMap.svelte)에 쓰는 [지도 자료](../../tools/visit_map.py)는 Natural Earth 경계다. 지역 추정은 서버에 설치한 DB-IP MMDB에서 처리한다. [통계 검사](../../tests/test_visits.py)와 [앱 검사](../../tests/windows_visits.py)는 합성 데이터로 페이지 구분, IP 필터, 지도·국가 선택, 테마와 좁은 화면을 확인한다. [구현 문서](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b74.md)에 수집 기준과 보관 기간이 있다.
+[VisitMap](../../src/visits/VisitMap.svelte)의 [세계 지도 자료](../../tools/visit_map.py)는 Natural Earth 경계다. 지역 추정은 서버에 설치한 DB-IP MMDB에서 처리한다. [통계 검사](../../tests/test_visits.py)와 [앱 검사](../../tests/windows_visits.py)는 합성 데이터로 페이지 구분, IP 필터, 지도·국가 선택, 테마와 좁은 화면을 확인한다. [구현 문서](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b74.md)에 수집 기준과 보관 기간이 있다.
+
+## B151 · innk 알림 채널과 본문 양식
+
+[알림 설정 탭](../../src/notifications/NotificationPanel.svelte)은 `notifications` 기능이 있는 innk에서만 열립니다. [draft · preview · validate](../../src/notifications/model.ts)는 서버의 예시 값으로 문구를 한 번만 치환합니다. 저장된 주소와 토큰은 읽지 않습니다. `Ctrl+S`와 저장 버튼은 같은 `submit`을 실행합니다. 테스트는 별도 확인 후 현재 입력을 한 번 전송합니다.
+
+`notification_settings` 명령은 [notification_service::run](../../src-tauri/src/services/notification_service.rs)과 [manage](../../src-tauri/src/services/notifications.py)를 통해 사이트 폴더에 일회용 요청을 기록하고 관리 포트에는 ID만 보냅니다. 로컬과 SSH가 같은 요청을 사용합니다. [서버](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b151.md)는 `revision`이 일치할 때만 저장하고 채널 설정에서 비밀값을 제외한 응답을 돌려줍니다. 설정이 충돌하면 서버 값을 다시 읽습니다. 로그인 정보나 메시지 초안을 INN 설정에 저장하지 않습니다.
+
+`npm test`에서 [양식과 자격 증명](../../tests/notifications.test.mjs)을 검증합니다. Windows에서는 `python tests/windows_notifications.py <innk.exe> <themes>`로 [실제 앱과 DB 없는 임시 서버](../../tests/windows_notifications.py)의 저장, 사용 중지, 삭제, 테스트 취소, 좁은 화면과 Hugo 전환을 확인합니다.
+
+## B150 · 대한민국 행정구역 확대
+
+[VisitMap](../../src/visits/VisitMap.svelte)은 국가와 도시 필터가 바뀌면 `center`로 화면을 맞춘다. [korea.ts](../../src/visits/korea.ts)의 `regionKey`와 `detailLevel`은 국가, 화면 범위, 확대율, 지도 너비를 받아 국내 경계가 필요한지 정한다. `loadRegions`와 `loadTowns`는 필요한 시도의 앱 내 파일을 읽고 요청 키가 달라진 이전 응답은 버린다. `townsInView`는 화면에 걸친 도형만 남기며 `mapNames`는 방문점과 서버, 조작 버튼 옆을 비워 둔다.
+
+구역을 누르면 `zoomDistrict`가 화면을 확대한다. 방문 좌표나 조회 조건을 새로 만들지 않는다. 마우스를 올리면 해당 도형의 전체 지명이 보인다. [경계 자료와 재생성 방법](../../src/visits/korea/README.md), [이용 조건 표시](../../src/visits/KoreaCredit.svelte), [지도 검사](../../tests/visit-map.test.mjs), [Windows 화면 검사](../../tests/windows_visits.py)를 함께 관리한다.
 
 ## CMS-41 · B75 방문 지도와 도착 위치
 
 [read_report](../../src-tauri/src/services/visitor_report.py)는 innk가 서버 외부 IP로 추정한 `visit_destination`의 좌표와 도시를 `destination`으로 읽는다. 이 테이블이나 자동 조회 설정이 없으면 생략한다. 방문자 좌표와 IP는 선택한 사이트의 SQLite에 남는다. INN은 외부 IP 조회나 MMDB 다운로드를 하지 않는다.
 
-[MapDestination](../../src/visits/MapDestination.svelte)은 `server_id`별로 이 기기의 보정값을 읽고 숫자와 범위를 검사한 뒤 적용한다. [VisitMap](../../src/visits/VisitMap.svelte)은 지도 안에서 휠 이벤트를 받고 [scale](../../src/visits/mapGeometry.ts)로 커서 기준 확대율을 구한다. [VisitTrails](../../src/visits/VisitTrails.svelte)는 가려진 탭에서 멈추고 동작 줄이기 모드에서 정지한 선을 그린다. [drawTrails](../../src/visits/trails.ts)는 동시에 최대 5개 지점에서 서버로 향하는 궤적을 그린다.
+[MapDestination](../../src/visits/MapDestination.svelte)은 `server_id`별로 이 기기의 보정값을 읽고 숫자와 범위를 검사한 뒤 적용한다. [VisitMap](../../src/visits/VisitMap.svelte)은 지도 안에서 휠 이벤트를 받고 [scale](../../src/visits/mapGeometry.ts)로 커서 기준 확대율을 구한다. [VisitTrails](../../src/visits/VisitTrails.svelte)는 가려진 탭에서 멈추고 동작 줄이기 모드에서 정지한 선을 그린다. [drawTrails](../../src/visits/trails.ts)는 고정 경로 위로 한 번에 최대 5개의 빛을 그린다. [visitGeometry](../../src/visits/visitGeometry.ts)의 `countryView`와 `visibleArc`는 국가 확대와 서버 방향을 계산한다. [visit_regions.py](../../tools/visit_regions.py)에서 만든 Natural Earth 지역 경계는 국가 선택 때 읽는다. B147의 `referrers`는 `visit_log.referrer` 열이 없는 DB를 `legacy`로 분류한다.
 
 [구현과 설정](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b75.md) · [좌표와 재생 순서](../../tests/visit-map.test.mjs) · [이전 DB와 집계](../../tests/test_visits.py) · [WebView2 동작](../../tests/windows_visits.py)
 
@@ -290,3 +304,19 @@ Windows MSVC 빌드에서 [Cargo 설정](../../.cargo/config.toml)이 libssh2의
 4. [move_post](../../src-tauri/src/workspace/move_post.rs)가 첨부 폴더를 글과 같이 옮긴다. [bundle_images와 remove_entry](../../src-tauri/src/workspace/entries.rs)는 첨부 폴더만 분리하는 동작을 차단하고 글 삭제 전에 폴더 내용을 검사한다.
 
 [저장·이동·충돌 테스트](../../src-tauri/tests/workspace.rs) · [삽입 위치](../../tests/frontmatter.test.mjs) · [Windows 로컬·SFTP·inn-agent 테스트](../../tests/windows_attachments.py) · [사용법과 예외 처리](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b88.md)
+
+## CMS-50 · B89 SSH 비밀번호 재입력
+
+[decrypt_password](../../src-tauri/src/types/config/ssh_config.rs)는 읽지 못한 암호문을 Rust 메모리에만 따로 보관합니다. [connect](../../src/workspace/WorkspaceHost.svelte)는 해당 서버를 선택하면 연결 수정 화면을 엽니다. [update_entries](../../src-tauri/src/services/config_service.rs)는 같은 ID와 접속 대상의 암호문을 보존하고 새 비밀번호를 저장할 때 교체합니다. 회귀 테스트는 `b89_unreadable_password_is_isolated`입니다.
+
+## CMS-51 · B90 탐색기 다중 선택과 일괄 이동·삭제
+
+[treeSelection](../../src/sidebar/treeSelection.ts)의 pick과 marquee는 화면에 펼쳐진 순서로 선택하고 owner는 하위 항목을 선택된 상위 폴더에 연결합니다. [TreeNode](../../src/sidebar/TreeNode.svelte)는 나중에 로드한 하위 행도 표시합니다. 행의 왼쪽 들여쓰기와 오른쪽 12px 여백은 클릭하면 항목을 열고 드래그하면 박스 선택을 시작합니다. 폴더 화살표는 펼치기와 접기에만 씁니다. [일괄 작업](../../src/workspace/contentTree.ts)은 이름 충돌을 먼저 검사하고 기존 연결별 이동·삭제 API를 순서대로 호출합니다. 진행 중 오류가 나면 완료한 항목의 탭과 트리만 갱신합니다. [모델](../../tests/content-tree.test.mjs)과 [Windows 앱](../../tests/windows_selection.py)에서 확인합니다.
+
+## CMS-52 · B91 innk 내장 실행기
+
+사이트 폴더에서 `./innk start`로 실행하면 [control](../../src-tauri/src/services/server_control.py)이 사용자 서비스 설정이 없는 innk 사이트에서 `.innk.sock`을 먼저 확인합니다. 소켓 소유자가 SSH 계정과 일치해야 합니다. 운영 서버는 별도 관리 스크립트 없이 사이트 내부 소켓만 사용합니다. `.preview.sock`은 Hugo와 innk를 함께 띄우는 테스트 환경에서 사용합니다. [test_native_innk](../../tests/server_control.py)에서 폴더명과 무관하게 같은 소켓으로 상태 확인과 재시작을 요청하는지 검사합니다.
+
+## CMS-53 · B92 프로젝트와 B93 댓글·방명록
+
+[탐색기](../../src/workspace/contentTree.ts)의 sectionOf가 innk에서만 projects 경로를 나눕니다. [관리 탭](../../src/community/CommunityPanel.svelte)은 작업 ID와 작업 종류를 서버에 전달합니다. [manage](../../src-tauri/src/services/community.py)는 현재 사이트와 관리 서버의 DB가 일치할 때만 기존 관리 폼을 호출합니다. [Windows 검증](../../tests/windows_community.py)은 임시 DB로 삭제, 취소, 계정 차단과 해제를 확인합니다.

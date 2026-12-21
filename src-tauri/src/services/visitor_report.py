@@ -115,6 +115,7 @@ def read_report(db, q, out):
         if not out["has_history"]:
             return
         where = []
+        # B146. A rolling 24-hour range is represented by days=1. Nothing is expired.
         if q["days"]:
             where.append("visited_at >= ?")
             params.append(now - 86400 * q["days"])
@@ -122,6 +123,12 @@ def read_report(db, q, out):
             if q.get(name) is not None:
                 where.append(("coalesce(region,'')" if name == "region" else name) + " = ?")
                 params.append(q[name])
+        # B147. Older servers have no column. NULL also marks pre-migration records.
+        columns = {row[1] for row in db.execute("PRAGMA table_info(visit_log)")}
+        referrer = "coalesce(referrer,'legacy')" if "referrer" in columns else "'legacy'"
+        if q.get("referrer") is not None:
+            where.append(referrer + " = ?")
+            params.append(q["referrer"])
         source = " FROM visit_log" + (" WHERE " + " AND ".join(where) if where else "")
         totals = ("count(*) AS events,count(DISTINCT ip) AS visitors,"
                   "coalesce(sum(kind != 'unlock'),0) AS views,"
@@ -129,15 +136,36 @@ def read_report(db, q, out):
         out.update(db.execute("SELECT " + totals + source, params).fetchone())
         out["countries"] = rows(db, "SELECT country,country_code,count(*) AS views" + source
                                 + " GROUP BY country,country_code ORDER BY views DESC,country", params)
-        points = rows(db, "SELECT country,region,city,latitude,longitude,count(*) AS views" + source
-                      + (" AND " if where else " WHERE ")
-                      + "latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180"
-                        " GROUP BY country,region,city,latitude,longitude ORDER BY views DESC,country,region,city"
-                        " LIMIT ?", params + [MAX_POINTS + 1])
+        if q.get("country"):
+            # B146. Rank localities from all matching visits, independent of the current table page.
+            out["places"] = rows(db, "SELECT country,region,city,count(*) AS views" + source
+                                 + " GROUP BY country,region,city ORDER BY views DESC,region,city LIMIT ?",
+                                 params + [MAX_POINTS])
+        # B146. Collapse countries before LIMIT so even a country with a single recorded
+        # visit can appear next to a country with over 600 different locations.
+        located = (source + (" AND " if where else " WHERE ")
+                   + "latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180")
+        counts = ("SELECT country,region,city,latitude,longitude,count(*) AS views" + located
+                  + " GROUP BY country,region,city,latitude,longitude")
+        if q.get("country"):
+            # The map draws each distinct coordinate once. Retain the locality labels for ties.
+            point_query = counts
+        else:
+            # Use an observed point, never a centroid in the ocean. Rank the most active
+            # locality deterministically and show the country's entire located activity.
+            point_query = (
+                "WITH places AS (" + counts + "), ranked AS ("
+                "SELECT *,sum(views) OVER (PARTITION BY country) AS country_views,"
+                "row_number() OVER (PARTITION BY country ORDER BY views DESC,region,city,latitude,longitude) AS rank "
+                "FROM places) "
+                "SELECT country,region,city,latitude,longitude,country_views AS views FROM ranked WHERE rank=1")
+        points = rows(db, point_query + " ORDER BY views DESC,country,region,city,latitude,longitude LIMIT ?",
+                      params + [MAX_POINTS + 1])
         out["truncated_map"] = len(points) > MAX_POINTS
         out["points"] = points[:MAX_POINTS]
         if group == "events":
-            query = "SELECT id,visited_at,ip,country,region,city,path,title,kind" + source
+            query = ("SELECT id,visited_at,ip,country,region,city,path,title,kind,"
+                     + referrer + " AS referrer" + source)
             order = "visited_at DESC,id DESC"
         else:
             # The latest visit supplies the label for a grouping. Use one MAX on the monotone id.
@@ -145,6 +173,7 @@ def read_report(db, q, out):
                 "addresses": ("ip,country,region,city,path,title", "ip"),
                 "pages": ("path,title", "path"),
                 "locations": ("country,region,city", "country,region,city"),
+                "referrers": (referrer + " AS referrer", referrer),
             }[group]
             query = ("SELECT " + fields + ",visited_at,max(id) AS latest," + totals
                      + source + " GROUP BY " + keys)
@@ -162,7 +191,7 @@ def report(args):
     out = dict(available=False, tracking=cfg["enabled"], details=cfg["details"], geo=cfg["geo"],
                map_auto=cfg["map_auto"], destination=None,
                has_history=False, all_views=0, all_reads=0, views=0, reads=0, visitors=0, events=0,
-               total=0, page=0, page_size=PAGE_SIZE, countries=[], points=[], rows=[], truncated_map=False)
+               total=0, page=0, page_size=PAGE_SIZE, countries=[], places=[], points=[], rows=[], truncated_map=False)
     if not cfg.get("database"):
         return out
     root = Path(args["root"]).resolve(strict=True)

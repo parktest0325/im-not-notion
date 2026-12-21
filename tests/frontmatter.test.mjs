@@ -470,3 +470,47 @@ test("B79 malformed or ambiguous metadata cannot be silently unlocked", () => {
   assert.equal(setProtection("---\ntitle: A\npassword_hash: " + postHash + " # note\n---\n", "open"),
     "---\ntitle: A\n# note\n---\n");
 });
+
+// B95. Opening a different document creates a fresh cache boundary.
+const { previewCache } = await vite.ssrLoadModule("/src/content/previewCache.ts");
+
+test("B95 shares pending reads, returns synchronous hits, and ignores old replies", async () => {
+  const waits = [];
+  const cache = previewCache(() => new Promise(resolve => waits.push(resolve)));
+  const get = () => cache.source("a.md", "img.png");
+  const old = get();
+  assert.equal(get(), old);
+  cache.clear();
+  const fresh = get();
+  waits[0]("old");
+  assert.equal(await old, "old");
+  assert.equal(get(), fresh);
+  waits[1]("new");
+  assert.equal(await fresh, "new");
+  assert.equal(get(), "new");
+  assert.equal(waits.length, 2);
+});
+
+test("B95 retries failures and bounds cache by encoded length and entry count", async () => {
+  let reads = 0;
+  const cache = previewCache(async (_, key) => {
+    if (++reads === 1) throw Error("missing");
+    return key;
+  }, 4, 2);
+  const get = key => cache.source("a.md", key);
+  await assert.rejects(get("a"), /missing/);
+  await get("a");
+  await get("b");
+  assert.equal(get("a"), "a");
+  await get("c");
+  assert.equal(get("a"), "a");
+  assert.ok(get("b") instanceof Promise);
+  await get("b");
+  await get("dddd");
+  assert.ok(get("a") instanceof Promise);
+  await get("a");
+  await get("large");
+  assert.ok(get("large") instanceof Promise);
+  assert.equal(get("a"), "a");
+  assert.ok(cache.source("other.md", "a") instanceof Promise);
+});

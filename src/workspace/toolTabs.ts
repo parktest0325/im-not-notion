@@ -1,13 +1,15 @@
 // B67. File paths start with "/" and stay in the document history.
 // Tool instances and the active selection live only as long as this workspace.
 import { get, writable } from "svelte/store";
-import { ChartColumn, FolderOpen, Puzzle, SquareTerminal } from "lucide-svelte";
+import { Bell, MessagesSquare, ChartColumn, FolderOpen, Puzzle, SquareTerminal } from "lucide-svelte";
 
 export const toolDefinitions = {
   terminal: { label: "터미널", icon: SquareTerminal },
   files: { label: "원격 파일 탐색기", icon: FolderOpen },
   plugins: { label: "플러그인", icon: Puzzle },
+  community: { label: "댓글·방명록", icon: MessagesSquare },
   visits: { label: "방문 통계", icon: ChartColumn },
+  notifications: { label: "알림 설정", icon: Bell },
 };
 
 export type ToolName = keyof typeof toolDefinitions;

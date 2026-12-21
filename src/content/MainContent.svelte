@@ -376,6 +376,7 @@
   }
 
   function handleFileCleared() {
+    clearPreviews();
     targetImage = null;
     stopAutoSave();
     loadSeq++; // 진행 중인 로드 응답 무효화
@@ -591,6 +592,8 @@
   // --- File operations ---
 
   async function getFileContent(filePath: string) {
+    // B95. Reload even when a file with the same path changed outside INN.
+    clearPreviews();
     const seq = ++loadSeq;
     $current = null;
     lastSavedAt.set(null);
@@ -699,32 +702,21 @@
   }
 
   // B59. Scope edits to a single verified source range, including duplicate images.
-  const { loadPreview, onPreviewImgError, extensions: imageExtensions } = imageView(
+  const { loadPreview, clearPreviews, onPreviewImgError, extensions: imageExtensions } = imageView(
     site, api, () => currentFilePath, editImage,
   );
   let targetImage: {
-    token: InlineImage; from: number; path: string; target: HTMLElement; anchor: DOMRect;
+    token: InlineImage; from: number; path: string; anchor: DOMRect;
   } | null = null;
 
   function editImage(token: InlineImage, from: number, target: HTMLElement) {
     if (!$current || $busy || conflictMessage) return;
-    targetImage = { token, from, path: currentFilePath, target, anchor: target.getBoundingClientRect() };
-  }
-
-  function editPreviewImage(token: InlineImage, line: number, target: HTMLElement) {
-    const doc = Text.of(fileContent.split("\n"));
-    targetLine = line;
-    const row = target.closest("[data-line]")!;
-    targetYFraction = (row.getBoundingClientRect().top - contentDiv.getBoundingClientRect().top) / contentDiv.clientHeight;
-    editImage(token, doc.line(line + 1).from + token.from, target);
+    targetImage = { token, from, path: currentFilePath, anchor: target.getBoundingClientRect() };
   }
 
   function closeImageTools(focus = true) {
-    const original = targetImage?.target;
     targetImage = null;
-    if (!focus) return;
-    if (view) view.focus();
-    else original?.focus({ preventScroll: true });
+    if (focus) view?.focus();
   }
 
   async function applyImage(fields: ImageFields | null, replacement?: File) {
@@ -740,12 +732,6 @@
       const link = replacement ? await api.attach(doc, replacement) : undefined;
       const insert = fields ? imageMarkdown(token, fields, link) : "";
       if (insert === token.raw) return closeImageTools();
-      if (!editable) {
-        editable = true;
-        // Mount the editor at the clicked row before applying its first undoable edit.
-        await tick();
-        await tick();
-      }
       if (!view || !unchanged()) throw new Error("본문이 변경됐습니다. 이미지를 다시 선택하세요.");
       view.dispatch({
         changes: { from, to, insert },
@@ -861,6 +847,7 @@
   }
 
   onDestroy(() => {
+    clearPreviews();
     loadSeq++;
     if (decision && "resolve" in decision) decision.resolve(false);
     stopAutoSave();
@@ -981,9 +968,9 @@
             {@const hasImg = pl.segments.some((s) => s.type === "img")}
             {@const toks = mdLines[idx] ?? []}
             {#if highlightLine === pl.i + 1}
-              <div data-line={pl.i} data-number={pl.i + 1} data-align={pl.align} class="highlight-line" bind:this={highlightEl}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<button type="button" class="inline-picture" aria-label={(seg.alt || "이미지") + " 편집"} on:keydown|stopPropagation on:click={(e) => editPreviewImage(seg, pl.i, e.currentTarget)}><img class="preview-img" use:loadPreview={{ token: seg, path: currentFilePath }} data-raw={seg.raw} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} /></button>{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
+              <div data-line={pl.i} data-number={pl.i + 1} data-align={pl.align} class="highlight-line" bind:this={highlightEl}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<span class="inline-picture"><img class="preview-img" use:loadPreview={{ token: seg, path: currentFilePath }} data-raw={seg.raw} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} /></span>{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
             {:else}
-              <div data-line={pl.i} data-number={pl.i + 1} data-align={pl.align}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<button type="button" class="inline-picture" aria-label={(seg.alt || "이미지") + " 편집"} on:keydown|stopPropagation on:click={(e) => editPreviewImage(seg, pl.i, e.currentTarget)}><img class="preview-img" use:loadPreview={{ token: seg, path: currentFilePath }} data-raw={seg.raw} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} /></button>{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
+              <div data-line={pl.i} data-number={pl.i + 1} data-align={pl.align}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<span class="inline-picture"><img class="preview-img" use:loadPreview={{ token: seg, path: currentFilePath }} data-raw={seg.raw} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} /></span>{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
             {/if}
           {/each}
         {/if}
@@ -1106,11 +1093,6 @@
   }
   .content-root :global([data-align="center"]) { text-align:center; }
   .content-root :global([data-align="right"]) { text-align:right; }
-  button.inline-picture { background:transparent; padding:0; border:0; font:inherit; }
-  .content-root :global(.inline-picture > img[role=button]), button.inline-picture { cursor:pointer; }
-  .content-root :global(.inline-picture > img[role=button]:focus-visible), button.inline-picture:focus-visible {
-    outline:1px solid var(--accent-color);
-  }
   .content-root :global(.inline-picture > img) {
     display:block;
     max-width:100%;

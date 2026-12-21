@@ -109,6 +109,65 @@ class VisitReports(unittest.TestCase):
         with closing(sqlite3.connect(path)) as con:
             self.assertEqual(con.execute("SELECT count(*) FROM visit_log WHERE expires_at=0").fetchone(), (36,))
 
+    def test_b146_rolling_day_and_country_detail(self):
+        path = sample(self.root)
+        with closing(sqlite3.connect(path)) as con:
+            con.execute("UPDATE visit_log SET visited_at=? WHERE id IN (2,5)", (int(time.time())-86410,))
+            con.execute("UPDATE visit_log SET country='South Korea',country_code='KR',region='Seoul',"
+                        " city='Downtown',latitude=37.58,longitude=127.01 WHERE id=4")
+            con.execute("UPDATE visit_log SET region=NULL,latitude=NULL,longitude=NULL WHERE id=1")
+            con.commit()
+        self.assertEqual(self.report(days=1)["events"], 28)
+        self.assertEqual(self.report(days=7)["events"], 30)
+        self.assertEqual(self.report(days=1)["places"], [])
+        kr = self.report(days=1, country="South Korea")
+        self.assertEqual(sum(r["views"] for r in kr["places"]), 6)
+        self.assertEqual(sum(r["views"] for r in kr["points"]), 5)
+        self.assertEqual(len(kr["places"]), 3)
+        self.assertEqual(self.report(days=1, country="South Korea", region="Seoul", city="Downtown")["events"], 1)
+
+    def test_b146_world_one_route_per_country_before_limit(self):
+        path = sample(self.root)
+        with closing(sqlite3.connect(path)) as con:
+            records = [(int(time.time()), "192.0.2.99", "South Korea", "KR", "테스트", "City" + str(i),
+                        35 + i / 1000, 127.3, "/", None, "", "page") for i in range(650)]
+            con.executemany("INSERT INTO visit_log VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?,?)", records)
+            con.commit()
+        day = self.report(days=1)
+        self.assertEqual(len(day["points"]), 5)
+        self.assertFalse(day["truncated_map"])
+        self.assertEqual(len({p["country"] for p in day["points"]}), 5)
+        korea = next(p for p in day["points"] if p["country"] == "South Korea")
+        self.assertEqual((korea["views"], korea["city"]), (655, "Seoul"))
+        selected = self.report(days=1, country="South Korea")
+        self.assertTrue(selected["truncated_map"])
+        self.assertEqual(len(selected["points"]), 600)
+        self.assertEqual(selected["events"], 655)
+        self.assertEqual(self.report("locations", country="South Korea")["total"], 651)
+
+    def test_b147_referrer_summary_filters_and_older_servers(self):
+        path = sample(self.root)
+        self.assertEqual(self.report("referrers")["rows"][0]["referrer"], "legacy")
+        self.assertEqual(self.report(referrer="legacy")["total"], 36)
+        self.assertEqual(self.report(referrer="direct")["total"], 0)
+        with closing(sqlite3.connect(path)) as con:
+            con.execute("ALTER TABLE visit_log ADD COLUMN referrer TEXT")
+            con.execute("UPDATE visit_log SET referrer='https://search.example' WHERE id<=6")
+            con.execute("UPDATE visit_log SET referrer='internal' WHERE id BETWEEN 7 AND 14")
+            con.execute("UPDATE visit_log SET referrer='direct' WHERE id BETWEEN 15 AND 20")
+            con.commit()
+        digest = hashlib.sha256(path.read_bytes()).digest()
+        sources = self.report("referrers", days=1)
+        self.assertEqual({r["referrer"]: r["events"] for r in sources["rows"]},
+                         {"legacy": 10, "https://search.example": 6, "internal": 8, "direct": 6})
+        by_site = self.report(referrer="https://search.example")
+        self.assertEqual(by_site["visitors"], 6)
+        self.assertTrue(all(r["referrer"] == "https://search.example" for r in by_site["rows"]))
+        self.assertEqual(self.report("pages", referrer="internal")["events"], 8)
+        self.assertEqual(self.report(referrer="direct", country="Japan")["events"], 1)
+        self.assertEqual(self.report(referrer="x' OR 1=1 --")["total"], 0)
+        self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), digest)
+
     def test_b75_destination_is_independent_of_filters_and_points(self):
         path = sample(self.root)
         target = dict(latitude=37.56, longitude=126.98, city="Seoul")

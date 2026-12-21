@@ -11,6 +11,7 @@
   import Sidebar from "./sidebar/Sidebar.svelte";
   import Toast from "./component/Toast.svelte";
   import { frontDialog } from "./component/dialogs";
+  import { selection } from "./sidebar/treeSelection";
   import StatusBar from "./component/StatusBar.svelte";
   import PluginResultPopup from "./sidebar/PluginResultPopup.svelte";
   import PluginDownloadPopup from "./sidebar/PluginDownloadPopup.svelte";
@@ -68,7 +69,8 @@
 
   // Register global rename action
   if (tree) registerAction("rename", () => {
-    const cursor = get(selectedCursor);
+    const chosen = get(selection);
+    const cursor = chosen ? (chosen.size === 1 ? [...chosen][0] : "") : get(selectedCursor);
     if (cursor && !get(isEditingFileName) && !get(isEditingContent)) {
       renamingPath.set(cursor);
     }

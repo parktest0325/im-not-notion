@@ -2,7 +2,7 @@
     import { positionMenu } from "../component/dialogs";
     // B46/B47. All connections share this search, tag filter, tree and context menu.
     import { session } from "../workspace/session";
-    import { childPath, parentPath, filterTree, pathsWithParents } from "../workspace/contentTree";
+    import { childPath, parentPath, roots, filterTree, pathsWithParents } from "../workspace/contentTree";
     import { describe, relative } from "../workspace/api";
     import PathDialog from "../workspace/PathDialog.svelte";
     import SearchResults from "./SearchResults.svelte";
@@ -12,6 +12,7 @@
     import ConfirmModal from "../component/ConfirmModal.svelte";
     import TreeNode from "./TreeNode.svelte";
     import { createEventDispatcher, onMount, afterUpdate, onDestroy, tick } from "svelte";
+    import { selection, resetSelection, selectPaths, paths, targets, marquee, boxKey } from "./treeSelection";
     import { dropTargetPath, registerMoveHandler, HOVER_EXPAND_MS } from "./treeDrag";
 
     // B50. Switching views keeps the current query and shared tag filter alive.
@@ -25,7 +26,16 @@
 
     const { tree, site, current, busy, tabs } = session();
     const { directoryStructure, refreshList, canChange, loading, changes } = tree;
-    const rootName = site.content_dir || "Markdown";
+    const { progress } = tree;
+    let boxEnabled = localStorage.getItem(boxKey) !== "off";
+    function toggleBox() {
+        boxEnabled = !boxEnabled;
+        localStorage.setItem(boxKey, boxEnabled ? "on" : "off");
+        treeContextMenu.set(null);
+    }
+    $: if (searchView || !visible) resetSelection();
+    $: multiple = ($selection?.size ?? 0) > 1;
+    const rootName = tree.label("");
     let dialog: PathDialog;
     let searchSeq = 0;
     let tagsSeq = 0;
@@ -41,6 +51,10 @@
     let activeResultKey = "";
 
     onMount(() => { refreshList(); });
+
+    // B92. Fetch the projects folder lazily and keep the real /projects paths.
+    $: if (tree.splitProjects && activeSection === "projects") tree.expand("/projects", true);
+    $: if (tree.splitProjects && $relativeFilePath) activeSection = tree.sectionOf($relativeFilePath);
 
     // 최초 로드 시에만 첫 번째 섹션 활성화
     $: {
@@ -95,10 +109,50 @@
         searchSeq++;
         tagsSeq++;
         releaseMoveHandler();
+        resetSelection();
         if (sectionHoverTimer) clearTimeout(sectionHoverTimer);
     });
 
-    let pendingDelete: { path: string; directory: boolean } | null = null;
+    let pendingDelete: { items: string[]; directory: boolean } | null = null;
+    function requestDelete(items: string[], directory: boolean) {
+        if (!items.length || !canChange()) return;
+        const effective = roots(items);
+        if (!effective.length) return;
+        pendingDelete = {items: effective, directory: directory || effective.length < items.length};
+    }
+
+    // B90. Only consume shortcuts when the tree itself has keyboard focus.
+    function treeKeys(event: KeyboardEvent) {
+        if (!visible || searchView || $busy || event.isComposing || event.defaultPrevented ||
+            !(event.target instanceof HTMLElement) || event.target.closest("input, textarea, [contenteditable]")) return;
+        const panel = event.target.closest<HTMLElement>(".section-content");
+        if (!panel || !browserPanel.contains(panel)) return;
+        if (event.key !== "Delete" && event.key !== "Escape" && event.key.toLowerCase() !== "a") return;
+        const order = paths(panel);
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a") {
+            resetSelection();
+            selectPaths(order);
+        } else if (event.key === "Escape") {
+            resetSelection();
+        } else if (event.key === "Delete" && !event.repeat) {
+            const items = order.filter(path => $selection ? $selection.has(path) : path === $selectedCursor);
+            const first = panel.querySelector(".tree-row.selected:not(.inherited) .node-name");
+            requestDelete(items, !!first?.hasAttribute("aria-expanded"));
+        } else return;
+        event.preventDefault();
+        event.stopPropagation();
+    }
+
+    function pruneSelection(panel: HTMLElement) {
+        // A collapsed/filtered row must never become a hidden delete target.
+        const observer = new MutationObserver(() => {
+            if (!$selection?.size) return;
+            const keep = paths(panel).filter(path => $selection?.has(path));
+            if (keep.length !== $selection.size) selection.set(new Set(keep));
+        });
+        observer.observe(panel, {childList:true, subtree:true});
+        return { destroy() { observer.disconnect(); resetSelection(); } };
+    }
     async function createInSection(sectionName: string, createType: "File" | "Directory") {
         activeSection = sectionName;
         await create("/" + sectionName, createType);
@@ -147,20 +201,38 @@
     function menuMove() {
         const menu = $treeContextMenu;
         treeContextMenu.set(null);
-        if (menu) dialog.promptPath("move", menu.path, menu.isDir);
+        if (menu) movePrompt(menu.path, menu.isDir);
+    }
+
+    function moveFromToolbar() {
+        const chosen = $selection?.size ? [...$selection][0] : "";
+        const folder = !!chosen && !!browserPanel.querySelector(".tree-row.selected .node-name[aria-expanded]");
+        movePrompt(chosen || $relativeFilePath, folder);
+    }
+
+    function movePrompt(path: string, dir = false) {
+        if (multiple && $selection) dialog.promptBatch([...$selection]);
+        else dialog.promptPath("move", path, dir);
     }
 
     function menuDelete() {
         const menu = $treeContextMenu;
         treeContextMenu.set(null);
-        if (menu && canChange()) pendingDelete = { path: menu.path, directory: menu.isDir };
+        if (menu) requestDelete(targets(menu.path), menu.isDir);
     }
 
     async function confirmDelete() {
         if (!pendingDelete || !canChange()) return;
-        const { path, directory } = pendingDelete;
+        const { items, directory } = pendingDelete;
+        const path = items[0];
         pendingDelete = null;
         try {
+            resetSelection();
+            if (items.length > 1) {
+                const count = await tree.batch(items);
+                addToast(count + "개 항목을 삭제했습니다.", "success");
+                return;
+            }
             await tree.remove(path, directory);
             closeTabsUnder(path);
             if ($relativeFilePath === path || $relativeFilePath.startsWith(path + "/")) relativeFilePath.set("");
@@ -170,9 +242,20 @@
         } catch (error) { addToast(describe(error)); }
     }
 
-    const releaseMoveHandler = registerMoveHandler(async (src: string, dstDir: string) => {
-        if (parentPath(src) === dstDir || !canChange()) return;
+    const releaseMoveHandler = registerMoveHandler(async (items, dstDir) => {
+        if (items.every(path => parentPath(path) === dstDir) || !canChange()) return;
         try {
+            if (tree.splitProjects && items.some(path => tree.sectionOf(path) !== tree.sectionOf(dstDir)))
+                throw new Error("글과 프로젝트 사이에는 이동할 수 없습니다.");
+            if (items.length > 1) {
+                const count = await tree.batch(items, dstDir);
+                resetSelection();
+                activeSection = tree.sectionOf(dstDir);
+                addToast(count + "개 항목을 이동했습니다.", "success");
+                return;
+            }
+            const src = items[0];
+            resetSelection();
             const name = src.slice(src.lastIndexOf("/") + 1);
             await tree.move(src, childPath(dstDir, name));
             activeSection = tree.sectionOf(dstDir);
@@ -351,7 +434,7 @@
             event.preventDefault();
             event.stopPropagation();
             treeContextMenu.set(null);
-        }
+        } else treeKeys(event);
     }} />
 
 <div class="browser-panel" bind:this={browserPanel} class:search-view={searchView}>
@@ -412,8 +495,11 @@
     {:else}
         <!-- 섹션 아코디언: 헤더는 항상 보이고, 열린 섹션만 나머지 공간 차지 -->
         <div class="section-accordion" aria-label="글 목록" role="group">
+            {#if $progress}<div role="status" class="search-status">{$progress}</div>{/if}
             {#if $loading && !displayStructure.length}<p class="search-status">목록을 읽는 중…</p>{/if}
-            {#each displayStructure as section}
+            {#each displayStructure as section (section.name)}
+                {@const project = tree.splitProjects && section.name === "projects"}
+                {@const prefix = project ? "프로젝트 " : ""}
                 <div class="section-header" role="group"
                     data-drop-dir={`/${section.name}`}
                     class:drag-over-section={$dropTargetPath === `/${section.name}`}
@@ -421,43 +507,43 @@
                 >
                     <button class="section-toggle" aria-expanded={activeSection === section.name} on:click={() => toggleSection(section.name)}>
                     {#if activeSection === section.name}<ChevronDown size={15}/>{:else}<ChevronRight size={15}/>{/if}
-                    <span class="section-name" title={section.name || rootName}>{section.name || rootName}</span>
+                    <span class="section-name" title={tree.label(section.name)}>{tree.label(section.name)}</span>
                     </button>
                     <span class="section-actions">
-                        <button class="section-action-btn" on:click={() => refreshList()} title="목록 새로고침" aria-label="목록 새로고침">
+                        <button class="section-action-btn" on:click={() => refreshList()} title="목록 새로고침" aria-label={prefix + "목록 새로고침"}>
                             <RefreshCw size={14}/>
                         </button>
-                        {#if !tree.sections}
+                        {#if !tree.sections && (!tree.splitProjects || activeSection === section.name)}
                             <button class="section-action-btn" title="이동·이름 변경" aria-label="이동·이름 변경"
-                                disabled={!$current} on:click|stopPropagation={() => dialog.promptPath("move", $relativeFilePath)}>
+                                disabled={!$current && !$selection?.size} on:click|stopPropagation={moveFromToolbar}>
                                 <FolderInput size={13}/>
                             </button>
                         {/if}
                         <button
                             class="section-action-btn"
                             on:click|stopPropagation={() => createInSection(section.name, "File")}
-                            title="새 글" aria-label="새 글"
+                            title={project ? "새 프로젝트" : "새 글"} aria-label={project ? "새 프로젝트" : "새 글"}
                         >
                             <FilePlus size={15}/>
                         </button>
                         <button
                             class="section-action-btn"
                             on:click|stopPropagation={() => createInSection(section.name, "Directory")}
-                            title="새 폴더" aria-label="새 폴더"
+                            title="새 폴더" aria-label={prefix + "새 폴더"}
                         >
                             <FolderPlus size={15}/>
                         </button>
                         <button
                             class="section-action-btn"
                             on:click|stopPropagation={(e) => setSectionExpanded(e, section.name, true)}
-                            title="모두 펼치기" aria-label="모두 펼치기"
+                            title="모두 펼치기" aria-label={prefix + "모두 펼치기"}
                         >
                             <ChevronsUpDown size={15}/>
                         </button>
                         <button
                             class="section-action-btn"
                             on:click|stopPropagation={(e) => setSectionExpanded(e, section.name, false)}
-                            title="모두 접기" aria-label="모두 접기"
+                            title="모두 접기" aria-label={prefix + "모두 접기"}
                         >
                             <ChevronsDownUp size={15}/>
                         </button>
@@ -469,7 +555,8 @@
                     <!-- data-drop-dir: 빈 영역으로 드래그해도 섹션 루트에 드롭
                          (트리 항목은 자기 data-drop-dir이 우선 적용됨) -->
                     <div
-                        class="section-content"
+                        class="section-content" tabindex="-1"
+                        use:marquee={boxEnabled && !$busy} use:pruneSelection
                         data-drop-dir={`/${section.name}`}
                         class:drag-over-root={$dropTargetPath === `/${section.name}`}
                         role="group"
@@ -498,19 +585,24 @@
         <!-- 대상 항목 표시 -->
         <div class="menu-header" title={$treeContextMenu.path}>
             <svelte:component this={$treeContextMenu.isSection ? FolderOpen : $treeContextMenu.isDir ? Folder : File} size={14}/>
-            <span>{$treeContextMenu.path.split("/").pop() || rootName}</span>
+            <span>{multiple && !$treeContextMenu.isSection ? $selection?.size + "개 항목" : $treeContextMenu.path.split("/").pop() || rootName}</span>
         </div>
         <div class="border-t modal-divider"></div>
-        {#if $treeContextMenu.isDir}
-            <button class="btn-plain hover-surface" on:click={() => menuCreate("File")}>새 글</button>
+        {#if $treeContextMenu.isSection}
+            <button role="menuitemcheckbox" aria-checked={boxEnabled} class="btn-plain hover-surface" on:click={toggleBox}>
+                드래그 박스 선택 {boxEnabled ? "✓" : ""}
+            </button>
+        {/if}
+        {#if $treeContextMenu.isDir && (!multiple || $treeContextMenu.isSection)}
+            <button class="btn-plain hover-surface" on:click={() => menuCreate("File")}>{tree.splitProjects && tree.sectionOf($treeContextMenu.path) ? "새 프로젝트" : "새 글"}</button>
             <button class="btn-plain hover-surface" on:click={() => menuCreate("Directory")}>새 폴더</button>
         {/if}
         {#if !$treeContextMenu.isSection}
             {#if $treeContextMenu.isDir}<div class="border-t modal-divider"></div>{/if}
-            {#if !tree.sections}
+            {#if !tree.sections || multiple}
                 <button class="btn-plain hover-surface" on:click={menuMove}>경로 이동</button>
             {/if}
-            <button class="btn-plain hover-surface" on:click={menuRename}>이름 변경</button>
+            {#if !multiple}<button class="btn-plain hover-surface" on:click={menuRename}>이름 변경</button>{/if}
             <div class="border-t modal-divider"></div>
             <button class="btn-plain hover-surface text-danger" on:click={menuDelete}>삭제</button>
         {/if}
@@ -519,9 +611,9 @@
 
 {#if pendingDelete}
     <ConfirmModal
-        title={pendingDelete.directory ? "폴더 삭제" : "글 삭제"}
-        target={pendingDelete.path}
-        message={pendingDelete.directory ? "폴더 안의 모든 글과 첨부 파일을 함께 삭제할까요?" : "이 글과 전용 첨부 폴더를 삭제할까요?"}
+        title={pendingDelete.items.length > 1 ? pendingDelete.items.length + "개 항목 삭제" : pendingDelete.directory ? "폴더 삭제" : "글 삭제"}
+        target={pendingDelete.items.join("\n")}
+        message={pendingDelete.items.length > 1 ? "아래 항목과 하위 글, 전용 첨부 파일을 함께 삭제할까요?" : pendingDelete.directory ? "폴더 안의 모든 글과 첨부 파일을 함께 삭제할까요?" : "이 글과 전용 첨부 폴더를 삭제할까요?"}
         confirmLabel="삭제"
         danger
         on:confirm={confirmDelete}
@@ -579,7 +671,12 @@
     }
     .section-action-btn:hover:not(:disabled) { background:var(--button-hover-bg-color); }
     .section-action-btn:disabled { opacity:.4; }
-    .section-content { flex:1; min-height:44px; overflow:auto; }
+    :global(.tree-marquee) {
+        position:fixed; pointer-events:none; z-index:1000; box-sizing:border-box;
+        border:1px solid var(--accent-color);
+        background:color-mix(in srgb, var(--accent-color) 20%, transparent);
+    }
+    .section-content { user-select:none; flex:1; min-height:44px; overflow:auto; }
     .menu-header { display:flex; align-items:center; gap:6px; padding:4px 12px; color:var(--muted-fg); }
     .menu-header :global(svg) { flex:none; }
     .filters {

@@ -1,0 +1,112 @@
+"""B90. Exercise the real WebView tree on disposable content only."""
+from windows_editor import BINARY, editor, expect, fixture, seed, sync_playwright, test_workspace
+
+
+def check(binary=BINARY):
+    expect.set_options(timeout=6500)
+    with test_workspace() as folder, sync_playwright() as pw:
+        seed(folder, binary=binary)
+        content = folder / "innk/content"
+        (content / "notes/sub").mkdir()
+        (content / "notes/sub/deep.md").write_text("nested", encoding="utf8")
+        long_name = "very-long-" * 6 + "name.md"
+        (content / "notes/sub" / long_name).write_text("long", encoding="utf8")
+        with editor(pw, folder) as ui:
+            ui.connected("innk")
+            page = ui.page
+            keys = page.keyboard
+            selected = ui.tree.locator(".tree-row.selected")
+            ui.item("entry.md").click()
+            expect(ui.selected).to_have_attribute("title", "/entry.md")
+            ui.item("figure.md").click(modifiers=["Control"])
+            expect(selected).to_have_count(2)
+            expect(ui.selected).to_have_attribute("title", "/entry.md")
+            ui.item("figure.md").click(modifiers=["Control"])
+            expect(selected).to_have_count(1)
+            ui.item("entry.md").click()
+            ui.item("figure.md").click(modifiers=["Shift"])
+            expect(selected).to_have_count(3)
+            keys.press("Control+a")
+            expect(selected).to_have_count(4)
+            ui.button("notes 펼치기").click()
+            expect(ui.tree.locator(".tree-row.inherited")).to_have_count(2)
+            ui.button("sub 펼치기").click()
+            expect(ui.tree.locator(".tree-row.inherited")).to_have_count(4)
+            ui.item("notes/sub/deep.md").click(button="right")
+            page.get_by_role("menu").get_by_text("삭제", exact=True).click()
+            dialog = page.get_by_role("dialog")
+            expect(dialog).to_contain_text("4개 항목 삭제")
+            expect(dialog).to_contain_text("/notes")
+            expect(dialog).not_to_contain_text("/notes/sub")
+            ui.button("취소").click()
+            keys.press("Escape")
+            # B90. Click and drag the same left gutter, including a lazy nested row.
+            first = ui.item("notes/sub/deep.md").locator("..").bounding_box()
+            last = ui.item("notes/sub/" + long_name).locator("..").bounding_box()
+            left = first["x"] + 5
+            right = last["x"] + last["width"] - 11
+            top, bottom = first["y"] + 10, last["y"] + 10
+            page.mouse.click(left, top)
+            expect(ui.selected).to_have_attribute("title", "/notes/sub/deep.md")
+            page.mouse.click(right, bottom)
+            expect(ui.selected).to_have_attribute("title", "/notes/sub/" + long_name)
+            for x, y, end in [(left, top, bottom), (right, bottom, top)]:
+                page.mouse.move(x, y)
+                page.mouse.down()
+                page.mouse.move(x, end, steps=5)
+                expect(page.locator(".tree-marquee")).to_be_visible()
+                expect(page.locator(".tree-drag-ghost")).to_have_count(0)
+                page.mouse.up()
+                expect(selected).to_have_count(2)
+                expect(ui.selected).to_have_attribute("title", "/notes/sub/" + long_name)
+                keys.press("Escape")
+            ui.item("entry.md").click()
+            ui.button("notes 접기").click()
+            keys.press("Escape")
+            expect(selected).to_have_count(1)
+            a = ui.item("entry.md").bounding_box()
+            b = ui.item("fences.md").bounding_box()
+            x = a["x"] + a["width"] - 60
+            page.mouse.move(x, a["y"] + 10)
+            page.mouse.down()
+            page.mouse.move(x - 12, b["y"] + 10, steps=5)
+            expect(page.locator(".tree-marquee")).to_be_visible()
+            page.mouse.up()
+            expect(selected).to_have_count(2)
+            expect(ui.selected).to_have_attribute("title", "/entry.md")
+            keys.press("Delete")
+            expect(page.get_by_role("dialog")).to_contain_text("2개 항목 삭제")
+            ui.button("취소").click()
+            assert (content / "entry.md").exists()
+            ui.item("entry.md").click()
+            ui.item("figure.md").click(modifiers=["Control"])
+            ui.drag("entry.md", "notes")
+            expect(ui.selected).to_have_attribute("title", "/notes/entry.md")
+            expect(ui.item("notes/figure.md")).to_be_visible()
+            assert (content / "notes/figure.assets/box.png").is_file()
+            ui.item("notes/figure.md").click(modifiers=["Control"])
+            expect(selected).to_have_count(2)
+            ui.item("notes/figure.md").click(button="right")
+            page.get_by_role("menu").get_by_text("삭제", exact=True).click()
+            page.get_by_role("dialog").get_by_text("삭제", exact=True).click()
+            expect(ui.item("notes/entry.md")).to_have_count(0)
+            assert not (content / "notes/figure.assets").exists()
+            assert (content / "notes/example.md").is_file()
+        with fixture(folder / "legacy") as port, editor(pw, folder) as ui:
+            ui.connected("innk")
+            ui.register("기존 서버", port)
+            ui.item("blog/old.md").click()
+            expect(ui.selected).to_have_attribute("title", "/blog/old.md")
+            ui.item("blog/hidden.md").click(modifiers=["Control"])
+            ui.item("blog/hidden.md").click(button="right")
+            ui.page.get_by_role("menu").get_by_text("경로 이동", exact=True).click()
+            ui.field("폴더 경로").fill("/blog/notes")
+            ui.button("이동").click()
+            expect(ui.selected).to_have_attribute("title", "/blog/notes/old.md")
+            assert (folder / "legacy/site/content/blog/notes/old.md").is_file()
+            assert (folder / "legacy/site/content/unlisted/blog/notes/hidden.md").is_file()
+    print(binary, "B90 OK")
+
+
+if __name__ == "__main__":
+    check()

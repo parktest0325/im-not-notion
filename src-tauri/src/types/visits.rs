@@ -10,6 +10,8 @@ pub enum VisitGroup {
     Addresses,
     Pages,
     Locations,
+    // B147. Source site or direct, internal and historical classifications.
+    Referrers,
     Posts,
     Regions,
 }
@@ -23,6 +25,7 @@ pub struct VisitQuery {
     pub days: u16,
     pub ip: Option<String>,
     pub path: Option<String>,
+    pub referrer: Option<String>,
     pub country: Option<String>,
     pub region: Option<String>,
     pub city: Option<String>,
@@ -33,6 +36,16 @@ pub struct VisitQuery {
 pub struct VisitCountry {
     pub country: String,
     pub country_code: Option<String>,
+    #[typeshare(serialized_as = "f64")]
+    pub views: u64,
+}
+
+#[typeshare]
+#[derive(Serialize, Deserialize)]
+pub struct VisitPlace {
+    pub country: String,
+    pub region: Option<String>,
+    pub city: String,
     #[typeshare(serialized_as = "f64")]
     pub views: u64,
 }
@@ -53,6 +66,7 @@ pub struct VisitPoint {
 #[derive(Serialize, Deserialize)]
 pub struct VisitRow {
     pub ip: Option<String>,
+    pub referrer: Option<String>,
     pub country: Option<String>,
     pub region: Option<String>,
     pub city: Option<String>,
@@ -109,6 +123,8 @@ pub struct VisitReport {
     pub page: u32,
     pub page_size: u32,
     pub countries: Vec<VisitCountry>,
+    // B146. Include places without coordinates in the country detail list.
+    pub places: Vec<VisitPlace>,
     pub points: Vec<VisitPoint>,
     pub truncated_map: bool,
     pub rows: Vec<VisitRow>,

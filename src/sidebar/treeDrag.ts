@@ -14,7 +14,7 @@ const SCROLL_SPEED_PX = 8;
 /// 드래그 중 닫힌 폴더/섹션 위에 이 시간만큼 머물면 자동으로 펼침
 export const HOVER_EXPAND_MS = 600;
 
-type MoveHandler = (src: string, dstDir: string) => Promise<void>;
+type MoveHandler = (src: string[], dstDir: string) => Promise<void>;
 let moveHandler: MoveHandler | null = null;
 
 export function registerMoveHandler(fn: MoveHandler) {
@@ -27,7 +27,7 @@ export function registerMoveHandler(fn: MoveHandler) {
     };
 }
 
-let pending: { path: string; x: number; y: number } | null = null;
+let pending: { paths: string[]; x: number; y: number } | null = null;
 let active = false;
 let lastX = 0;
 let lastY = 0;
@@ -35,11 +35,11 @@ let ghostEl: HTMLDivElement | null = null;
 let ghostName = "";
 let rafId: number | null = null;
 
-export function onNodePointerDown(event: PointerEvent, path: string) {
+export function onNodePointerDown(event: PointerEvent, paths: string[]) {
     if (event.button !== 0) return;
     if (get(isEditingFileName)) return;
     event.stopPropagation();
-    pending = { path, x: event.clientX, y: event.clientY };
+    pending = { paths, x: event.clientX, y: event.clientY };
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', cancelDrag);
@@ -59,9 +59,9 @@ function onPointerMove(event: PointerEvent) {
         const dy = event.clientY - pending.y;
         if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
         active = true;
-        draggingInfo.set({ path: pending.path });
+        draggingInfo.set({ path: pending.paths[0] });
         document.body.classList.add('tree-dragging');
-        showGhost(pending.path.split('/').pop() ?? pending.path);
+        showGhost(pending.paths.length > 1 ? pending.paths.length + "개 항목" : pending.paths[0].split('/').pop() ?? pending.paths[0]);
         rafId = requestAnimationFrame(autoScrollLoop);
     }
     lastX = event.clientX;
@@ -89,7 +89,7 @@ function findDropTarget(x: number, y: number): string | null {
     const dir = el?.getAttribute('data-drop-dir');
     if (!dir || !pending) return null;
     // Not onto itself or into its own subtree
-    if (dir === pending.path || dir.startsWith(pending.path + '/')) return null;
+    if (pending.paths.some(path => dir === path || dir.startsWith(path + '/'))) return null;
     return dir;
 }
 
@@ -129,7 +129,7 @@ function moveGhost() {
 
 async function onPointerUp() {
     const wasActive = active;
-    const src = pending?.path;
+    const src = pending?.paths;
     const dstDir = get(dropTargetPath);
     cleanup();
     if (!wasActive) return;

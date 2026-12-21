@@ -65,7 +65,9 @@ def check(ui, root, png):
     assert data.startswith(original) and all(f.name.encode() in data for f in files)
     assert b"data:image/" not in data
     # One image may be restored by Ctrl+Z long after the autosave completed.
-    preview.locator(".preview-img").first.click()
+    preview.locator(".preview-img").first.dblclick()
+    images.first.hover()
+    code.get_by_role("button", name="이미지 속성 편집").first.click()
     ui.button("본문에서 제거").click()
     expect(images).to_have_count(1)
     until(page, lambda: len(list(assets.glob("*.png"))) == 1)

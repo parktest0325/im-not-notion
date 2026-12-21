@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { SiteEngine, type ServerConfig } from "../types/generated";
   import ConnectionFields from "../workspace/ConnectionFields.svelte";
@@ -15,6 +15,9 @@
 
   export let show: boolean;
   export let startAdding = false;
+  export let recoverId = "";
+  export let passwordIds: string[] = [];
+  $: recovering = !!editingServer && !editingServer.local && passwordIds.includes(editingServer.id);
   export let closeSettings: (id?: string) => void;
   export let previous: string;
   export let prepareChange: () => Promise<boolean>;
@@ -72,6 +75,8 @@
     try {
       applyConfig(await invoke<AppConfig>("load_config"));
       if (startAdding) openAddServer();
+      const target = config.servers?.find(s => s.id === recoverId);
+      if (target) openEditServer(target);
     } catch (error) {
       loadError = describe(error);
     } finally {
@@ -92,6 +97,9 @@
 
   function openEditServer(server: ServerEntry) {
     editingServer = structuredClone(server);
+    if (passwordIds.includes(server.id)) {
+      void tick().then(() => document.getElementById("connection-password")?.focus());
+    }
     pluginDefs = [];
     config.shortcuts = structuredClone(server.local?.shortcuts ?? {});
     refreshShortcutEntries();
@@ -128,6 +136,8 @@
       const port = entry.local.port;
       if (port != null && (!Number.isInteger(port) || port < 1 || port > 65535))
         throw new Error("미리보기 포트는 1부터 65535까지 입력하세요.");
+    } else if (passwordIds.includes(entry.id) && !entry.ssh_config.password) {
+      throw new Error("SSH 비밀번호를 다시 입력하세요.");
     } else if (!entry.ssh_config.host.trim()) throw new Error("SSH 호스트를 입력하세요.");
   }
 
@@ -176,6 +186,10 @@
         await persistConnection(editingServer);
       } else if (editTab === "ssh") {
         await persistConnection(editingServer);
+        if (recovering) {
+          closeSettings(id);
+          return;
+        }
         addToast("연결 정보를 저장했습니다.", "success");
         backToList();
         return;
@@ -323,7 +337,7 @@
         <div class="server-card" class:server-active={server.id === previous}>
           <div class="server-card-header">
             <button class="server-info" disabled={isSwitching} on:click={() => closeSettings(server.id)} title={label + " 연결"}>
-              <span class="server-name">{label}</span>
+              <span class="server-name">{label}{passwordIds.includes(server.id) ? " · 비밀번호 필요" : ""}</span>
               <span class="server-host">{server.local?.root ?? (server.ssh_config.host + ":" + (server.ssh_config.port || "22") + " · " + server.ssh_config.username)}</span>
             </button>
             <div class="server-actions">
@@ -364,6 +378,9 @@
       {#if editTab === "ssh"}
         {#if inspecting}<p role="status">사이트 설정 읽는 중…</p>{/if}
         {#if siteError}<p role="alert">{siteError}</p>{/if}
+        {#if recovering}
+          <p role="alert">이 PC에서 저장된 SSH 비밀번호를 읽을 수 없습니다. 비밀번호를 다시 입력하면 이 PC에서 사용할 수 있도록 저장합니다.</p>
+        {/if}
         <ConnectionFields bind:entry={editingServer} adding={isNewServer} disabled={isSwitching} />
       {:else if editTab === "site" && editingServer.local}
         <div class="space-y-3">
@@ -477,7 +494,7 @@
   <svelte:fragment slot="actions">
     {#if view === "edit" && editingServer}
       <button class:btn-primary={editTab !== "ssh" || !!editingServer.local} on:click={saveServer} disabled={isSetupRunning || isSwitching}>
-        {editTab === "ssh" && !editingServer.local ? "연결 정보만 저장" : "저장 후 연결"}
+        {editTab === "ssh" && !editingServer.local && !recovering ? "연결 정보만 저장" : "저장 후 연결"}
       </button>
       {#if editTab === "ssh" && !editingServer.local}
         <button class="btn-primary" disabled={isSwitching} on:click={() => switchEditTab("site")}>사이트 설정</button>

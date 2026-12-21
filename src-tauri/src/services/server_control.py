@@ -123,13 +123,19 @@ def control(options):
         raise ValueError("서버 실행 폴더를 확인하세요.")
     if options["unit"]:
         return managed(root, options["unit"], operation)
-    sock = root.parent / ".preview.sock"
-    if root.name == engine and sock.is_socket():
-        info = sock.lstat()
-        if info.st_uid != os.getuid() or not stat.S_ISSOCK(info.st_mode):
-            raise ValueError("미리보기 실행기의 소유자를 확인하세요.")
-        return preview(sock, engine, operation)
-    return unmanaged(root, engine, options["binary"], options["config"], operation)
+    # B91. A native innk supervisor belongs to this site even when its folder
+    # has a custom name. B70 preview launchers can still manage both engines.
+    native = root / ".innk.sock"
+    if engine == "innk" and native.is_socket():
+        sock = native
+    elif root.name == engine and (root.parent / ".preview.sock").is_socket():
+        sock = root.parent / ".preview.sock"
+    else:
+        return unmanaged(root, engine, options["binary"], options["config"], operation)
+    info = sock.lstat()
+    if info.st_uid != os.getuid() or not stat.S_ISSOCK(info.st_mode):
+        raise ValueError("서버 실행기의 소유자를 확인하세요.")
+    return preview(sock, engine, operation)
 
 
 if __name__ == "__main__":

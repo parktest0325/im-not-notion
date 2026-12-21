@@ -463,7 +463,7 @@ fn innk_drafts_keep_id_and_reject_invalid_metadata() {
     let text = post.text.replace("draft", "private");
     let saved = editor.save(&post.path, &post.revision, text).unwrap();
     assert!(saved.text.contains(id));
-    assert!(!editor
+    assert!(editor
         .create("projects/example.md", "소개")
         .unwrap()
         .text
@@ -899,7 +899,7 @@ fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::
     assert!(note.fields.is_empty());
     assert_eq!(note.text, "# D\n\n");
     assert!(page.text.contains("draft: true"));
-    assert!(!project.text.contains("id: "));
+    assert!(project.text.contains("id: "));
     assert!(post.text.contains("visibility: draft"));
     assert_eq!(serde_json::to_value(&post)?["fields"][8], "series_order");
     let saved = innk.save(&post.path, &post.revision, format!("{}본문", post.text))?;
@@ -911,6 +911,8 @@ fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::
             plugins: true,
             metadata_visibility: true,
             visitor_stats: true,
+            community: true,
+            notifications: true,
             image_syntax: ImageSyntax::Attributes,
             ..Default::default()
         }
@@ -1120,5 +1122,38 @@ fn b74_statistics_use_only_the_open_innk_settings() -> anyhow::Result<()> {
     fs::create_dir(root.path().join("content"))?;
     let hugo = Workspace::configured_hugo(Store::local(root.path())?, "hidden", "static")?;
     assert!(hugo.visit_settings().is_err());
+    Ok(())
+}
+
+// B94. Pre-existing assets cannot become owned by a new document.
+#[test]
+fn b94_project_assets() -> anyhow::Result<()> {
+    let (root, site) = site();
+    let dir = root.path().join("articles/projects");
+    for folder in ["demo.v2.assets", "guide/images"] {
+        fs::create_dir_all(dir.join(folder))?;
+        fs::write(dir.join(folder).join("existing.png"), IMG)?;
+    }
+    for path in [
+        "projects/demo.v2.md",
+        "projects/guide/index.md",
+        "projects/a.ASSETS/test.md",
+    ] {
+        assert!(site.create(path, "blocked").is_err());
+    }
+    let doc = site.create("projects/demo.v3.md", "Demo")?;
+    let id = doc.text.lines().find(|s| s.starts_with("id: ")).unwrap();
+    assert!(site
+        .save(&doc.path, &doc.revision, doc.text.replace(id, ""))
+        .is_err());
+    let link = site.attach(&doc.path, &doc.revision, IMG)?;
+    assert!(link.starts_with("demo.v3.assets/"));
+    assert!(site
+        .move_post(&doc.path, &doc.revision, "projects/demo.v2.md")
+        .is_err());
+    let moved = site.move_post(&doc.path, &doc.revision, "projects/demo.v4.md")?;
+    assert!(moved.text.contains(id));
+    assert!(dir.join(link.replace("v3", "v4")).is_file());
+    assert_eq!(fs::read(dir.join("demo.v2.assets/existing.png"))?, IMG);
     Ok(())
 }

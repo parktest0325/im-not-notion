@@ -3,6 +3,7 @@
     import { createEventDispatcher, onDestroy } from "svelte";
     import { relativeFilePath, selectedCursor, draggingInfo, isEditingFileName, renamingPath, addToast, treeContextMenu } from "../stores";
     import { dropTargetPath, onNodePointerDown, HOVER_EXPAND_MS } from "./treeDrag";
+    import { selection, pick, targets, owner } from "./treeSelection";
     import { session } from "../workspace/session";
     import { childPath } from "../workspace/contentTree";
     import { describe } from "../workspace/api";
@@ -25,7 +26,11 @@
     $: opened = $expanded.has(filePath);
 
     // B77. Collapsing a folder keeps the current document or tool active.
-    function onFileClick() {
+    $: root = owner(filePath, $selection);
+    $: inherited = !!root && root !== filePath;
+    $: chosen = $selection ? !!root : $selectedCursor === filePath;
+    function onFileClick(event: MouseEvent) {
+        if (pick(event, filePath)) return;
         const target = tree.selectNode(filePath, directory);
         if (!target) return;
         relativeFilePath.set(target);
@@ -33,10 +38,16 @@
         if (!directory) dispatch("open");
     }
 
+    function pointerDown(e: PointerEvent) {
+        if (!$busy && !(e.target as Element).closest(".disclosure"))
+            onNodePointerDown(e, targets(filePath));
+    }
+
     function onContextMenu(event: MouseEvent) {
         event.preventDefault();
         event.stopPropagation();
-        treeContextMenu.set({x: event.clientX, y: event.clientY, path: filePath, isDir: directory});
+        if (!chosen) selection.set(new Set([filePath]));
+        treeContextMenu.set({x: event.clientX, y: event.clientY, path: root || filePath, isDir: directory || inherited});
     }
 
     function finishEditing() {
@@ -91,11 +102,11 @@
 
 <li data-drop-dir={directory ? filePath : undefined}
     class:drag-over-target={$dropTargetPath === filePath}
-    class:dragging={$draggingInfo?.path === filePath}
-    on:pointerdown={(e) => { if (!$busy) onNodePointerDown(e, filePath); }}
+    class:dragging={!!$draggingInfo && ($draggingInfo.path === filePath || (chosen && $selection?.has($draggingInfo.path)))}
+    on:pointerdown={pointerDown}
     on:contextmenu={onContextMenu}>
     <div class="tree-row" style:--level={depth} class:menu-target={$treeContextMenu?.path === filePath}
-        class:selected={$selectedCursor === filePath}>
+        data-tree-path={filePath} class:selected={chosen} class:inherited>
         {#if directory}
             <button on:click={() => tree.expand(filePath, !opened)} aria-label={node.name + (opened ? " 접기" : " 펼치기")}
                 aria-expanded={opened} class="disclosure">
@@ -116,7 +127,7 @@
                     <MarkdownIcon />
                 {/if}
                 <PostLabel name={node.name} hidden={node.is_hidden} draft={node.is_draft}
-                    lock={node.lock} selected={$selectedCursor === filePath}/>
+                    lock={node.lock} selected={chosen && !inherited}/>
             </button>
         {/if}
     </div>
@@ -135,13 +146,20 @@
         display:flex;
         align-items:center;
         height:23px;
-        padding:0 5px 0 clamp(0px,8px + var(--level) * 13px,100% - 166px);
+        position:relative;
+        --indent:clamp(0px,8px + var(--level) * 13px,100% - 166px);
+        padding:0 0 0 var(--indent);
         font-size:13px;
         line-height:23px;
         color:var(--reverse-secondary-color);
     }
     .tree-row:hover, .menu-target { background:var(--list-hover); }
     .tree-row.selected { background:var(--list-selected); color:var(--list-selected-text); }
+    .tree-row.inherited {
+        background:color-mix(in srgb, var(--list-selected) 65%, transparent);
+        color:var(--reverse-secondary-color);
+        box-shadow:inset 2px 0 var(--accent-color);
+    }
     button, .spacer {
         display:flex;
         align-items:center;
@@ -155,8 +173,18 @@
         font-style:inherit;
     }
     .disclosure, .spacer { width:17px; }
-    .node-name { flex:1; min-width:0; gap:6px; text-align:left; }
+    /* B90. Extend ordinary clicks into the indent without covering the disclosure. */
+    .disclosure { position:relative; z-index:1; }
+    .node-name { position:static; flex:1; min-width:0; gap:6px; padding-right:12px; text-align:left; }
+    .node-name::before {
+        content:"";
+        position:absolute;
+        inset:0 auto 0 0;
+        width:calc(var(--indent) + 17px);
+    }
     .node-name :global(svg) { flex:none; }
+    .node-name :global(.post-label) { overflow:hidden; }
+    .node-name :global(.filename) { flex:0 1 auto; margin-right:auto; }
     .folder { color:var(--folder-icon); }
     input { min-width:0; flex:1; padding:0 4px; height:22px; }
     .menu-target, .drag-over-target > .tree-row {

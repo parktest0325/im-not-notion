@@ -15,6 +15,7 @@
   let busy = true;
   let error = "";
   let returnTo = "";
+  let recoverId = "";
 
   async function connect(id?: string) {
     busy = true;
@@ -25,6 +26,14 @@
       const entry = chooseConnection(entries, id);
       if (!entry) return;
       selected = entry;
+      // B89. Show the existing connection form before any SSH attempt.
+      if (entry.password_required) {
+        returnTo = "";
+        recoverId = entry.id;
+        error = "연결하려면 SSH 비밀번호를 다시 입력하세요.";
+        settings = "manage";
+        return;
+      }
       opened = await invoke<OpenedWorkspace>("workspace_open_server", { serverId: entry.id });
       entries = entries.map(site => ({ ...site, recent: site.id === entry.id }));
     } catch (cause) {
@@ -53,6 +62,7 @@
   async function change(action: ConnectionAction) {
     if (busy || settings) return;
     returnTo = opened?.site.server_id ?? "";
+    recoverId = "";
     if (action === "add" || action === "manage") {
       settings = action;
       return;
@@ -77,5 +87,5 @@
   <App bind:this={editor} {opened} managing={!!settings} menu={{ entries, selected, busy, error }} {change} />
 {/key}
 {#if settings}
-  <SettingsPopup show previous={returnTo} startAdding={settings === "add"} {prepareChange} {closeSettings}/>
+  <SettingsPopup show {recoverId} passwordIds={entries.filter(s => s.password_required).map(s => s.id)} previous={returnTo} startAdding={settings === "add"} {prepareChange} {closeSettings}/>
 {/if}

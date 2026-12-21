@@ -90,32 +90,43 @@ const innTheme = EditorView.theme({
   ".cm-codeblock-line": {
     backgroundColor: "var(--code-block-bg)",
   },
-  // 호버 시 나타나는 코드 편집 버튼
-  ".cm-img-code-btn": {
+  // B59. Keep both actions out of the line layout and connected to tiny images.
+  ".cm-img-tools": {
     position: "absolute",
-    // B59. Keep the image midpoint clickable even on a 24px icon.
-    bottom: "max(calc(100% - 36px), calc(50% + 3px))",
-    right: "min(8px, 10%)",
-    padding: "2px 8px",
-    zIndex: "2",
+    display: "flex",
+    bottom: "max(calc(100% - 34px), min(100%, 30px))",
+    left: "max(0px, calc(100% - 70px))",
+    zIndex: "3",
     pointerEvents: "none",
-    fontSize: "11px",
-    fontFamily: "var(--font-mono)",
-    backgroundColor: "var(--popup-bg-color)",
-    color: "var(--reverse-secondary-color)",
-    border: "1px solid var(--border-color)",
-    borderRadius: "6px",
-    cursor: "pointer",
     opacity: "0",
-    transition: "opacity 0.15s",
+    transition: "opacity 0.12s",
+    backgroundColor: "var(--popup-bg-color)",
+    border: "1px solid var(--border-color)",
+    borderRadius: "5px",
     boxShadow: "var(--shadow-toast)",
   },
-  ".cm-inline-img-wrap:hover .cm-img-code-btn, .cm-img-code-btn:focus-visible": {
-    opacity: "0.95",
+  ".cm-line[data-align=right] .cm-img-tools": { left: "auto", right: "min(6px, 10%)" },
+  ".cm-inline-img-wrap:hover .cm-img-tools, .cm-img-tools:focus-within": {
+    opacity: "1",
     pointerEvents: "auto",
   },
-  ".cm-img-code-btn:hover": {
+  ".cm-img-tools button": {
+    display: "grid",
+    placeItems: "center",
+    padding: "0",
+    width: "30px",
+    height: "26px",
+    font: "12px var(--font-mono)",
+    border: "none",
+    borderRadius: "4px",
+    cursor: "pointer",
+    background: "transparent",
+    color: "var(--reverse-secondary-color)",
+  },
+  ".cm-img-tools .cm-img-properties-btn": { font: '16px "Segoe UI Symbol", sans-serif' },
+  ".cm-img-tools button:hover, .cm-img-tools button:focus-visible": {
     backgroundColor: "var(--button-hover-bg-color)",
+    color: "var(--reverse-primary-color)",
   },
 });
 

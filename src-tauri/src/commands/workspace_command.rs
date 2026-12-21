@@ -83,6 +83,8 @@ pub(super) enum ServerTool {
     Plugins,
     Restart,
     Visitors,
+    Community,
+    Notifications,
 }
 
 impl ServerTool {
@@ -94,6 +96,8 @@ impl ServerTool {
             Self::Plugins => caps.plugins,
             Self::Restart => caps.server_restart,
             Self::Visitors => caps.visitor_stats,
+            Self::Community => caps.community,
+            Self::Notifications => caps.notifications,
         };
         anyhow::ensure!(supported, "이 연결에서 지원하지 않는 서버 도구입니다.");
         Ok(())
@@ -399,7 +403,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let mut w = Workspace::open(Store::local(dir.path())?, WorkspaceProfile::Markdown, None)?;
         use ServerTool::*;
-        for tool in [Explorer, Terminal, Plugins, Restart, Visitors] {
+        for tool in [Explorer, Terminal, Plugins, Restart, Visitors, Community] {
             assert!(tool.check(&w).is_err());
         }
         // A future engine could supply plugin hooks without process management.

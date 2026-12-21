@@ -283,6 +283,19 @@ def check_find_and_images(ui, folder):
     page = ui.page
     viewport = page.evaluate("() => ({width: window.innerWidth, height: window.innerHeight})")
     page.set_viewport_size({"width": 1280, "height": 800})
+    # B95. Count real WebView file reads across both viewport sizes and mode switches.
+    page.evaluate("""() => {
+        const fetch = window.fetch.bind(window);
+        window.attachmentReads = 0;
+        window.fetch = (resource, init) => {
+            const url = new URL(resource instanceof Request ? resource.url : resource, location.href);
+            if (url.hostname === 'ipc.localhost' && url.pathname === '/workspace_image') {
+                window.attachmentReads++;
+            }
+            return fetch(resource, init);
+        };
+        window.restoreFetch = () => { window.fetch = fetch; };
+    }""")
     ui.item("figure.md").click()
     code = page.locator(".cm-content")
     preview = page.locator(".preview-body")
@@ -324,6 +337,9 @@ def check_find_and_images(ui, folder):
         expect(page.locator(".statusbar .position")).to_contain_text("줄 1,")
         code.press("Escape")
         expect(preview).to_be_visible()
+    expect(preview.locator(".preview-img").last).to_have_js_property("naturalWidth", 1)
+    assert page.evaluate("window.attachmentReads") == 1
+    page.evaluate("window.restoreFetch()")
     assert file.read_bytes() == original
 
     # B51. The panel fits a narrow editor without obscuring the top of the document.

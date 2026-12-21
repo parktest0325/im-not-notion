@@ -34,3 +34,31 @@ pub async fn visitor_report(
     })
     .await
 }
+
+// B93. The webview never supplies a management URL or a database path.
+#[tauri::command]
+pub async fn community(
+    state: Shared<'_>,
+    id: String,
+    action: crate::services::community_service::Action,
+) -> Response<serde_json::Value> {
+    with_workspace(state, id, move |workspace| {
+        ServerTool::Community.check(workspace)?;
+        crate::services::community_service::run(workspace, action)
+    })
+    .await
+}
+
+// B151. The current workspace determines the site, config and loopback port.
+#[tauri::command]
+pub async fn notification_settings(
+    state: Shared<'_>,
+    id: String,
+    action: serde_json::Value,
+) -> Response<serde_json::Value> {
+    with_workspace(state, id, move |workspace| {
+        ServerTool::Notifications.check(workspace)?;
+        crate::services::notification_service::run(workspace, action)
+    })
+    .await
+}

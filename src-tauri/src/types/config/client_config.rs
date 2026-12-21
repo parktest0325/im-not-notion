@@ -61,7 +61,7 @@ impl ClientConfig {
 
         // 마이그레이션: 기존 단일 ssh_config → servers 배열로 변환
         if config.servers.is_empty() && !config.ssh_config.host.is_empty() {
-            config.ssh_config.decrypt_password()?;
+            config.ssh_config.decrypt_password();
             let id: String = thread_rng()
                 .sample_iter(&Alphanumeric)
                 .take(16)
@@ -81,7 +81,7 @@ impl ClientConfig {
             // 각 서버의 비밀번호 복호화
             for server in &mut config.servers {
                 if server.local.is_none() {
-                    server.ssh_config.decrypt_password()?;
+                    server.ssh_config.decrypt_password();
                 } else {
                     server.ssh_config = SshConfig::default();
                 }

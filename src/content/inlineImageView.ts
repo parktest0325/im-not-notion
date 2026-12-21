@@ -4,6 +4,7 @@ import { RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
 import { searchPanelOpen } from "@codemirror/search";
 import { fenceLayout, inCodeFence } from "./codeFences";
 import { inlineImages, type InlineImage } from "./inlineImages";
+import { previewCache } from "./previewCache";
 import { relative, type WorkspaceApi } from "../workspace/api";
 import type { WorkspaceInfo } from "../types/generated";
 
@@ -18,28 +19,40 @@ export function imageView(
   edit: (token: InlineImage, offset: number, target: HTMLElement) => void,
 ) {
   // CMS-08. Load local/remote attachments from the open workspace, including drafts.
+  const previews = previewCache(api.image);
   type PreviewSource = { token: InlineImage; path: string };
   function loadPreview(image: HTMLImageElement, source: PreviewSource) {
     let generation = 0;
+    let active: string | undefined;
     async function update({ token, path }: PreviewSource) {
-      const request = ++generation;
       const link = token.src;
       const box = image.parentElement!;
-      image.title = token.title || "이미지 편집";
+      image.title = token.title ?? "";
       image.alt = token.alt;
-      image.classList.remove("preview-img-broken");
       box.style.width = token.width ?? "";
       box.style.maxWidth = token.maxWidth ? `min(100%, ${token.maxWidth})` : "";
       box.classList.toggle("sized", !!token.width);
+      // B95. Attribute-only changes must not reset the source or restart decoding.
+      const key = JSON.stringify([path, link]);
+      if (key === active && !image.classList.contains("preview-img-broken")) return;
+      active = key;
+      const request = ++generation;
+      image.classList.remove("preview-img-broken");
       if (/^(https?:)?\/\//.test(link) || link.startsWith("data:image/")) {
         image.src = link;
         return;
       }
       try {
-        const src = await api.image(relative(path), link);
-        if (generation === request) image.src = src;
+        const value = previews.source(relative(path), link);
+        if (typeof value === "string") {
+          image.src = value;
+          return;
+        }
+        const src = await value;
+        if (generation === request && path === currentPath()) image.src = src;
       } catch {
-        if (generation !== request) return;
+        if (generation !== request || path !== currentPath()) return;
+        active = undefined;
         const base = site.site_url;
         if (site.capabilities.sync_images && base) {
           try { image.src = new URL(link, base).toString(); return; } catch { /* show Markdown */ }
@@ -54,7 +67,7 @@ export function imageView(
   function onPreviewImgError(e: Event) {
     // 로드 실패(서버 미기동, 아직 동기화 전 등) 시 마크다운 원문으로 폴백
     const img = e.currentTarget as HTMLImageElement;
-    // Leave the click target attached so the user can replace a missing image.
+    // Keep the toolbar available for replacing a missing image.
     img.classList.add("preview-img-broken");
     img.alt = img.dataset.raw ?? img.alt;
   }
@@ -110,40 +123,36 @@ export function imageView(
         if (event instanceof Event) onPreviewImgError(event);
         if (wrap.isConnected) view.requestMeasure();
       };
-      if (this.withButton) {
-        img.tabIndex = 0;
-        img.setAttribute("role", "button");
-        img.setAttribute("aria-label", (this.token.alt || "이미지") + " 편집");
-        const open = () => edit(this.token, view.posAtDOM(wrap), wrap);
-        img.addEventListener("mousedown", event => event.preventDefault());
-        img.addEventListener("click", open);
-        img.addEventListener("keydown", event => {
-          if (event.key !== "Enter" && event.key !== " ") return;
-          event.preventDefault();
-          open();
-        });
-      }
       wrap.append(img);
       loadPreview(img, { token: this.token, path: this.path });
 
       if (this.withButton) {
-        const btn = document.createElement("button");
-        btn.className = "cm-img-code-btn";
-        btn.type = "button";
-        btn.textContent = "</>";
-        btn.title = "Markdown 원문 편집";
-        btn.setAttribute("aria-label", btn.title);
-        btn.addEventListener("mousedown", e => e.preventDefault());
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const pos = view.posAtDOM(wrap);
+        // B59. Only explicit actions open source or properties, never the image itself.
+        const tools = document.createElement("span");
+        tools.className = "cm-img-tools";
+        const action = (name: string, label: string, title: string, run: (pos: number) => void) => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = name;
+          button.textContent = label;
+          button.title = title;
+          button.setAttribute("aria-label", title);
+          button.addEventListener("mousedown", event => event.preventDefault());
+          button.addEventListener("click", event => {
+            event.stopPropagation();
+            run(view.posAtDOM(wrap));
+          });
+          tools.append(button);
+        };
+        action("cm-img-code-btn", "</>", "Markdown 원문 편집", pos => {
           view.dispatch({
             effects: revealImage.of({ from: pos, to: pos + this.token.raw.length }),
             selection: { anchor: pos },
           });
           view.focus();
         });
-        wrap.append(btn);
+        action("cm-img-properties-btn", "⚙︎", "이미지 속성 편집", pos => edit(this.token, pos, wrap));
+        wrap.append(tools);
       }
       return wrap;
     }
@@ -203,8 +212,11 @@ export function imageView(
         ({ deco: this.decorations, atomic: this.atomics } = buildImageDecorations(view));
       }
       update(u: ViewUpdate) {
-        if (u.docChanged || u.selectionSet || u.viewportChanged ||
-            searchPanelOpen(u.state) !== searchPanelOpen(u.startState)) {
+        // B95. Moving the caret only matters for search matches and revealed Markdown.
+        const finding = searchPanelOpen(u.state);
+        if (u.docChanged || u.viewportChanged || (finding && u.selectionSet) ||
+            finding !== searchPanelOpen(u.startState) ||
+            u.state.field(revealedImageRange) !== u.startState.field(revealedImageRange)) {
           ({ deco: this.decorations, atomic: this.atomics } = buildImageDecorations(u.view));
         }
       }
@@ -220,5 +232,5 @@ export function imageView(
     },
   );
 
-  return { loadPreview, onPreviewImgError, extensions: [revealedImageRange, inlineImagePlugin] };
+  return { loadPreview, clearPreviews: previews.clear, onPreviewImgError, extensions: [revealedImageRange, inlineImagePlugin] };
 }

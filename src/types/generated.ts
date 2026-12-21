@@ -81,6 +81,12 @@ export enum NodeType {
 	Directory = "Directory",
 }
 
+export enum PostLock {
+	Shared = "shared",
+	Individual = "individual",
+	Unknown = "unknown",
+}
+
 export interface FileSystemNode {
 	name: string;
 	type_: NodeType;
@@ -121,6 +127,8 @@ export interface WorkspaceCapabilities {
 	cron: boolean;
 	server_restart: boolean;
 	visitor_stats: boolean;
+	community: boolean;
+	notifications: boolean;
 	terminal: boolean;
 	file_explorer: boolean;
 }
@@ -264,6 +272,7 @@ export interface SavedSite {
 	id: string;
 	name: string;
 	recent: boolean;
+	password_required?: boolean;
 }
 
 /** CMS-03/05, B63. Site settings in the selected folder or the SFTP home. */
@@ -295,6 +304,13 @@ export interface VisitDestination {
 	city: string;
 }
 
+export interface VisitPlace {
+	country: string;
+	region?: string;
+	city: string;
+	views: number;
+}
+
 export interface VisitPoint {
 	country: string;
 	region?: string;
@@ -309,6 +325,7 @@ export enum VisitGroup {
 	Addresses = "addresses",
 	Pages = "pages",
 	Locations = "locations",
+	Referrers = "referrers",
 	Posts = "posts",
 	Regions = "regions",
 }
@@ -319,6 +336,7 @@ export interface VisitQuery {
 	days: number;
 	ip?: string;
 	path?: string;
+	referrer?: string;
 	country?: string;
 	region?: string;
 	city?: string;
@@ -326,6 +344,7 @@ export interface VisitQuery {
 
 export interface VisitRow {
 	ip?: string;
+	referrer?: string;
 	country?: string;
 	region?: string;
 	city?: string;
@@ -358,15 +377,10 @@ export interface VisitReport {
 	page: number;
 	page_size: number;
 	countries: VisitCountry[];
+	places: VisitPlace[];
 	points: VisitPoint[];
 	truncated_map: boolean;
 	rows: VisitRow[];
-}
-
-export enum PostLock {
-	Shared = "shared",
-	Individual = "individual",
-	Unknown = "unknown",
 }
 
 export enum PostField {

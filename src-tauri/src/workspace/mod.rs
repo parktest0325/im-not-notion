@@ -330,6 +330,14 @@ impl Workspace {
 
     pub fn create(&self, path: &str, title: &str) -> Result<WorkspaceDocument> {
         self.check_new_path(path)?;
+        // B94. Never adopt a pre-existing attachment directory on creation.
+        if self.info.profile == WorkspaceProfile::Innk {
+            let folder = join(store::split(path).0, &profile::assets(path));
+            ensure!(
+                self.store.kind(&self.full(&folder))?.is_none(),
+                "첨부 경로가 이미 존재합니다. 다른 글 이름을 선택하세요. {folder}"
+            );
+        }
         let title = title.trim();
         ensure!(!title.is_empty(), "제목을 입력하세요.");
         let text = self.engine.draft(path, title)?;

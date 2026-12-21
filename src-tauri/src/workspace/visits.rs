@@ -15,6 +15,7 @@ pub struct VisitSettings {
 #[derive(Deserialize)]
 struct Config {
     database: Option<String>,
+    management_port: Option<u16>,
     geoip_db: Option<String>,
     visit_details: Option<bool>,
     visit_details_days: Option<u16>,
@@ -31,6 +32,54 @@ struct Features {
 }
 
 impl Workspace {
+    // B151. Notifications need an innk management port, even on sites with no database.
+    pub fn notification_settings(&self) -> Result<(u16, String)> {
+        ensure!(
+            self.info.profile == WorkspaceProfile::Innk && self.info.capabilities.notifications,
+            "innk에서만 알림을 설정할 수 있습니다."
+        );
+        let name = self
+            .info
+            .config_file
+            .as_deref()
+            .context("사이트 설정이 없습니다.")?;
+        validate(name)?;
+        let text = self.store.read(name)?;
+        let config: Config = toml::from_str(text.trim_start_matches('\u{feff}'))
+            .map_err(|_| anyhow::anyhow!("innk 설정 형식을 확인하세요."))?;
+        let port = config
+            .management_port
+            .filter(|p| *p > 0)
+            .context("innk 설정에 management_port를 지정한 뒤 서버를 시작하세요.")?;
+        Ok((port, name.to_owned()))
+    }
+
+    // B93. Only the active site's configuration can select the loopback port and DB.
+    pub fn community_settings(&self) -> Result<(u16, String)> {
+        ensure!(
+            self.info.profile == WorkspaceProfile::Innk && self.info.capabilities.community,
+            "innk에서만 댓글과 방명록을 관리할 수 있습니다."
+        );
+        let name = self
+            .info
+            .config_file
+            .as_deref()
+            .context("사이트 설정이 없습니다.")?;
+        let text = self.store.read(name)?;
+        let config: Config = toml::from_str(text.trim_start_matches('\u{feff}'))
+            .map_err(|_| anyhow::anyhow!("innk 설정 형식을 확인하세요."))?;
+        let port = config
+            .management_port
+            .filter(|p| *p > 0)
+            .context("innk 설정에 management_port를 지정하세요.")?;
+        let db = config
+            .database
+            .context("innk 설정에 database를 지정하세요.")?;
+        let db = db.strip_prefix("./").unwrap_or(&db);
+        validate(db).context("DB 경로는 사이트 안의 상대 경로여야 합니다.")?;
+        Ok((port, db.to_owned()))
+    }
+
     pub fn visit_settings(&self) -> Result<VisitSettings> {
         ensure!(
             self.info.profile == WorkspaceProfile::Innk && self.info.capabilities.visitor_stats,

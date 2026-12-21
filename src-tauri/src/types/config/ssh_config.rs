@@ -12,21 +12,31 @@ pub struct SshConfig {
     pub port: String,
     pub username: String,
     pub password: String,
+    // B89. Only the backend retains a password encrypted on another device.
+    #[serde(skip)]
+    #[typeshare(skip)]
+    pub(crate) unreadable: Option<String>,
 }
 
 impl SshConfig {
-    pub fn decrypt_password(&mut self) -> Result<()> {
+    pub fn decrypt_password(&mut self) {
         if !self.password.is_empty() {
-            self.password = utils::crypto::decrypt_string(&self.password)
-                .context("Failed to decrypt SSH password")?;
+            match utils::crypto::decrypt_string(&self.password) {
+                Ok(plain) => self.password = plain,
+                Err(_) => self.unreadable = Some(std::mem::take(&mut self.password)),
+            }
         }
-        Ok(())
     }
 
     pub fn prepare_for_save(&self) -> Result<Self> {
         let mut config = self.clone();
 
-        // 비밀번호 암호화
+        if let Some(original) = config.unreadable.take() {
+            if config.password.is_empty() {
+                config.password = original;
+                return Ok(config);
+            }
+        }
         if !config.password.is_empty() {
             config.password = utils::crypto::encrypt_string(&config.password)
                 .context("Failed to encrypt SSH password")?;

@@ -2,7 +2,7 @@
 export type Coordinates = { latitude: number; longitude: number };
 export type Point = { x: number; y: number };
 export type View = Point & { zoom: number };
-export const WIDTH = 3600, HEIGHT = 1800, MAX_ZOOM = 32;
+export const WIDTH = 3600, HEIGHT = 1800, MAX_ZOOM = 192;
 export const HOME: View = { x: 0, y: 0, zoom: 1 };
 export const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 export const project = (p: Coordinates) => ({ x: (180 + p.longitude) * 10, y: (90 - p.latitude) * 10 });
@@ -17,8 +17,9 @@ export function pan(x: number, y: number, zoom: number): View {
 }
 
 // The same map coordinate stays under the pointer unless the view reaches an edge.
-export function scale(view: View, factor: number, u = 0.5, v = 0.5): View {
-  const zoom = clamp(view.zoom * factor, 1, MAX_ZOOM);
+export function scale(view: View, factor: number, u = 0.5, v = 0.5, limit = MAX_ZOOM): View {
+  // B150. Korean district maps support closer views. The world map keeps its usual cap.
+  const zoom = clamp(view.zoom * factor, 1, limit);
   const difference = 1 / view.zoom - 1 / zoom;
   return pan(view.x + WIDTH * u * difference, view.y + HEIGHT * v * difference, zoom);
 }

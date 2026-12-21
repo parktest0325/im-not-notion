@@ -3,6 +3,8 @@
 import { invoke, type Channel } from "@tauri-apps/api/core";
 import type { ConflictItem, ConflictPolicy, FsEntry } from "../types/explorer";
 import type { PluginInfo, PluginResult, VisitQuery, VisitReport } from "../types/generated";
+import type { CommunityReport, CommunityAction } from "../community/types";
+import type { Action as NotificationAction, Report as NotificationReport } from "../notifications/model";
 import { describe } from "./api";
 
 export function serverTools(id: string) {
@@ -24,6 +26,9 @@ export function serverTools(id: string) {
   }
 
   return {
+    // B151. Fields containing secrets are write-only and belong to the current server.
+    notifications: (action: NotificationAction) => call<NotificationReport | {sent: true}>("notification_settings", { action }),
+    community: (action: CommunityAction) => call<CommunityReport>("community", { action }),
     // B74. Only filters cross the IPC boundary.
     visitors: (query: VisitQuery) => call<VisitReport>("visitor_report", { query }),
     terminal: {

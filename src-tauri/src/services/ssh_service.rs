@@ -76,6 +76,7 @@ pub fn disconnect_ssh() {
 // B54. A terminal needs a dedicated socket, but must resolve the same host,
 // default port, and connection settings as its parent workspace.
 pub(super) fn open_session(ssh_config: &SshConfig, timeout: Duration) -> Result<Session> {
+    anyhow::ensure!(ssh_config.unreadable.is_none(), "SSH 비밀번호를 다시 입력하세요.");
     let mut session = Session::new().context("Failed to create SSH session")?;
     let port = if ssh_config.port.trim().is_empty() {
         "22"

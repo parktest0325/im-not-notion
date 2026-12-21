@@ -1,0 +1,139 @@
+"""B151. Exercise INN and a disposable innk with no database or outbound requests.
+
+Run python tests/windows_notifications.py <innk.exe> <themes> [INN.exe].
+"""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import time
+from urllib.request import urlopen
+
+from windows_community import port
+from windows_editor import BINARY, editor, expect, seed, sync_playwright, test_workspace
+
+
+def exercise(ui, root, folder):
+    ui.connected("innk")
+    page = ui.page
+    errors = []
+    page.on("pageerror", lambda e: errors.append(type(e).__name__))
+    page.set_viewport_size(dict(width=1410, height=936))
+    ui.button("알림 설정").click()
+    panel = page.get_by_role("tabpanel", name="알림 설정")
+    label = lambda name: panel.get_by_label(name, exact=True)
+    button = lambda name: panel.get_by_role("button", name=name, exact=True)
+    preview = panel.get_by_test_id("notification-preview")
+    dialog = page.get_by_role("dialog")
+    saved = root / "data/notifications.json"
+    expect(label("봇 토큰")).to_be_visible(timeout=12000)
+    expect(label("알림 사용")).not_to_be_checked()
+    expect(button("메시지 양식에 글 제목 삽입")).to_be_disabled()
+    assert not saved.exists()
+    button("웹훅 채널 추가").click()
+    label("채널 이름").fill("글 열람 알림")
+    label("글 제목 포함").check()
+    label("비공개 글 열람").check()
+    label("미리보기 이벤트").select_option("private_read")
+    message = label("메시지 양식")
+    message.fill("읽음: 여기에 · {{event}}")
+    message.evaluate("e => e.setSelectionRange(4, 7)")
+    button("메시지 양식에 글 제목 삽입").click()
+    expect(message).to_have_value("읽음: {{title}} · {{event}}")
+    label("JSON 양식 선택").select_option("discord")
+    expect(preview).to_contain_text("비공개 글 열람")
+    sample = json.loads(preview.text_content())
+    assert sample["content"] == '읽음: 예시 글 "서버 운영 기록" · 비공개 글 열람'
+    assert sample["allowed_mentions"] == {"parse": []}
+    label("글 제목 포함").uncheck()
+    expect(preview).not_to_contain_text("서버 운영 기록")
+    label("웹훅 JSON 본문").fill('{"content": "{{bad}}"}')
+    expect(button("저장")).to_be_disabled()
+    label("JSON 양식 선택").select_option("slack")
+    label("웹훅 주소").fill("https://127.0.0.1/invalid")
+    button("저장").click()
+    expect(panel.get_by_role("alert")).to_contain_text("HTTPS")
+    assert not saved.exists()
+    destination = "https://hooks.example.org/test-only"
+    token = "not-a-real-secret"
+    label("웹훅 주소").fill(destination)
+    label("Bearer 인증 사용").check()
+    label("Bearer 토큰").fill(token)
+    button("테스트 전송").click()
+    expect(dialog.get_by_role("button", name="예시 전송")).to_be_visible()
+    ui.button("취소").click()
+    assert not saved.exists()
+    button("저장").click()
+    status = panel.get_by_role("status")
+    expect(status).to_contain_text("끈 상태로 저장")
+    expect(label("웹훅 주소")).to_have_value("")
+    expect(label("Bearer 토큰")).to_have_value("")
+    button("알림 새로고침").click()
+    expect(status).to_have_count(0)
+    expect(label("채널 이름")).to_have_value("글 열람 알림")
+    assert destination not in panel.inner_html() and token not in panel.inner_html()
+    label("알림 사용").check()
+    page.keyboard.press("Control+s")
+    expect(status).to_contain_text("서버에 적용")
+    channel, = json.loads(saved.read_text(encoding="utf8"))["channels"]
+    assert channel["target"]["url"] == destination and channel["target"]["bearer"] == token
+    assert channel["enabled"] and channel["include_title"] is False
+    assert set(channel["events"]) == {"protected_read", "private_read"}
+    label("알림 사용").uncheck()
+    button("저장").click()
+    expect(status).to_contain_text("끈 상태로 저장")
+    page.set_viewport_size(dict(width=420, height=560))
+    assert panel.locator(".scroll").evaluate("e => e.scrollWidth <= e.clientWidth")
+    button("알림 채널 삭제").click()
+    dialog.get_by_role("button", name="채널 삭제").click()
+    expect(status).to_contain_text("채널을 삭제")
+    assert json.loads(saved.read_text(encoding="utf8"))["channels"] == []
+    assert not list((root / "data").glob(".innk-notify-*.tmp"))
+    page.set_viewport_size(dict(width=1100, height=760))
+    ui.choose("Hugo")
+    ui.connected("Hugo")
+    expect(ui.button("알림 설정")).to_have_count(0)
+    for path in folder.glob("*.json"):
+        text = path.read_text(encoding="utf8")
+        assert destination not in text and token not in text
+    assert not errors, errors
+
+
+def check(innk, themes, binary=BINARY):
+    with test_workspace() as folder, sync_playwright() as pw:
+        seed(folder, binary=binary)
+        root = folder / "innk"
+        shutil.copytree(themes / "default", root / "themes/default")
+        web, admin = port(), port()
+        while web == admin:
+            admin = port()
+        cfg = root / "config.toml"
+        config = (
+            f'listen="127.0.0.1:{web}"\nmanagement_port={admin}\nsite_title="INN Test"\n'
+            'theme="default"\ncontent_dir="content"\nbase_url="https://innk.example/"\n'
+            '[features]\nvisits=false\ncomments=false\nguestbook=false\n'
+        )
+        cfg.write_text(config, encoding="utf8")
+        proc = subprocess.Popen([innk, "serve"], cwd=root, creationflags=subprocess.CREATE_NO_WINDOW)
+        try:
+            for _ in range(100):
+                assert proc.poll() is None, "innk exited"
+                try:
+                    with urlopen(f"http://127.0.0.1:{web}/", timeout=1):
+                        break
+                except OSError:
+                    time.sleep(0.1)
+            else:
+                raise AssertionError("cannot load fixture")
+            with editor(pw, folder) as ui:
+                exercise(ui, root, folder)
+            assert cfg.read_text(encoding="utf8") == config
+        finally:
+            proc.terminate()
+            proc.wait(timeout=8)
+    print("B151 OK", binary)
+
+
+if __name__ == "__main__":
+    check(*(Path(arg).resolve() for arg in sys.argv[1:]))

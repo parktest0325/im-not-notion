@@ -1,5 +1,8 @@
 """B74/B75. Exercise a temporary client, synthetic history, lifetime counters and engine switching."""
 import json
+import sqlite3
+import time
+from contextlib import closing
 from playwright.sync_api import expect, sync_playwright
 
 from test_visits import DATABASE, sample
@@ -80,8 +83,8 @@ def exercise_map(ui, panel):
     ui.button("지도 확대").click()
     expect(svg).to_have_attribute("viewBox", "900 450 1800 900")
     ui.button("지도 원래 크기").click()
-    panel.locator("circle.place").filter(has=page.locator("title", has_text="Tokyo")).first.hover()
-    expect(map_area.locator(".tooltip")).to_contain_text("Tokyo → 서버")
+    panel.locator("circle.place").filter(has=page.locator("title", has_text="일본")).first.hover()
+    expect(map_area.locator(".tooltip")).to_contain_text("일본 → 서버")
     # An explicit zero is a valid coordinate. Empty fields must never imply a Gulf of Guinea default.
     ui.button("도착 위치 설정").click()
     entry = panel.get_by_role("form", name="서버 위치 보정")
@@ -103,7 +106,7 @@ def exercise_map(ui, panel):
     ui.connected("이전 서버")
     ui.button("방문 통계").click()
     expect(ui.button("도착 위치 설정")).to_contain_text("서버 위치 미확인")
-    expect(panel.get_by_label("통계 기간")).to_have_value("7")
+    expect(panel.get_by_label("통계 기간")).to_have_value("1")
     expect(panel.get_by_test_id("page-views")).to_have_text("0")
     expect(panel).to_contain_text("이전 집계")
     expect(server).to_have_count(0)
@@ -121,7 +124,190 @@ def exercise_map(ui, panel):
     print("B75 OK - wheel, pan, replay, reduced motion, local correction, validation, reset")
 
 
-def exercise(ui):
+def detailed_history(database):
+    # B146/B147. Include a tight cluster, two identical coordinates, and a distant server.
+    places = [
+        ("South Korea", "KR", "경기도", "수원", 37.2636, 127.0286),
+        ("South Korea", "KR", "부산광역시", "부산", 35.18, 129.07),
+        ("South Korea", "KR", "인천광역시", "인천", 37.4563, 126.7052),
+        ("South Korea", "KR", "제주도", "제주", 33.51, 126.52),
+        ("South Korea", "KR", "서울", "서울 중구", 37.56, 126.98),
+        ("Canada", "CA", "Ontario", "Toronto", 43.65, -79.38),
+        ("Singapore", "SG", None, "Singapore", 1.35, 103.81),
+        ("Australia", "AU", "Victoria", "Melbourne", -37.81, 144.96),
+        ("France", "FR", None, "Paris", 48.86, 2.35),
+        ("Egypt", "EG", None, "Cairo", 30.04, 31.24),
+        ("India", "IN", None, "Mumbai", 19.08, 72.88),
+        ("Kenya", "KE", None, "Nairobi", -1.29, 36.82),
+        ("South Africa", "ZA", None, "Cape Town", -33.93, 18.42),
+    ]
+    with closing(sqlite3.connect(database)) as db:
+        db.execute("ALTER TABLE visit_log ADD COLUMN referrer TEXT")
+        db.execute("UPDATE visit_log SET referrer='direct' WHERE kind='post'")
+        db.execute("UPDATE visit_log SET referrer='internal' WHERE kind='page'")
+        for i, place in enumerate(places):
+            src = "https://search.example" if i < 5 else "https://news.example"
+            db.execute("INSERT INTO visit_log VALUES (NULL,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                       (int(time.time()), f"192.0.2.{101+i}", *place, "/blog/", None, "", "page", src))
+        db.commit()
+
+
+def b146_detail_and_b147_sources(ui, panel, database):
+    detailed_history(database)
+    ui.button("통계 새로고침").click()
+    expect(panel.get_by_test_id("page-views")).to_have_text("36")
+    svg = panel.locator("svg[role=group]")
+    tracks = panel.get_by_test_id("visit-paths")
+    assert tracks.get_attribute("d").count("M") > 5
+    assert panel.locator(".rank").count() > 6
+    assert panel.locator("circle.place").count() == 13
+    panel.locator(".rank", has_text="대한민국").click()
+    expect(panel.get_by_test_id("visit-region")).to_be_visible()
+    expect(panel.locator(".divisions")).to_have_count(1)
+    assert float(svg.get_attribute("viewBox").split()[2]) < 230
+    assert panel.locator(".city").count() >= 2
+    expect(panel.locator(".rank")).to_have_count(6)
+    expect(panel.locator(".rank", has_text="경기도")).to_be_visible()
+    expect(panel.get_by_test_id("visit-destination")).to_be_visible()
+    assert panel.locator("circle.place").count() == 5
+    panel.locator("circle.place").filter(has=ui.page.locator("title", has_text="개 지역")).first.click()
+    expect(panel.get_by_label("겹친 접속지")).to_be_visible()
+    ui.button("접속지 닫기").click()
+    panel.locator(".rank", has_text="부산").click()
+    expect(panel.locator("tbody tr")).to_have_count(1)
+    expect(panel.get_by_test_id("visit-direction")).to_be_visible()
+    expect(tracks).to_be_visible()
+    ui.button("대한민국 전체").click()
+    ui.button("전체 국가").click()
+    expect(svg).to_have_attribute("viewBox", "0 0 3600 1800")
+    panel.locator(".rank", has_text="독일").click()
+    expect(panel.get_by_test_id("visit-direction")).to_be_visible()
+    expect(panel.locator(".city", has_text="Berlin")).to_be_visible()
+    ui.button("전체 국가").click()
+    ui.button("유입 경로").click()
+    table = panel.locator("tbody")
+    expect(table.locator("tr")).to_have_count(5)
+    for key in ["이전 기록", "직접 / 출처 미상", "사이트 내부", "search.example", "news.example"]:
+        expect(table).to_contain_text(key)
+    # B146/B147. A previous zoom can leave all of a new filter's points off screen.
+    ui.button("지도 확대").click()
+    expect(svg).to_have_attribute("viewBox", "900 450 1800 900")
+    ui.button("IP별").click()
+    expect(table).to_contain_text("192.0.2.101")
+    ui.button("유입 경로").click()
+    expect(table.locator("tr")).to_have_count(5)
+    expect(svg).to_have_attribute("viewBox", "900 450 1800 900")
+    table.get_by_role("button", name="search.example").click()
+    expect(table.locator("tr")).to_have_count(5)
+    expect(tracks).to_have_attribute("data-count", "1")
+    expect(svg).to_have_attribute("viewBox", "0 0 3600 1800")
+    expect(panel.get_by_test_id("page-views")).to_have_text("5")
+    expect(table).not_to_contain_text("news.example")
+    ui.button("필터 초기화").click()
+    expect(panel.get_by_test_id("page-views")).to_have_text("36")
+    print("B146/B147 OK - 24h, persistent lines, clusters, country and city, direction, referral filtering")
+
+
+def b150_korean_map(ui, panel):
+    # B150. Browse a district with no recorded visits without changing the Seoul filter.
+    page = ui.page
+    page.set_viewport_size(dict(width=1370, height=940))
+    svg = panel.locator("svg[role=group]")
+    level = panel.get_by_test_id("kr-level")
+    admin = panel.locator(".admin-name")
+    remote = []
+
+    def network(request):
+        from urllib.parse import urlsplit
+        url = urlsplit(request.url)
+        if url.scheme in ("http", "https") and url.hostname not in ("tauri.localhost", "ipc.localhost"):
+            remote.append(url.hostname)
+
+    page.on("request", network)
+    expect(level).to_have_count(0)
+    panel.locator(".rank", has_text="대한민국").first.click()
+    expect(level).to_have_text("시·도")
+    panel.locator(".rank", has_text="Seoul").first.click()
+    expect(level).to_have_text("시·군·구")
+    expect(panel.locator('.district[data-code="11710"]')).to_have_count(1)
+    expect(admin.filter(has_text="송파구")).to_be_visible()
+    expect(panel.locator("tbody tr")).to_have_count(5)
+    expect(panel.get_by_test_id("page-views")).to_have_text("5")
+    svg.scroll_into_view_if_needed()
+    x, y = svg.evaluate("""e => {
+        const p = e.createSVGPoint();
+        p.x = (127.12+180)*10; p.y = (90-37.505)*10;
+        const q = p.matrixTransform(e.getScreenCTM());
+        return [q.x,q.y];
+    }""")
+    page.mouse.click(x, y)
+    page.mouse.move(15, 20)
+    expect(level).to_have_text("읍·면·동")
+    expect(admin.filter(has_text="송파1동")).to_be_visible()
+    assert 0 < panel.locator("path.town").count() < 250
+    # The true polygon still identifies Samjeon when the collision filter hides its static label.
+    spot = svg.evaluate("""e => {
+        const p = e.createSVGPoint();
+        p.x = (127.09231+180)*10; p.y = (90-37.50222)*10;
+        const q = p.matrixTransform(e.getScreenCTM());
+        return [q.x,q.y];
+    }""")
+    page.mouse.move(*spot)
+    expect(panel.get_by_test_id("kr-place")).to_have_text("서울특별시 송파구 삼전동")
+    page.mouse.move(10, 10)
+    expect(panel.get_by_test_id("kr-place")).to_have_count(0)
+    expect(panel.get_by_test_id("page-views")).to_have_text("5")
+    expect(panel.locator("tbody tr")).to_have_count(5)
+    expect(panel.locator("circle.place")).to_have_count(1)
+    arrow = panel.get_by_test_id("visit-direction").bounding_box()
+    controls = panel.locator(".chart .controls").bounding_box()
+    assert arrow["x"] > controls["x"] + controls["width"]
+    initial = svg.get_attribute("viewBox")
+    box = svg.bounding_box()
+    x = box["x"] + box["width"] * .55
+    y = box["y"] + box["height"] * .56
+    page.mouse.move(x, y)
+    page.mouse.wheel(0, -240)
+    expect(ui.button("지도 확대")).to_be_disabled()
+    assert float(svg.get_attribute("viewBox").split()[2]) < float(initial.split()[2])
+    expect(admin.filter(has_text="삼전동")).to_be_visible()
+    page.mouse.down()
+    page.mouse.move(x + 130, y - 36, steps=10)
+    page.mouse.up()
+    expect(ui.button("지도 확대")).to_be_disabled()
+    page.mouse.wheel(0, 240)
+    expect(ui.button("지도 확대")).to_be_enabled()
+    page.emulate_media(color_scheme="dark")
+    page.set_viewport_size(dict(width=420, height=550))
+    button = ui.button("한국 지도 출처와 이용 조건")
+    button.click()
+    source = panel.get_by_role("region", name="한국 지도 출처")
+    for text in ["SGIS", "공공누리 제1유형", "vuski/admdongkor", "단순화", "CC BY 4.0", "2026-10-01"]:
+        expect(source).to_contain_text(text)
+    for link in ("https://sgis.kostat.go.kr", "https://github.com/vuski/admdongkor"):
+        expect(source).to_contain_text(link)
+    assert source.locator("a", has_text="경계 데이터").get_attribute("href").endswith("/LICENSE-DATA")
+    assert source.evaluate("e => e.scrollWidth <= e.clientWidth+1")
+    assert panel.locator(".visits").evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.keyboard.press("Escape")
+    expect(source).to_have_count(0)
+    expect(button).to_be_focused()
+    page.emulate_media(color_scheme="light")
+    page.set_viewport_size(dict(width=1190, height=820))
+    ui.button("대한민국 전체").click()
+    ui.button("전체 국가").click()
+    expect(level).to_have_count(0)
+    panel.locator(".rank", has_text="독일").click()
+    expect(panel.locator(".city", has_text="Berlin")).to_be_visible()
+    expect(panel.get_by_test_id("kr-districts")).to_have_count(0)
+    expect(level).to_have_count(0)
+    ui.button("전체 국가").click()
+    page.remove_listener("request", network)
+    assert not remote, remote
+    print("B150 OK - local Korea, Seoul, Songpa, Samjeon, filter, wheel, pan, attribution, no remote maps")
+
+
+def exercise(ui, database=None):
     page = ui.page
     page.set_viewport_size(dict(width=1190, height=820))
     ui.connected("innk")
@@ -136,10 +322,10 @@ def exercise(ui):
         expect(panel.get_by_test_id("article-views")).to_have_text(str(reads))
 
     period = panel.get_by_label("통계 기간")
-    expect(period).to_have_value("7")
+    expect(period).to_have_value("1")
     counts(6, 23, 15)
     exercise_map(ui, panel)
-    expect(period).to_have_value("7")
+    expect(period).to_have_value("1")
     period.select_option("0")
     counts(6, 27, 18)
     expect(table.locator("tr")).to_have_count(25)
@@ -149,9 +335,9 @@ def exercise(ui):
     expect(table).to_contain_text("잠금 화면")
     ui.button("다음 기록").click()
     expect(table.locator("tr")).to_have_count(11)
-    ui.button("이전 기록").click()
+    panel.locator("footer").get_by_role("button", name="이전 기록", exact=True).click()
     expect(table.locator("tr")).to_have_count(25)
-    panel.locator("circle.place").filter(has=page.locator("title", has_text="Seoul")).first.click()
+    panel.locator("circle.place").filter(has=page.locator("title", has_text="대한민국")).first.click()
     counts(1, 6, 3)
     expect(table.locator("tr")).to_have_count(6)
     expect(table).not_to_contain_text("Tokyo")
@@ -198,8 +384,11 @@ def exercise(ui):
     ui.button("방문 통계 탭 닫기").click()
     expect(panel).to_have_count(0)
     ui.button("방문 통계").click()
-    expect(period).to_have_value("7")
+    expect(period).to_have_value("1")
     counts(6, 23, 15)
+    if database:
+        b146_detail_and_b147_sources(ui, panel, database)
+        b150_korean_map(ui, panel)
     ui.choose("Hugo")
     ui.connected("Hugo")
     expect(ui.button("방문 통계")).to_have_count(0)
@@ -208,6 +397,6 @@ def exercise(ui):
 
 if __name__ == "__main__":
     with test_workspace() as folder:
-        prepare(folder)
+        database = prepare(folder)
         with sync_playwright() as pw, editor(pw, folder) as ui:
-            exercise(ui)
+            exercise(ui, database)

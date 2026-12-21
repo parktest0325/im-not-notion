@@ -1,11 +1,12 @@
 <script lang="ts">
-  // B74/B75. All state, including IP filters, belongs to this one workspace tab.
+  // B74/B75/B146/B147. All state, including IP filters, belongs to this one workspace tab.
   import { onDestroy, onMount, tick } from "svelte";
-  import { RefreshCw, Search, X } from "lucide-svelte";
+  import { ChevronLeft, RefreshCw, Search, X } from "lucide-svelte";
   import { session } from "../workspace/session";
   import { VisitGroup as Group, type VisitQuery, type VisitReport } from "../types/generated";
-  import { countryName, placeName } from "./places";
+  import { countryName, placeName, sourceName } from "./places";
   import VisitMap from "./VisitMap.svelte";
+  import type { Location } from "./visitGeometry";
   import type { Coordinates } from "./mapGeometry";
   import VisitTable from "./VisitTable.svelte";
 
@@ -15,22 +16,26 @@
     { group: Group.Addresses, label: "IP별" },
     { group: Group.Pages, label: "페이지별" },
     { group: Group.Locations, label: "지역별" },
+    { group: Group.Referrers, label: "유입 경로" },
   ];
   const aggregates = [{ group: Group.Posts, label: "글별 누적" }, { group: Group.Regions, label: "지역별 누적" }];
   const fmt = (n: number) => n.toLocaleString("ko-KR");
-  const initial: VisitQuery = { group: Group.Events, days: 7, page: 0 };
+  const initial: VisitQuery = { group: Group.Events, days: 1, page: 0 };
   let query = initial;
   let report: VisitReport | null = null;
   let correction: Coordinates | undefined;
   let search = "";
+  let emphasis: Location | undefined;
   let busy = false;
   let error = "";
   let revision = 0;
   let tableAnchor: HTMLDivElement;
   $: lifetime = query.group === Group.Posts || query.group === Group.Regions;
-  $: filtered = !!(query.ip || query.country || query.path);
-  $: countryList = [...(report?.countries ?? [])].sort((a, b) => b.views - a.views).slice(0, 6);
-  $: max = countryList[0]?.views || 1;
+  $: filtered = !!(query.ip || query.country || query.path || query.referrer);
+  $: ranks = query.country ? report?.places ?? []
+    : [...(report?.countries ?? [])].sort((a, b) => b.views - a.views);
+  $: max = ranks[0]?.views || 1;
+  $: country = query.country ? countryName(report?.countries[0]?.country_code || query.country) : "";
   $: region = query.country ? placeName(query) : "";
 
   async function load(next: VisitQuery, scrollToRows = false) {
@@ -40,6 +45,7 @@
     try {
       const data = await tools.visitors(next);
       if (current !== revision) return;
+      emphasis = undefined;
       query = { ...next, page: data.page };
       report = data;
       search = query.ip ?? "";
@@ -63,8 +69,11 @@
     if (value === "lifetime") load({ ...initial, group: Group.Posts });
     else change({days: Number(value), group: lifetime ? Group.Events : query.group});
   }
-  function filterCountry(place: { country: string; region?: string; city?: string }) {
+  function filterCountry(place: Location) {
     select({ country: place.country, region: place.city ? place.region || "" : undefined, city: place.city });
+  }
+  function up() {
+    change({country:query.city ? query.country : undefined, region:undefined, city:undefined});
   }
   const origin = site.site_url?.replace(/^https?:\/\//, "").replace(/\/$/, "");
   onMount(() => { load(initial); });
@@ -111,23 +120,36 @@
           <div><span>{lifetime ? "누적 본문 조회" : "본문 조회"}</span><strong data-testid="article-views">{fmt(lifetime ? report.all_reads : report.reads)}</strong></div>
         </div>
         <div class="geography">
-          <VisitMap {report} {lifetime} bind:correction focus={query.ip || region ? JSON.stringify([query.ip, region]) : ""} selectRegion={filterCountry}/>
+          <VisitMap {report} {lifetime} {query} {emphasis} bind:correction selectRegion={filterCountry}/>
           <div class="locations">
-            <h2>{lifetime ? "국가별 누적 조회" : "국가별 활동"}</h2>
-            {#each countryList as place}
-              <button class="rank" disabled={lifetime || busy} on:click={() => filterCountry(place)}>
-                <span>{countryName(place.country)}</span><b>{fmt(place.views)}</b>
+            {#if query.country}
+              <button class="back" on:click={up} disabled={busy}>
+                <ChevronLeft size={14}/>{query.city ? country + " 전체" : "전체 국가"}
+              </button>
+            {/if}
+            <h2>{lifetime ? "국가별 누적 조회" : country ? country + " · 지역별 활동" : "국가별 활동"} <span>{fmt(ranks.length)}</span></h2>
+            {#key region}
+            <div class="ranks" aria-label={country ? "접속 지역 선택" : "접속 국가 선택"}>
+            {#each ranks as place}
+              {@const label = "city" in place ? placeName({region:place.region,city:place.city}) : countryName(place.country_code || place.country)}
+              <button class="rank" title={label} disabled={lifetime || busy} on:click={() => filterCountry(place)}
+                on:pointerenter={() => emphasis = place} on:pointerleave={() => emphasis = undefined}
+                on:focus={() => emphasis = place} on:blur={() => emphasis = undefined}>
+                <span>{label}</span><b>{fmt(place.views)}</b>
                 <i style:width={`${100 * place.views / max}%`}></i>
               </button>
             {:else}
               <p>조회된 지역이 없습니다.</p>
             {/each}
+            </div>
+            {/key}
             <p>
               {#if lifetime}누적 통계는 국가·도시 합계만 남아 있어 도시 좌표와 IP를 표시할 수 없습니다.
               {:else if !report.geo && !report.points.length}위치 DB가 설정되지 않았습니다. <code>geoip_db</code>를 설정하면 이후 접속 지역을 추정합니다.
               {:else if !report.points.length}선택한 기간에 좌표가 있는 방문이 없습니다. 내부망과 위치 미확인 IP는 표에만 표시합니다.
-              {:else}주황색 점은 IP로 추정한 접속지입니다. {report.truncated_map ? "활동량 상위 600곳을 표시합니다." : "점이나 국가를 눌러 기록을 좁힐 수 있습니다."}
-                {#if report.destination || correction}빛의 궤적은 선택한 기간의 기록을 재생합니다.{/if}
+              {:else}{country ? "주황색 점은 IP로 추정한 접속지입니다. 지역을 선택하면 해당 기록만 볼 수 있습니다." : "국가마다 접속이 가장 많았던 위치에 점 하나를 표시합니다. 국가를 누르면 접속지별로 확대합니다."}
+                {#if report.truncated_map}활동량 상위 600곳을 표시합니다.{/if}
+                {#if report.destination || correction}빛은 선택한 기간의 기록을 재생합니다.{:else}도착 위치를 지정하면 경로가 표시됩니다.{/if}
               {/if}
             </p>
           </div>
@@ -150,6 +172,7 @@
           <div class="filters">
             {#if query.ip}<button on:click={() => change({ip:undefined})}>{query.ip}<X size={13}/></button>{/if}
             {#if region}<button on:click={() => change({country:undefined,region:undefined,city:undefined})}>{region}<X size={13}/></button>{/if}
+            {#if query.referrer}<button on:click={() => change({referrer:undefined})}>유입 · {sourceName(query.referrer)}<X size={13}/></button>{/if}
             {#if query.path}<button on:click={() => change({path:undefined})}>{query.path}<X size={13}/></button>{/if}
             <button class="reset" on:click={() => load({...initial,days:query.days})}>필터 초기화</button>
           </div>
@@ -160,6 +183,10 @@
             고유 IP는 같은 IP를 한 번만 셉니다. 여러 명이 한 IP를 공유할 수 있습니다.
             조회 기간을 바꿔도 기록은 삭제되지 않습니다.
             시간은 이 기기 기준입니다.
+            {#if query.group === Group.Referrers || query.group === Group.Events}
+              유입 경로는 방문 직전의 사이트입니다. 브라우저가 출처를 보내지 않으면 직접 방문과 구분할 수 없습니다.
+              수집을 시작하기 전의 방문은 이전 기록으로 표시합니다.
+            {/if}
           {/if}
           페이지 조회에는 잠금 화면이 포함됩니다. 본문 조회는 글을 열었을 때만 셉니다.
         </aside>
@@ -189,9 +216,14 @@
   .totals span { color:var(--muted-fg); font-size:12px; }
   strong { font-size:clamp(18px,3.3cqi,27px); font-variant-numeric:tabular-nums; line-height:1.3; font-weight:600; }
   .geography { display:grid; grid-template-columns:minmax(0,1fr) minmax(190px,26%); border:1px solid var(--border-color); border-radius:4px; overflow:hidden; }
-  .locations { display:flex; flex-direction:column; gap:10px; padding:14px 16px; border-left:1px solid var(--border-color); }
+  .locations { min-width:0; display:flex; flex-direction:column; gap:10px; padding:14px 16px; border-left:1px solid var(--border-color); }
   h2 { font-size:13px; font-weight:600; }
   .locations p { margin-top:auto; font-size:11px; }
+  .locations h2 span { font-weight:400; color:var(--muted-fg); padding-left:3px; font-variant-numeric:tabular-nums; }
+  .ranks { display:flex; flex-direction:column; gap:9px; overflow:auto; max-height:215px; scrollbar-width:thin; padding-right:5px; }
+  .ranks .rank { flex-shrink:0; }
+  .back { color:var(--accent-strong); border:none; background:none; padding:0; display:flex; gap:3px; font:inherit; font-size:12px; align-items:center; align-self:flex-start; }
+  .back:hover { text-decoration:underline; }
   .rank { background:none; color:inherit; border:0; border-radius:0; display:flex; align-items:center; justify-content:space-between; font:inherit; font-size:12px; padding:0 0 5px; position:relative; }
   .rank::before,.rank i { position:absolute; bottom:0; left:0; height:3px; border-radius:2px; }
   .rank::before { content:""; width:100%; background:var(--tertiary-color); }
@@ -202,7 +234,7 @@
   .rank:disabled { cursor:default; opacity:1; }
   .rank:disabled i { background:var(--muted-fg); }
   .view { justify-content:space-between; margin:18px 0 8px; scroll-margin-top:12px; }
-  nav { gap:16px; }
+  nav { gap:16px; flex-wrap:wrap; }
   nav button { padding:6px 0; background:none; border:0; border-bottom:2px solid transparent; border-radius:0; font:inherit; color:var(--muted-fg); white-space:nowrap; }
   nav button[aria-pressed="true"] { border-color:var(--accent-color); color:var(--reverse-primary-color); }
   form { padding-right:2px; }
@@ -211,10 +243,13 @@
   .filters { gap:5px; padding:3px 0 10px; }
   .filters button { background:var(--accent-tint); color:var(--accent-strong); font:12px var(--font-ui); border:0; gap:6px; padding:5px 8px; border-radius:3px; overflow-wrap:anywhere; }
   .filters .reset { background:transparent; color:var(--muted-fg); }
+  @container (min-width:1020px) { .ranks { max-height:279px; } }
   @container (max-width:640px) {
     .geography { grid-template-columns:1fr; }
     .locations { border-left:0; border-top:1px solid var(--border-color); display:grid; grid-template-columns:1fr 1fr; }
-    .locations h2,.locations p { grid-column:1 / -1; }
+    .locations h2,.locations p,.back,.ranks { grid-column:1 / -1; }
+    .ranks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); max-height:130px; }
+    .ranks .rank { min-width:0; }
     .host { display:none; }
     nav { gap:12px; }
   }

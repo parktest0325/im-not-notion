@@ -17,6 +17,9 @@ pub struct SavedSite {
     id: String,
     name: String,
     recent: bool,
+    // B89. No encrypted password is sent to the connection menu.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    password_required: Option<bool>,
 }
 
 pub fn available_sites() -> Result<Vec<SavedSite>> {
@@ -32,6 +35,7 @@ pub fn sites(config: &AppConfig) -> Vec<SavedSite> {
             id: s.id.clone(),
             name: s.display_name(),
             recent: s.id == config.last_opened,
+            password_required: s.ssh_config.unreadable.as_ref().map(|_| true),
         })
         .collect()
 }
@@ -197,6 +201,7 @@ mod tests {
                 port: port.to_string(),
                 username: "editor".into(),
                 password: "test-only".into(),
+                ..Default::default()
             },
         }
     }

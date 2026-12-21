@@ -330,3 +330,44 @@ test("B55 schedules carry only the active workspace, plugin name and fixed ID", 
     else globalThis.window = original;
   }
 });
+
+test("B90 selected descendants move once, active article and tabs follow", async () => {
+  const { tree, calls } = fixture();
+  await tree.refreshList();
+  relativeFilePath.set("/notes/part/test.md");
+  openTabs.set(["/notes/part/test.md", "/post.md"]);
+  assert.equal(await tree.batch(["/notes/part/test.md", "/post.md", "/notes"], "/dst"), 2);
+  assert.deepEqual(calls.filter(x => x[0] === "move"), [
+    ["move", "post.md", "dst/post.md", false, "first"],
+    ["move", "notes", "dst/notes", true, undefined],
+  ]);
+  assert.equal(get(relativeFilePath), "/dst/notes/part/test.md");
+  assert.deepEqual(get(openTabs), ["/dst/notes/part/test.md", "/dst/post.md"]);
+});
+
+test("B90 refuse conflicts, dirty documents and self drops before changes", async () => {
+  const { tree, calls, dirty, api } = fixture();
+  await tree.refreshList();
+  tree.reveal("/notes/part/test.md");
+  await tree.refreshList(false);
+  const items = ["/post.md", "/notes/part/test.md"];
+  await assert.rejects(tree.batch(["/notes", "/post.md"], "/notes/part"), /선택한 폴더/);
+  api.list = async () => [{name:"test.md"}];
+  await assert.rejects(tree.batch(items, "/dst"), /같은 이름/);
+  dirty.set(true);
+  await assert.rejects(tree.batch(items));
+  assert.ok(!calls.some(x => ["remove","move"].includes(x[0])));
+});
+
+test("B90 partial deletion closes only completed tabs and reports the failed path", async () => {
+  const { tree, api, busy } = fixture();
+  await tree.refreshList();
+  relativeFilePath.set("/post.md");
+  openTabs.set(["/notes/part/test.md", "/post.md"]);
+  api.remove = async path => { if (path === "post.md") throw new Error("changed"); };
+  await assert.rejects(tree.batch(["/notes", "/post.md"]), /1\/2.*post.md.*changed/);
+  assert.deepEqual(get(openTabs), ["/post.md"]);
+  assert.equal(get(relativeFilePath), "/post.md");
+  assert.equal(get(busy), false);
+  assert.equal(get(tree.progress), "");
+});

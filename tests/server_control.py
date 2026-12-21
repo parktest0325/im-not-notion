@@ -17,6 +17,18 @@ spec.loader.exec_module(service)
 
 
 class Restart(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "linux", "B91 Linux supervisor")
+    def test_native_innk(self):
+        with tempfile.TemporaryDirectory() as name, socket.socket(socket.AF_UNIX) as control:
+            root = Path(name).resolve()
+            path = root / ".innk.sock"
+            control.bind(str(path))
+            with patch.object(service, "preview", return_value="running 123") as send:
+                for op in ("status", "restart"):
+                    result = service.control(dict(engine="innk", root=str(root), unit="", operation=op))
+                    self.assertEqual(result, "running 123")
+                    send.assert_called_with(path, "innk", op)
+
     def test_managed(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name).resolve()

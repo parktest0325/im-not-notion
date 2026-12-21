@@ -451,7 +451,7 @@ pub fn create_content(file_path: &str) -> Result<String> {
         &format!(
             "cd {} ; {} new {}",
             crate::utils::shell::quote(&hugo_config.base_path),
-            &hugo_config.hugo_cmd_path,
+            hugo_config.hugo_cmd_path,
             crate::utils::shell::quote(clean_path),
         ),
     )?;

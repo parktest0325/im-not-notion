@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { placeName } from "./places";
+  import { placeName, sourceName } from "./places";
   import { ChevronLeft, ChevronRight } from "lucide-svelte";
   import { VisitGroup as Group, type VisitQuery, type VisitReport } from "../types/generated";
   export let query: VisitQuery;
@@ -19,6 +19,7 @@
     try { return decodeURI(value); } catch { return value; }
   }
   $: group = query.group;
+  $: sources = group === Group.Events || group === Group.Referrers;
   $: ip = group === Group.Events || group === Group.Addresses;
   $: area = ip || group === Group.Locations || group === Group.Regions;
   $: path = ip || group === Group.Pages || group === Group.Posts;
@@ -39,6 +40,7 @@
         {#if ip}<th>IP 주소</th>{/if}
         {#if area}<th>{group === Group.Addresses ? "최근 지역" : "접속 지역"}</th>{/if}
         {#if path}<th>{group === Group.Addresses ? "최근 페이지" : group === Group.Posts ? "글" : "페이지"}</th>{/if}
+        {#if sources}<th>유입 경로</th>{/if}
         {#if group === Group.Events}
           <th>활동</th>
         {:else if total}
@@ -77,6 +79,13 @@
               {/if}
             </td>
           {/if}
+          {#if sources}
+            <td class="source">
+              <button aria-label={"유입 경로 필터 · " + sourceName(row.referrer)}
+                title={row.referrer?.includes("://") ? row.referrer : sourceName(row.referrer)}
+                on:click={() => select({referrer:row.referrer})}>{sourceName(row.referrer)}</button>
+            </td>
+          {/if}
           {#if group === Group.Events}
             <td class:locked={row.kind === "locked"} class="kind">{kinds[row.kind || ""] || row.kind}</td>
           {:else if total}
@@ -110,6 +119,8 @@
   tbody tr:hover { background:var(--list-hover); }
   td button { font:inherit; padding:0; color:inherit; border:none; background:none; text-align:left; text-overflow:ellipsis; max-width:100%; }
   td button:hover { color:var(--accent-strong); text-decoration:underline; }
+  .source { min-width:100px; max-width:235px; overflow-wrap:anywhere; }
+  .source button { color:var(--accent-strong); }
   .area { min-width:104px; max-width:240px; overflow-wrap:anywhere; }
   .page { min-width:146px; max-width:370px; overflow-wrap:anywhere; }
   strong { font-weight:500; }
