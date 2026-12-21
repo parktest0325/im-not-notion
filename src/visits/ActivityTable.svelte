@@ -3,10 +3,11 @@
   import { clients } from "../activity/filters";
   import { userAgentHint, referrerHint } from "./visitHint";
   import { placeName, originName, originFilter, referrerAddress } from "./places";
-  import type { VisitQuery, VisitRow } from "../types/generated";
+  import type { VisitRow } from "../types/generated";
+  import type { filterAction } from "./visitFilters";
 
   export let rows: VisitRow[];
-  export let select: (filter:Partial<VisitQuery>)=>void;
+  export let filter: ReturnType<typeof filterAction>;
   const names:Record<string,string> = {
     page_view:"페이지 방문", protected_view:"잠금 화면", password_read:"비밀번호 열람",
     shared_read:"공유 권한 열람", password_failed:"비밀번호 실패", public_read:"일반 글 열람",
@@ -35,38 +36,38 @@
           <small>{date.format(stamp)}</small>
         </td>
         <td class="kind">
-          <button class="event" data-activity={action} title="이 활동으로 필터링" on:click={()=>select({activity:action})}>
+          <button class="event" data-activity={action} title="이 활동으로 필터링" use:filter={{activity:action}}>
             {names[action] ?? "이전 기록"}
           </button>
           {#if row.is_private===1 && action!=="private_read"}
-            <button class="secondary private" on:click={()=>select({scope:"private"})}>비공개</button>
+            <button class="secondary private" use:filter={{scope:"private"}}>비공개</button>
           {/if}
         </td>
         <td class="page">
-          <button title={title + "\n" + address} on:click={()=>select({path:row.path})}>
+          <button title={title + "\n" + address} use:filter={{path:row.path}}>
             <span>{title}</span>
             {#if title!==address}<small>{address}</small>{/if}
           </button>
         </td>
         <td class="ip">
-          <button title={row.ip} on:click={()=>select({ip:row.ip})}>{row.ip}</button>
+          <button title={row.ip} use:filter={{ip:row.ip}}>{row.ip}</button>
           <button class="secondary" title={placeName(row)}
-            on:click={()=>select({country:row.country,region:row.region || "",city:row.city})}>{placeName(row)}</button>
+            use:filter={{country:row.country,region:row.region || "",city:row.city}}>{placeName(row)}</button>
         </td>
         <td class="source">
           <button class:owner={row.source_kind==="inn"} aria-label={"유입 경로 필터 · " + originName(row)}
-            use:referrerHint={referrerAddress(row)} on:click={()=>select(originFilter(row))}>{originName(row)}</button>
+            use:referrerHint={referrerAddress(row)} use:filter={originFilter(row)}>{originName(row)}</button>
           {#if row.client && row.client!=="legacy"}
             <div class="client">
               <button class="secondary" class:bot={row.client==="bot"} use:userAgentHint={row.user_agent}
-                on:click={()=>select({client:row.client,client_name:undefined})}>
+                use:filter={{client:row.client,client_name:undefined}}>
                 {describeClient(row.client)}
               </button>
               {#if row.client==="bot" && row.client_name}
                 <span aria-hidden="true">·</span>
                 <button class="program" aria-label={"프로그램 필터 · " + row.client_name}
                   use:userAgentHint={row.user_agent} title={row.user_agent ? undefined : row.client_name + " 기록만 보기"}
-                  on:click={()=>select({client_name:row.client_name})}>
+                  use:filter={{client_name:row.client_name}}>
                   {row.client_name}
                 </button>
               {/if}

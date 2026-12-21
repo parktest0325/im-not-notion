@@ -107,7 +107,7 @@
     // Paging and switching table columns should keep the current view.
     const key = JSON.stringify([filter.country, filter.region, filter.city, filter.ip,
       filter.days, filter.path, filter.referrer, filter.activity, filter.scope,
-      filter.source, filter.client, filter.prefix, filter.search, totals]);
+      filter.source, filter.client, filter.client_name, filter.prefix, filter.search, filter.exclude, totals]);
     if (key === lastFocus) return;
     lastFocus = key;
     expanded = selected = undefined;

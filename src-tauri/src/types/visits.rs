@@ -16,6 +16,33 @@ pub enum VisitGroup {
     Regions,
 }
 
+// B160. Exclusions describe a value in the report, never a SQL expression.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum VisitField {
+    Ip,
+    Path,
+    Country,
+    Referrer,
+    Source,
+    Client,
+    ClientName,
+    Activity,
+    Scope,
+}
+
+#[typeshare]
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisitExclusion {
+    pub field: VisitField,
+    pub value: String,
+    // A city is scoped to its region and country, just like the positive filter.
+    pub region: Option<String>,
+    pub city: Option<String>,
+}
+
 #[typeshare]
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -23,6 +50,7 @@ pub struct VisitQuery {
     pub group: VisitGroup,
     pub page: u32,
     pub days: u16,
+    pub exclude: Option<Vec<VisitExclusion>>,
     // B154. Filter the entire selected range on the connected server.
     pub activity: Option<String>,
     pub scope: Option<String>,

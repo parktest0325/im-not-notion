@@ -73,7 +73,7 @@ function visitHint(button: HTMLButtonElement, value: string | undefined, id: str
     window.clearTimeout(timer);
     if (tip) return;
     dismiss?.();
-    if (!value) return;
+    if (!value || button.getAttribute("aria-expanded") === "true") return;
     dismiss = close;
     tip = document.createElement("div");
     tip.className = "visit-header-hint";
@@ -100,6 +100,7 @@ function visitHint(button: HTMLButtonElement, value: string | undefined, id: str
   button.addEventListener("focus", show);
   button.addEventListener("blur", close);
   button.addEventListener("click", close);
+  button.addEventListener("contextmenu", close);
   return {
     update(next?: string) {
       close();
@@ -112,6 +113,7 @@ function visitHint(button: HTMLButtonElement, value: string | undefined, id: str
       button.removeEventListener("focus", show);
       button.removeEventListener("blur", close);
       button.removeEventListener("click", close);
+      button.removeEventListener("contextmenu", close);
     },
   };
 }

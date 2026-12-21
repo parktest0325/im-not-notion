@@ -360,6 +360,82 @@ class VisitReports(unittest.TestCase):
         self.assertEqual(self.report(client_name="' OR 1=1 --")["events"], 0)
         self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), digest)
 
+    def test_b160_exclusions_precede_paging_totals_and_maps(self):
+        path = sample(self.root)
+        facebook = dict(field="client_name", value="Facebook 미리보기")
+        site = dict(field="referrer", value="https://links.example")
+        ip = dict(field="ip", value="192.0.2.1")
+        # No client_name or referrer columns yet. NULL must not exclude a visitor.
+        self.assertEqual(self.report(exclude=[facebook, site])["events"], 36)
+        with closing(sqlite3.connect(path)) as con:
+            con.executescript("""
+                ALTER TABLE visit_log ADD COLUMN client TEXT;
+                ALTER TABLE visit_log ADD COLUMN client_name TEXT;
+                ALTER TABLE visit_log ADD COLUMN referrer TEXT;
+                ALTER TABLE visit_log ADD COLUMN source_kind TEXT;
+                UPDATE visit_log SET client='bot' WHERE id IN (1,2,3,4,5,32);
+                UPDATE visit_log SET client_name='Facebook 미리보기' WHERE id IN (1,2,32);
+                UPDATE visit_log SET client_name='Googlebot' WHERE id IN (3,4);
+                UPDATE visit_log SET referrer='https://links.example' WHERE id IN (3,25);
+                UPDATE visit_log SET referrer='http://links.example:8080' WHERE id IN (4,5);
+                UPDATE visit_log SET referrer='https://news.links.example' WHERE id=6;
+                UPDATE visit_log SET referrer='direct', source_kind='missing' WHERE id=8;
+                UPDATE visit_log SET referrer='direct', source_kind='direct' WHERE id=9;
+            """)
+        before = hashlib.sha256(path.read_bytes()).digest()
+        result = self.report(client="bot", exclude=[facebook])
+        self.assertEqual([r["id"] for r in result["rows"]], [3, 4, 5])
+        self.assertEqual(self.report(exclude=[facebook, dict(field="client_name", value="Googlebot")])["events"], 31)
+        self.assertEqual(self.report(exclude=[dict(field="client", value="bot")])["events"], 30)
+        self.assertEqual(self.report(exclude=[dict(field="source", value="missing")])["events"], 35)
+        self.assertEqual(self.report(exclude=[dict(field="referrer", value="x' OR 1=1 --")])["events"], 36)
+        self.assertEqual(self.report(referrer=site["value"], exclude=[ip])["events"], 3)
+        self.assertEqual(self.report(days=1, exclude=[facebook])["total"], 28)
+        all_rows = self.report()["rows"] + self.report(page=1)["rows"]
+        expected = [r for r in all_rows if r["id"] not in {1,2,3,4,5,25,32} and r["ip"] != ip["value"]]
+        first = self.report(exclude=[facebook, site])
+        last = self.report(exclude=[facebook, site], page=1)
+        self.assertEqual(len(first["rows"]), 25)
+        self.assertEqual(len(last["rows"]), 4)
+        self.assertEqual({r["id"] for r in first["rows"]+last["rows"]},
+                         set(range(1,37)) - {1,2,3,4,5,25,32})
+        for group in ("events", "pages", "locations", "addresses", "referrers"):
+            report = self.report(group, exclude=[facebook, site, ip])
+            self.assertEqual(report["events"], len(expected))
+            self.assertEqual(report["visitors"], len({r["ip"] for r in expected}))
+            self.assertEqual(report["views"], sum(r["kind"] != "unlock" for r in expected))
+            self.assertEqual(report["reads"], sum(r["kind"] in ("post","unlock") for r in expected))
+            self.assertEqual(sum(x["views"] for x in report["countries"]), len(expected))
+            self.assertEqual(sum(x["views"] for x in report["points"]),
+                             sum(r["ip"] != "127.0.0.1" for r in expected))
+            if group == "referrers":
+                self.assertIn("https://news.links.example", [r["referrer"] for r in report["rows"]])
+        self.assertEqual(self.report(exclude=[facebook, site, ip], page=3)["page"], 0)
+        self.assertEqual(hashlib.sha256(path.read_bytes()).digest(), before)
+
+    def test_b160_exclude_location_activity_path_and_private_state(self):
+        path = sample(self.root)
+        with closing(sqlite3.connect(path)) as con:
+            con.executescript("""
+                ALTER TABLE visit_log ADD COLUMN is_private INTEGER;
+                ALTER TABLE visit_log ADD COLUMN activity TEXT;
+                UPDATE visit_log SET is_private=1 WHERE id=1;
+                UPDATE visit_log SET activity='password_failed' WHERE id=3;
+                UPDATE visit_log SET region='Other' WHERE id=7;
+            """)
+        def omit(field, value, **kw):
+            return self.report(exclude=[dict(field=field, value=value, **kw)])
+        self.assertEqual(omit("scope", "private")["events"], 35)
+        self.assertEqual(omit("country", "South Korea", region="서울", city="Seoul")["events"], 31)
+        self.assertEqual(omit("country", "Japan", region="Tokyo", city="Tokyo")["events"], 30)
+        self.assertEqual(omit("country", "로컬", region="", city="내부 네트워크")["events"], 30)
+        self.assertEqual(omit("path", "/blog/entry/")["events"], 27)
+        self.assertEqual(omit("activity", "read")["events"], 18)
+        self.assertEqual(omit("activity", "protected_view")["failures"], 1)
+        self.assertEqual(omit("activity", "protected_view")["events"], 28)
+        self.assertEqual(omit("activity", "password_failed")["failures"], 0)
+        self.assertEqual(omit("activity", "password_failed")["events"], 35)
+
     def test_b158_user_agent_is_limited_to_one_activity_page(self):
         path = sample(self.root)
         self.assertTrue(all(row["user_agent"] is None for row in self.report()["rows"]))

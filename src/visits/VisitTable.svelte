@@ -1,13 +1,15 @@
 <script lang="ts">
   import ActivityTable from "./ActivityTable.svelte";
+  import type { filterAction } from "./visitFilters";
   import { placeName, originFilter, originName, referrerAddress } from "./places";
   import { latestReferrerHint } from "./visitHint";
   import { ChevronLeft, ChevronRight } from "lucide-svelte";
   import { VisitGroup as Group, type VisitQuery, type VisitReport } from "../types/generated";
   export let query: VisitQuery;
   export let report: VisitReport;
-  export let select: (filter: Partial<VisitQuery>) => void;
+  export let filter: ReturnType<typeof filterAction>;
   export let turn: (page: number) => void;
+
   const clock = new Intl.DateTimeFormat("ko-KR", {
     year:"numeric", month:"2-digit", day:"2-digit",
     hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23"
@@ -35,7 +37,7 @@
 
 <div class="visit-list" class:events={group===Group.Events} bind:this={table}>
   {#if group === Group.Events}
-    <ActivityTable rows={report.rows} {pages} {select}/>
+    <ActivityTable rows={report.rows} {pages} {filter}/>
   {:else}
   <table>
     <thead>
@@ -56,13 +58,13 @@
       {#each report.rows as row}
         <tr>
           {#if ip}
-            <td class="ip"><button title={row.ip} on:click={() => select({ip:row.ip})}>{row.ip}</button></td>
+            <td class="ip"><button title={row.ip} use:filter={{ip:row.ip}}>{row.ip}</button></td>
           {/if}
           {#if area}
             <td class="area">
               {#if total}{placeName(row)}
               {:else}
-                <button on:click={() => select({country:row.country, region:row.region || "", city:row.city})}>{placeName(row)}</button>
+                <button use:filter={{country:row.country, region:row.region || "", city:row.city}}>{placeName(row)}</button>
               {/if}
             </td>
           {/if}
@@ -72,7 +74,7 @@
                 <strong>{row.title || row.post_id}</strong>
                 <small>{row.path ? address(row.path) : "현재 글을 찾을 수 없음"}</small>
               {:else}
-                <button title={row.path} on:click={() => select({path:row.path})}>
+                <button title={row.path} use:filter={{path:row.path}}>
                   {row.title || pages[row.path || ""] || address(row.path)}
                   <small>{address(row.path)}</small>
                 </button>
@@ -83,7 +85,7 @@
             <td class="source">
               <button aria-label={"유입 경로 필터 · " + originName(row)}
                 use:latestReferrerHint={referrerAddress(row)}
-                on:click={() => select(originFilter(row))}>{originName(row)}</button>
+                use:filter={originFilter(row)}>{originName(row)}</button>
             </td>
           {/if}
           {#if total}

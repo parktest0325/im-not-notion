@@ -84,9 +84,34 @@ def rows(db, sql, params=()):
     return [dict(row) for row in db.execute(sql, params)]
 
 
+# B160. Bind only values. The field expressions are fixed by the report.
+# SQL NULL (e.g. no program on an old record) must survive ordinary exclusions.
+def exclude_visits(items, where, params, fields, general):
+    grouped = {}
+    for item in items:
+        field, value = item["field"], item["value"]
+        if field == "country" and item.get("city") is not None:
+            where.append("NOT (country IS ? AND coalesce(region,'') IS ? AND city IS ?)")
+            params.extend((value, item.get("region") or "", item["city"]))
+        elif field == "activity" and value in general:
+            where.append("NOT (" + general[value] + ")")
+        elif field == "scope" and value == "private":
+            where.append(fields["scope"] + " IS NOT 1")
+        elif field not in fields or field == "scope":
+            raise ValueError("unknown visit exclusion")
+        else:
+            if field == "referrer":
+                value = referrer_domain(value)
+            grouped.setdefault(field, set()).add(value)
+    for field, values in grouped.items():
+        marks = ",".join("?" for _ in values)
+        where.append("coalesce((" + fields[field] + ") IN (" + marks + "),0)=0")
+        params.extend(values)
+
+
 # B154. One predicate supplies every table, counter and map. Unrecorded
 # facts remain unknown on older servers; today's post metadata may differ.
-def activity_filters(columns, q, where, params, referrer):
+def activity_filters(columns, q, where, params, referrer, domain):
     def column(name, default="NULL"):
         return name if name in columns else default
 
@@ -134,6 +159,12 @@ def activity_filters(columns, q, where, params, referrer):
     if q.get("client_name"):
         where.append(column("client_name") + " = ?")
         params.append(q["client_name"])
+
+    exclude_visits(q.get("exclude") or [], where, params, {
+        "ip": "ip", "path": "path", "country": "country", "referrer": domain,
+        "source": source, "client": client, "client_name": column("client_name"),
+        "activity": activity, "scope": private,
+    }, general)
 
     prefix = q.get("prefix")
     if prefix:
@@ -225,7 +256,9 @@ def read_report(db, q, out):
         address = "referrer_url" if "referrer_url" in columns else "NULL AS referrer_url"
         key = q.get("referrer")
         external = key and key.startswith(("https://", "http://"))
-        if "referrer" in columns and (group == "referrers" or external):
+        exclude_domain = any(x["field"] == "referrer" and x["value"].startswith(("https://", "http://"))
+                             for x in q.get("exclude") or [])
+        if "referrer" in columns and (group == "referrers" or external or exclude_domain):
             db.create_function("referrer_domain", 1, referrer_domain, deterministic=True)
             # Direct and internal rows need no Python callback on any of the map/count scans.
             domain = ("CASE WHEN referrer GLOB 'http*://*' THEN referrer_domain(referrer)"
@@ -233,7 +266,7 @@ def read_report(db, q, out):
         if key is not None:
             where.append((domain if external else referrer) + " = ?")
             params.append(referrer_domain(key))
-        detail, failed, source_kind = activity_filters(columns, q, where, params, referrer)
+        detail, failed, source_kind = activity_filters(columns, q, where, params, referrer, domain)
         source = " FROM visit_log" + (" WHERE " + " AND ".join(where) if where else "")
         totals = ("count(*) AS events,count(DISTINCT ip) AS visitors,"
                   "coalesce(sum(kind != 'unlock' AND NOT " + failed + "),0) AS views,"

@@ -2,6 +2,8 @@
   // B74/B75/B146/B147. All state, including IP filters, belongs to this one workspace tab.
   import { onDestroy, onMount, tick } from "svelte";
   import { ChevronLeft, RefreshCw, Search, X } from "lucide-svelte";
+  import { changeFilters, describeFilter, excludeValue, filterAction, type MenuTarget } from "./visitFilters";
+  import VisitFilterMenu from "./VisitFilterMenu.svelte";
   import { session } from "../workspace/session";
   import { VisitGroup as Group, type VisitQuery, type VisitReport } from "../types/generated";
   import { countryName, placeName, sourceName } from "./places";
@@ -37,7 +39,7 @@
   let pending: VisitQuery | undefined;
   let tableAnchor: HTMLDivElement;
   $: lifetime = query.group === Group.Posts || query.group === Group.Regions;
-  $: filtered = !!(query.ip || query.country || query.path || query.referrer || query.client_name);
+  $: filtered = !!(query.ip || query.country || query.path || query.referrer || query.client_name || query.exclude?.length);
   $: ranks = query.country ? report?.places ?? []
     : [...(report?.countries ?? [])].sort((a, b) => b.views - a.views);
   $: max = ranks[0]?.views || 1;
@@ -70,7 +72,7 @@
     }
   }
   function change(filter: Partial<VisitQuery>, scroll = false) {
-    load({ ...(pending || query), ...filter, page: 0 }, scroll);
+    load(changeFilters(pending || query, filter), scroll);
   }
   function select(filter: Partial<VisitQuery>) {
     change({ ...filter, group: Group.Events });
@@ -79,8 +81,18 @@
     if (value === "lifetime") load({ ...initial, group: Group.Posts });
     else change({days: Number(value), group: lifetime ? Group.Events : query.group});
   }
-  function filterCountry(place: Location) {
-    select({ country: place.country, region: place.city ? place.region || "" : undefined, city: place.city });
+  // B160. Activity rows, grouping tables and the map's country list share one menu.
+  let menu: MenuTarget | undefined;
+  const filter = filterAction(select, target => menu = target);
+  function choose(omit: boolean) {
+    const target = menu;
+    menu = undefined;
+    if (!target) return;
+    if (omit) change(excludeValue(query, target.item));
+    else select(target.filter);
+  }
+  function placeFilter(place: Location) {
+    return { country: place.country, region: place.city ? place.region || "" : undefined, city: place.city };
   }
   function up() {
     change({country:query.city ? query.country : undefined, region:undefined, city:undefined});
@@ -142,7 +154,7 @@
         </div>
         {#if mapOpen}
         <div class="geography">
-          <VisitMap {report} {lifetime} {query} {emphasis} bind:correction selectRegion={filterCountry}/>
+          <VisitMap {report} {lifetime} {query} {emphasis} bind:correction selectRegion={place => select(placeFilter(place))}/>
           <div class="locations">
             {#if query.country}
               <button class="back" on:click={up} disabled={busy}>
@@ -154,7 +166,7 @@
             <div class="ranks" aria-label={country ? "접속 지역 선택" : "접속 국가 선택"}>
             {#each ranks as place}
               {@const label = "city" in place ? placeName({region:place.region,city:place.city}) : countryName(place.country_code || place.country)}
-              <button class="rank" title={label} disabled={lifetime || busy} on:click={() => filterCountry(place)}
+              <button class="rank" title={label} disabled={lifetime || busy} use:filter={placeFilter(place)}
                 on:pointerenter={() => emphasis = place} on:pointerleave={() => emphasis = undefined}
                 on:focus={() => emphasis = place} on:blur={() => emphasis = undefined}>
                 <span>{label}</span><b>{fmt(place.views)}</b>
@@ -196,6 +208,13 @@
         {/if}
         {#if filtered}
           <div class="filters">
+            {#each query.exclude ?? [] as item, index}
+              {@const text = describeFilter(item)}
+              <button class="excluded" aria-label={"제외 필터 해제 · " + text} title={text + " 제외 해제"}
+                on:click={() => change({exclude:query.exclude?.filter((_, i) => i !== index)})}>
+                <span>제외</span>{text}<X size={13}/>
+              </button>
+            {/each}
             {#if query.client_name}
               <button aria-label={"프로그램 필터 해제 · " + query.client_name} on:click={() => change({client_name:undefined})}>
                 프로그램 · {query.client_name}<X size={13}/>
@@ -207,7 +226,7 @@
             {#if query.path}<button on:click={() => change({path:undefined})}>{query.path}<X size={13}/></button>{/if}
           </div>
         {/if}
-        <VisitTable {pages} {query} {report} {select} turn={page => load({...query, page}, true)}/>
+        <VisitTable {pages} {query} {report} {filter} turn={page => load({...query, page}, true)}/>
         <details>
           <summary>집계 기준과 유입 경로 안내</summary>
           <ul>
@@ -216,6 +235,7 @@
             {#if !lifetime}
               <li>고유 IP는 중복을 제외한 주소 수입니다. 여러 사람이 같은 IP를 쓸 수 있습니다.</li>
               <li>INN은 사이트 보기로 연 방문입니다. INN 제외 조건에는 출처가 확인되지 않은 방문도 포함됩니다.</li>
+              <li>표나 지도 옆 목록에서 원하는 값을 우클릭하거나 Shift+F10을 누르면 해당 값을 포함하거나 제외할 수 있습니다. 제외 조건은 통계를 조회할 때만 적용합니다.</li>
               <li>외부 도메인에 마우스를 올리면 저장된 유입 주소가 보입니다. 유입 경로 표에서는 가장 최근 방문의 주소가 나옵니다. 도메인을 누르면 같은 호스트의 기록을 모아 봅니다.</li>
               <li>접속 유형이나 프로그램 이름에 마우스를 올리면 저장된 User-Agent를 볼 수 있습니다.</li>
               <li>자동화 추정 옆의 프로그램 이름을 누르면 해당 프로그램의 기록만 보입니다. 프로그램과 직접 실행 여부는 추정값입니다.</li>
@@ -226,6 +246,12 @@
     {/if}
   </div>
 </section>
+
+{#if menu}
+  {#key menu}
+    <VisitFilterMenu target={menu} {choose} close={() => menu = undefined}/>
+  {/key}
+{/if}
 
 <style>
   .visits { container-type:inline-size; flex:1; overflow:auto; min-height:0; background:var(--primary-color); color:var(--reverse-primary-color); font:13px/1.5 var(--font-ui); user-select:text; }
@@ -280,6 +306,11 @@
   form:focus-within { border-color:var(--accent-color); }
   form input { width:148px; padding:4px 8px; font:12px var(--font-ui); color:inherit; background:transparent; border:0; outline:none; }
   .filters { gap:5px; padding:3px 0 10px; }
+  .filters button.excluded { max-width:100%; background:color-mix(in srgb,var(--warning-color) 12%,transparent);
+    color:var(--reverse-primary-color); }
+  .filters button.excluded span { color:var(--warning-color); font-weight:600; white-space:nowrap; }
+  .filters button :global(svg) { flex:none; }
+  .filters button:hover { outline:1px solid currentColor; }
   .filters button { background:var(--accent-tint); color:var(--accent-strong); font:12px var(--font-ui); border:0; gap:6px; padding:5px 8px; border-radius:3px; overflow-wrap:anywhere; }
   @container (max-width:490px) {
     .totals { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 0; }

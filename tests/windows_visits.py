@@ -6,11 +6,11 @@ from contextlib import closing
 from playwright.sync_api import expect, sync_playwright
 
 from test_visits import DATABASE, sample
-from windows_editor import editor, seed, test_workspace
+from windows_editor import BINARY, editor, seed, test_workspace
 
 
-def prepare(folder):
-    seed(folder)
+def prepare(folder, binary=BINARY):
+    seed(folder, binary=binary)
     root = folder / "innk"
     with (root / "config.toml").open("a", encoding="utf8") as config:
         config.write(f"\ndatabase='{DATABASE}'\nvisit_details=true\nvisit_map_auto=true\ngeoip_db='data/city.mmdb'\n[features]\nvisits=true\n")

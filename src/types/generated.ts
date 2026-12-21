@@ -337,10 +337,30 @@ export enum VisitGroup {
 	Regions = "regions",
 }
 
+export enum VisitField {
+	Ip = "ip",
+	Path = "path",
+	Country = "country",
+	Referrer = "referrer",
+	Source = "source",
+	Client = "client",
+	ClientName = "client_name",
+	Activity = "activity",
+	Scope = "scope",
+}
+
+export interface VisitExclusion {
+	field: VisitField;
+	value: string;
+	region?: string;
+	city?: string;
+}
+
 export interface VisitQuery {
 	group: VisitGroup;
 	page: number;
 	days: number;
+	exclude?: VisitExclusion[];
 	activity?: string;
 	scope?: string;
 	source?: string;

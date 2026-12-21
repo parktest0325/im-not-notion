@@ -257,6 +257,14 @@ python tests/windows_capabilities.py
 `npm test`와 `python tests/test_visits.py`로 [필터와 구버전 DB](../../tests/test_visits.py)를 검사합니다. Windows에서는 `python tests/windows_activity.py <innk.exe> <themes>`로 [실제 INN, Chrome과 임시 서버](../../tests/windows_activity.py)의 일회용 주소, 한글 글 경로, 재시도, 화면 폭, 검색, 집계와 알림 이동을 확인합니다.
 
 
+## B160 · 방문 통계의 포함·제외 필터
+
+[filterAction](../../src/visits/visitFilters.ts)이 표와 지도 옆 목록에서 선택한 값을 [VisitFilterMenu](../../src/visits/VisitFilterMenu.svelte)에 전달합니다. [VisitorPanel.choose](../../src/visits/VisitorPanel.svelte)는 포함 시 기존 선택 함수를 호출하고, 제외 시 `excludeValue`로 현재 그룹을 유지합니다. `changeFilters`는 같은 값의 반대 조건을 지우고 페이지를 처음으로 되돌립니다. 우클릭과 Shift+F10은 조회하지 않습니다. 메뉴에서 선택한 후 요청합니다.
+
+[VisitQuery.exclude](../../src-tauri/src/types/visits.rs)에 필드와 값, 도시라면 지역과 도시를 함께 보냅니다. [validate_query](../../src-tauri/src/services/visitor_service.rs)는 제외 조건을 128개로 제한하고 IP를 정규화합니다. 로컬과 SSH에서 동일한 [exclude_visits](../../src-tauri/src/services/visitor_report.py)가 필드별 SQL 조건과 바인딩 값을 만들어 합계, 지도, 그룹, 페이지에 함께 적용합니다. 이름을 알 수 없는 방문은 프로그램 하나를 제외해도 남습니다. 누적 통계와 알림 설정에는 제외 조건을 전달하지 않습니다.
+
+`npm test`로 [필터 전환](../../tests/visit-filters.test.mjs), `python tests/test_visits.py`로 [방문 DB](../../tests/test_visits.py), `python tests/windows_visit_filters.py`로 [Windows 앱의 우클릭, 키보드, 해제와 좁은 창](../../tests/windows_visit_filters.py)을 검사합니다. 마지막 검사는 기본 릴리즈 대신 실행 파일 경로와 화면 저장 폴더를 인수로 지정할 수도 있습니다.
+
 ## B150 · 대한민국 행정구역 확대
 
 [VisitMap](../../src/visits/VisitMap.svelte)은 국가와 도시 필터가 바뀌면 `center`로 화면을 맞춘다. [korea.ts](../../src/visits/korea.ts)의 `regionKey`와 `detailLevel`은 국가, 화면 범위, 확대율, 지도 너비를 받아 국내 경계가 필요한지 정한다. `loadRegions`와 `loadTowns`는 필요한 시도의 앱 내 파일을 읽고 요청 키가 달라진 이전 응답은 버린다. `townsInView`는 화면에 걸친 도형만 남기며 `mapNames`는 방문점과 서버, 조작 버튼 옆을 비워 둔다.
