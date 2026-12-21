@@ -15,7 +15,7 @@ pub fn hugo_image_dir(images: &str) -> &str {
 pub(super) fn registered(hidden: &str, images: &str) -> Result<Layout> {
     let hidden = hidden.trim_matches('/');
     Ok(Layout {
-        engine: &HugoEngine { registered: true },
+        engine: Box::new(HugoEngine { registered: true }),
         content: "content".into(),
         images: ImageLayout::HugoSections(read_dir(hugo_image_dir(images))?),
         hidden_dir: if hidden.is_empty() {
@@ -43,7 +43,7 @@ pub(super) fn layout(path: &str, table: &toml::Table) -> Result<Layout> {
         "innk 설정입니다. 서버의 사이트 설정을 확인하세요."
     );
     Ok(Layout {
-        engine: &HugoEngine { registered: false },
+        engine: Box::new(HugoEngine { registered: false }),
         content: directory(table, "contentDir", "content")?,
         images: ImageLayout::HugoStatic(directory(table, "staticDir", "static")?),
         config: Some(path.to_string()),

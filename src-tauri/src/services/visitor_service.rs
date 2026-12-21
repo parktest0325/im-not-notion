@@ -56,8 +56,19 @@ pub fn report(workspace: &Workspace, mut query: VisitQuery) -> Result<VisitRepor
             "조회 조건을 확인하세요."
         );
     }
-    let payload =
-        json!({"content": workspace.info.content_dir, "config": settings, "query": query});
+    // B156. Only the legacy cumulative report reconstructs paths from local Markdown.
+    let roots: Vec<_> = workspace
+        .info
+        .capabilities
+        .content_sections
+        .iter()
+        .flatten()
+        .map(|section| &section.folder)
+        .filter(|root| !root.is_empty())
+        .collect();
+    let payload = json!({
+        "content": workspace.info.content_dir, "config": settings, "query": query, "roots": roots,
+    });
     let raw = super::site_query::query(workspace, REPORT, payload)
         .context("Python 3, sqlite3와 통계 DB를 확인하세요.")?;
     serde_json::from_str(&raw).context("통계 응답 형식을 확인하세요.")

@@ -69,8 +69,8 @@ class VisitReports(unittest.TestCase):
         (self.root / "content/entry.md").write_text(
             f'---\nid: "{ENTRY}"\ntitle: "이동한 글"\n---\nprivate-body', encoding="utf8")
 
-    def report(self, group="events", database=DATABASE, automatic=True, **filters):
-        request = dict(root=str(self.root), content="content",
+    def report(self, group="events", database=DATABASE, automatic=True, roots=(), **filters):
+        request = dict(root=str(self.root), content="content", roots=roots,
                        config=dict(database=database, enabled=True, details=True, map_auto=automatic, geo=True),
                        query=dict({"group": group, "days": 0, "page": 0}, **filters))
         output = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", REPORT.read_text(encoding="utf8")],
@@ -267,6 +267,14 @@ class VisitReports(unittest.TestCase):
         self.assertEqual(self.report(activity="protected_read")["events"], 9)
         old = self.report()["rows"][0]
         self.assertEqual((old["source_kind"], old["client"], old["is_private"]), ("legacy", "legacy", None))
+
+    def test_b156_legacy_path_uses_declared_roots(self):
+        sample(self.root, legacy=True)
+        root = self.root / "content"
+        (root / "research/first").mkdir(parents=True)
+        (root / "entry.md").rename(root / "research/first/index.md")
+        self.assertEqual(self.report("posts", roots=["research"])["rows"][0]["path"], "/research/first/")
+        self.assertEqual(self.report("posts", roots=["res"])["rows"][0]["path"], "/blog/research/first/")
 
     def test_b74_legacy_statistics_and_missing_db(self):
         self.assertFalse(self.report()["available"])

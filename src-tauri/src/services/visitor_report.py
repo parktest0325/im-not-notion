@@ -31,7 +31,7 @@ def encode_path(value):
     return quote(value, safe="/-_.").replace("~", "%7E")
 
 
-def post_names(folder, records):
+def post_names(folder, records, roots):
     """Fill legacy post IDs on one page from bounded local headers. Never read Markdown over SSH."""
     pending = {row["post_id"]: row for row in records}
     if not pending or not folder.is_dir():
@@ -71,7 +71,8 @@ def post_names(folder, records):
                 relative = path.relative_to(folder)
                 part = relative.parent if name == "index.md" and len(relative.parts) > 1 else relative.with_suffix("")
                 route = part.as_posix()
-                post["path"] = "/" + ("" if route.startswith("projects/") else "blog/") + encode_path(route) + "/"
+                prefix = "" if len(part.parts) > 1 and part.parts[0] in roots else "blog/"
+                post["path"] = "/" + prefix + encode_path(route) + "/"
                 if not pending:
                     return
             except OSError:
@@ -288,7 +289,7 @@ def report(args):
         db.execute("BEGIN")
         read_report(db, q, out)
     if q["group"] == "posts":
-        post_names(inside(root, args["content"]), out["rows"])
+        post_names(inside(root, args["content"]), out["rows"], set(args.get("roots", ())))
     return out
 
 

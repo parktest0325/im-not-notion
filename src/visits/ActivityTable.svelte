@@ -11,7 +11,7 @@
     shared_read:"공유 권한 열람", password_failed:"비밀번호 실패", public_read:"일반 글 열람",
     private_read:"비공개 글 열람", read:"본문 열람", protected_read:"보호 글 열람",
   };
-  const pages:Record<string,string> = {"/":"홈", "/blog/":"블로그", "/projects/":"프로젝트", "/guestbook/":"방명록"};
+  export let pages:Record<string,string>;
   const time = new Intl.DateTimeFormat("ko-KR",{hour:"2-digit", minute:"2-digit", second:"2-digit", hourCycle:"h23"});
   const date = new Intl.DateTimeFormat("ko-KR",{year:"numeric", month:"2-digit", day:"2-digit"});
   function path(value?:string) {

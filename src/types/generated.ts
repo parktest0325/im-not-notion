@@ -70,6 +70,12 @@ export interface ConflictItem {
 	size: number;
 }
 
+export interface ContentSection {
+	id: string;
+	label: string;
+	folder: string;
+}
+
 export interface DownloadItem {
 	path: string;
 	filename: string;
@@ -118,6 +124,7 @@ export enum ImageSyntax {
 }
 
 export interface WorkspaceCapabilities {
+	content_sections?: ContentSection[];
 	section_index?: string;
 	hidden_dir?: string;
 	metadata_visibility: boolean;

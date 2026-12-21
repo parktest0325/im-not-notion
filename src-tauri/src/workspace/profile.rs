@@ -29,7 +29,7 @@ pub(super) enum ImageLayout {
 }
 
 pub(super) struct Layout {
-    pub engine: &'static dyn BlogEngine,
+    pub engine: Box<dyn BlogEngine>,
     pub content: String,
     pub config: Option<String>,
     pub site_url: Option<String>,
@@ -47,7 +47,7 @@ fn read_dir(raw: &str) -> Result<String> {
 impl Layout {
     fn plain() -> Self {
         Self {
-            engine: &markdown::MarkdownEngine,
+            engine: Box::new(markdown::MarkdownEngine),
             content: String::new(),
             config: None,
             site_url: None,
@@ -174,11 +174,23 @@ pub enum ImageSyntax {
     Fragment,
 }
 
+// B156. Only expose the ordered menu and relative roots to the editor.
+// The empty folder owns any content outside the named roots.
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ContentSection {
+    pub id: String,
+    pub label: String,
+    pub folder: String,
+}
+
 // CMS-21. Capabilities are resolved once, never accepted from a command payload.
 // A section index and a hidden directory carry the actual name used by the tree.
 #[typeshare]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct WorkspaceCapabilities {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content_sections: Option<Vec<ContentSection>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub section_index: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -215,8 +227,8 @@ impl Layout {
     }
 }
 
-// Engine-specific rules are stateless. Configuration, storage and caches are per workspace.
-pub(super) trait BlogEngine: Sync {
+// B156. The selected engine owns immutable, site-specific routing rules.
+pub(super) trait BlogEngine: Send + Sync {
     fn profile(&self) -> WorkspaceProfile;
     fn draft(&self, path: &str, title: &str) -> Result<String>;
 
@@ -234,6 +246,9 @@ pub(super) trait BlogEngine: Sync {
     }
     fn alternative(&self, _path: &str) -> Option<String> {
         None
+    }
+    fn validate_directory_change(&self, _path: &str) -> Result<()> {
+        Ok(())
     }
     fn validate_move(&self, _from: &str, _to: &str) -> Result<()> {
         Ok(())

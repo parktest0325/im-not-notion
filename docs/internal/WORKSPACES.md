@@ -90,7 +90,7 @@
 
 1. [open_server](../../src-tauri/src/services/workspace_service.rs)가 연결 설정에서 루트와 저장소를 고른다. [Layout](../../src-tauri/src/workspace/profile.rs)은 [Markdown](../../src-tauri/src/workspace/profile/markdown.rs), [Hugo](../../src-tauri/src/workspace/profile/hugo.rs), [innk](../../src-tauri/src/workspace/profile/innk.rs) 중 하나의 `BlogEngine`을 보관한다. `WorkspaceProfile`은 연결 선택과 표시용이다. 초안, 필드, URL, 이동 제한과 저장 검사는 해당 구현에 위임한다.
 2. [Store](../../src-tauri/src/workspace/store.rs)는 경로와 파일 종류, 생성·교체 조건을 공통으로 확인한다. `Storage`의 [LocalStorage](../../src-tauri/src/workspace/store/local.rs)와 [SftpStorage](../../src-tauri/src/workspace/store/sftp.rs)가 실제 파일 작업을 수행한다. `Store::confirmed`와 `Store::update`는 B53의 선택적 에이전트가 있을 때 해시와 패치를 사용한다. 에이전트가 없어도 동일한 글 규칙이 적용된다.
-3. `Layout::capabilities`가 엔진 설정과 실제 접속 방식을 합친다. [세션](../../src/workspace/session.ts)은 `site.capabilities`와 작업 ID를 공유한다. [속성 양식](../../src/workspace/frontmatter.ts)은 `workspace_read`가 반환한 `fields`에서 표시 순서와 입력 방식을 정한다. Hugo의 `timestamp`와 innk의 `date`는 원문의 같은 `date` 키를 쓴다. innk 프로젝트는 카테고리·시리즈 필드를 받지 않는다. 일반 Markdown에는 양식이 없다.
+3. `Layout::capabilities`가 엔진 설정과 실제 접속 방식을 합친다. [세션](../../src/workspace/session.ts)은 `site.capabilities`와 작업 ID를 공유한다. [속성 양식](../../src/workspace/frontmatter.ts)은 `workspace_read`가 반환한 `fields`에서 표시 순서와 입력 방식을 정한다. Hugo의 `timestamp`와 innk의 `date`는 원문의 같은 `date` 키를 쓴다. innk의 추가 영역은 카테고리·시리즈 필드를 받지 않는다. 일반 Markdown에는 양식이 없다.
 4. [workspaceApi](../../src/workspace/api.ts)는 목록·생성·이동·삭제를 같은 명령으로 요청한다. [with_tree](../../src-tauri/src/services/tree_service.rs)는 `section_index`를 기준으로 `Folders` 또는 `Sections`를 선택한다. 폴더 생성과 글 생성의 차이는 `directory`로 전달한다. 반환받은 실제 경로를 기준으로 트리와 탭을 갱신한다.
 5. [serverTools](../../src/workspace/serverTools.ts)는 작업 ID를 보관한다. [with_tool](../../src-tauri/src/commands/workspace_command.rs)이 현재 ID와 기능을 작업 잠금 안에서 확인한다. SSH의 터미널·원격 탐색기·플러그인·예약과 지원하는 innk·Hugo의 재시작은 각각 독립된 플래그다. 플러그인의 질문에는 질문 ID로 별도 응답한다. 터미널을 닫고 다시 열 때 시작·종료 순서를 유지하고 [이전 창의 이벤트](../../src/sidebar/TerminalPane.svelte)를 무시한다. [PTY 서비스](../../src-tauri/src/services/pty_service.rs)는 입력과 종료 대상의 작업 ID를 대조한다. 연결을 닫으면 해당 터미널과 SSH 세션을 정리하고 [재시작 상태 확인](../../src/sidebar/RebootPopup.svelte)의 타이머도 취소한다.
 
@@ -141,7 +141,7 @@
 - 저장 요청은 원문 버전과 변경 구간을 전달한다. 일반 SFTP와 로컬에서는 캐시로 편집본을 재구성한 뒤 임시 파일을 완성하고 기존 원문과 다시 비교한다. 로컬에서는 파일 교체를 사용한다. 기존 위치 덮어쓰기를 지원하지 않는 SFTP v3에서는 기존 파일을 임시 보관하고 새 파일을 놓는다. 교체가 실패하면 원본을 복구한다. 이 과정은 여러 번의 원격 요청을 포함하며 서버 간 분산 잠금을 제공하지 않는다.
 - 저장 중 추가로 입력한 글자는 저장 응답으로 덮지 않는다. 원격 파일의 동시 변경이나 삭제는 충돌로 분류하고 자동 저장을 중단한다. 통신 오류와 검증 실패는 별도로 표시한다.
 - `Layout`은 사이트를 열 때 한 가지 `ImageLayout`을 정한다. Markdown·innk는 `Adjacent`, 로컬 Hugo는 `HugoStatic`, 기존 서버 설정으로 연 Hugo는 `HugoSections`를 사용한다. `attach`와 `image`가 `image_file`에서 같은 저장 위치를 구한다. 확장자와 미리보기 형식은 `image_format`에서 함께 정한다. 링크에 들어가는 경로만 인코딩하며 파일명은 원래 문자를 유지한다.
-- 글을 이동할 때 `foo.md`와 `foo/index.md`의 URL 충돌, 기존 파일이나 첨부 폴더, 프로젝트와 일반 글의 구분을 확인한다. 단일 글의 전용 첨부 폴더에 다른 글이 없는지 `check_articles`로 확인한 뒤 함께 옮긴다. `change_links`가 Markdown 파서의 실제 링크와 참조 정의 위치만 바꾼다. 코드 예제, YAML, 너비 속성과 줄바꿈을 보존한다. 오류가 나면 원래 위치로 돌아가며 복구할 수 없으면 오류를 보고한다. `index.md` 묶음은 다른 글을 포함하지 않은 경우에 폴더 단위로 이동한다.
+- 글을 이동할 때 `foo.md`와 `foo/index.md`의 URL 충돌, 기존 파일이나 첨부 폴더, 콘텐츠 영역의 경계를 확인한다. 단일 글의 전용 첨부 폴더에 다른 글이 없는지 `check_articles`로 확인한 뒤 함께 옮긴다. `change_links`가 Markdown 파서의 실제 링크와 참조 정의 위치만 바꾼다. 코드 예제, YAML, 너비 속성과 줄바꿈을 보존한다. 오류가 나면 원래 위치로 돌아가며 복구할 수 없으면 오류를 보고한다. `index.md` 묶음은 다른 글을 포함하지 않은 경우에 폴더 단위로 이동한다.
 - 등록된 Hugo는 기존 폴더 생성, 숨김, 이동과 [파일 서비스](../../src-tauri/src/services/file_service.rs)의 `after_manual_save`를 유지한다. 붙여넣기와 수동 저장은 [sync_images](../../src-tauri/src/services/file_service/images.rs)를 공유한다. 자동 저장은 이 후처리와 훅을 건너뛴다. [글 이동과 복구](MOVE_CONTENT_OPTIMIZATION.md)는 원래 경로와 섹션이 생략된 이전 경로를 한 번에 갱신한다. 이동 중 여러 글을 고치는 작업은 `write_checked`와 기존 복구 절차를 사용한다. 수동 저장 중 생성된 이미지 참조는 `save_edits`로 수정한다. 로컬 Hugo와 innk에서는 이 경로를 사용하지 않는다.
 
 ## 검증
@@ -328,10 +328,19 @@ Windows MSVC 빌드에서 [Cargo 설정](../../.cargo/config.toml)이 libssh2의
 
 ## CMS-53 · B92 프로젝트와 B93 댓글·방명록
 
-[탐색기](../../src/workspace/contentTree.ts)의 sectionOf가 innk에서만 projects 경로를 나눕니다. [관리 탭](../../src/community/CommunityPanel.svelte)은 작업 ID와 작업 종류를 서버에 전달합니다. [manage](../../src-tauri/src/services/community.py)는 현재 사이트와 관리 서버의 DB가 일치할 때만 기존 관리 폼을 호출합니다. [Windows 검증](../../tests/windows_community.py)은 임시 DB로 삭제, 취소, 계정 차단과 해제를 확인합니다.
+[탐색기](../../src/workspace/contentTree.ts)의 `sectionOf`가 기본 구성에서 `projects` 경로를 분리합니다. [관리 탭](../../src/community/CommunityPanel.svelte)은 작업 ID와 작업 종류를 서버에 전달합니다. [manage](../../src-tauri/src/services/community.py)는 현재 사이트와 관리 서버의 DB가 일치할 때만 기존 관리 폼을 호출합니다. [Windows 검증](../../tests/windows_community.py)은 임시 DB로 삭제, 취소, 계정 차단과 해제를 확인합니다.
 
 ## B155 · 알림에 접속 IP와 추정 지역 표시
 
 [알림 편집기](../../src/notifications/NotificationPanel.svelte)는 `defaults.supports_ip`와 `defaults.supports_location`에 따라 두 항목을 따로 표시합니다. `location_mode`가 `off`, `local`, `aggregate`이면 서버가 지역을 확인할 수 없는 경우를 안내합니다. [draft · preview](../../src/notifications/model.ts)는 지원하지 않는 옵션을 전송하지 않고 예시 값에서 꺼진 항목을 비웁니다. `{{ip}}`와 `{{location}}`, `{{country}}`, `{{region}}`, `{{city}}`를 문구와 JSON 값에 배치합니다. 지역 변수 하나를 넣으면 전체 지역 자동 추가를 생략합니다. [서버](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b155.md)가 통계용 지역 조회 한 번으로 채널별 발송과 방문 기록을 처리합니다.
 
 [양식 테스트](../../tests/notifications.test.mjs)와 [Windows 실앱 테스트](../../tests/windows_notifications.py)는 두 항목의 조합, JSON에 넣은 단위, 누락 경고와 재저장을 검증합니다.
+
+## B156 · 사이트 설정에 따른 콘텐츠 영역
+
+1. [Layout::resolve](../../src-tauri/src/workspace/profile.rs)가 기존 TOML을 읽습니다. [sections::read](../../src-tauri/src/workspace/profile/innk/sections.rs)가 최상위 `sections`를 검증합니다. 항목별 ID·표시 이름·콘텐츠 상대 경로만 `WorkspaceCapabilities.content_sections`에 보냅니다. TOML 원문이나 파싱 오류의 원문은 화면에 포함하지 않습니다.
+2. 연결별 `Box<dyn BlogEngine>`이 경로 규칙을 보관합니다. [InnkEngine::section](../../src-tauri/src/workspace/profile/innk.rs)은 첫 경로 요소와 영역 이름을 정확히 비교합니다. `fields`, `page_path`, `validate_path`, `validate_move`와 `validate_directory_change`에서 같은 정의를 사용합니다. 기존 [위치별 첨부 이동](../../src-tauri/src/workspace/move_post.rs) 규칙을 유지합니다.
+3. [createContentTree](../../src/workspace/contentTree.ts)는 조회한 루트를 폴더별로 한 번 분리합니다. `folder = ""`가 나머지 항목을 받고 폴더가 없어도 제목을 표시합니다. `hasSectionIndex`는 Hugo의 `_index.md` 처리, `grouped`는 서버가 준 영역 표시를 담당합니다. `showSection`은 선택한 영역을 기록합니다. `load`는 캐시를 비운 후에도 다른 영역의 하위 폴더를 재조회하지 않고 펼침 상태를 보존합니다. [탐색기](../../src/sidebar/FileControlSection.svelte)와 [경로 입력](../../src/workspace/PathDialog.svelte)이 `sectionOf`를 공유합니다. 일괄 이동 전에 선택한 경로 전체를 검사합니다.
+4. [VisitorPanel](../../src/visits/VisitorPanel.svelte)이 목록 주소와 표시 이름을 매핑합니다. [누적 통계](../../src-tauri/src/services/visitor_report.py)는 기존 기록에 제목과 경로가 필요할 때 전달받은 폴더 목록을 사용합니다. 과거 방문 로그의 경로는 변경하지 않습니다.
+
+[워크스페이스 검사](../../src-tauri/tests/workspace.rs), [탐색기 검사](../../tests/content-tree.test.mjs), [실제 서버와 렌더링](../../src-tauri/tests/render_sites.rs), [Windows 로컬·SSH](../../tests/windows_sections.py), [사이트 보기와 활동 기록](../../tests/windows_activity.py)에서 검증합니다.

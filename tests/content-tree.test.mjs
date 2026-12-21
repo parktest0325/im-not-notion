@@ -371,3 +371,56 @@ test("B90 partial deletion closes only completed tabs and reports the failed pat
   assert.equal(get(busy), false);
   assert.equal(get(tree.progress), "");
 });
+
+test("B156 configured roots retain their order, labels and real paths with lazy loads", async () => {
+  const { tree, calls } = fixture({ content_sections: [
+    { id:"empty", folder:"empty", label:"준비 중" },
+    { id:"blog", folder:"", label:"기술 일지" },
+    { id:"notes", folder:"notes", label:"연구 기록" },
+  ]});
+  await tree.refreshList();
+  const nodes = () => get(tree.directoryStructure);
+  assert.deepEqual(nodes().map(root => tree.label(root.name)), ["준비 중", "기술 일지", "연구 기록"]);
+  assert.deepEqual(nodes().map(root => root.children.map(child => child.name)), [[], ["post.md"], []]);
+  assert.equal(tree.sectionOf("/notes/part/test.md"), "notes");
+  assert.equal(tree.sectionOf("/other/notes/test.md"), "");
+  assert.equal(tree.sectionOf("/notes-extra"), "");
+  assert.equal(tree.sectionOf("/projects/old.md"), "");
+  assert.equal(tree.createLabel("notes"), "새 연구 기록");
+  assert.equal(tree.createLabel(""), "새 글");
+  await tree.refreshList(false, true, "empty");
+  assert.deepEqual(calls, [["list", ""]]);
+  await tree.refreshList(false, true, "notes");
+  assert.deepEqual(calls, [["list", ""], ["list", "notes"], ["list", "notes/part"]]);
+  assert.equal(nodes()[2].children[0].children[0].name, "test.md");
+  tree.expandAll("/", false);
+  assert.ok(get(tree.expanded).has("/notes/part"));
+  tree.expandAll("/notes", false);
+  assert.deepEqual([...get(tree.expanded)], ["/notes"]);
+  await assert.rejects(tree.move("/notes/part", "/empty/part"), /같은 콘텐츠 영역/);
+  await assert.rejects(tree.batch(["/notes/part", "/post.md"], "/notes"), /같은 콘텐츠 영역/);
+  assert.ok(!calls.some(([op]) => op !== "list"));
+  tree.dispose();
+});
+
+test("B156 refresh reads the root and only the selected section, preserving expansion", async () => {
+  const {tree, calls} = fixture({content_sections:[
+    {id:"blog", label:"글", folder:""}, {id:"notes", label:"연구", folder:"notes"},
+    {id:"talks", label:"발표", folder:"talks"},
+  ]});
+  await tree.refreshList();
+  await tree.showSection("notes");
+  await tree.refreshList(false, true, "notes");
+  assert.deepEqual(calls, [["list", ""], ["list", "notes"], ["list", "notes/part"]]);
+  calls.length = 0;
+  await tree.showSection("");
+  await tree.refreshList();
+  assert.deepEqual(calls, [["list", ""]]);
+  await tree.showSection("talks");
+  assert.deepEqual(calls, [["list", ""]]);
+  assert.ok(get(tree.expanded).has("/notes/part"));
+  await tree.showSection("notes");
+  assert.deepEqual(calls, [["list", ""], ["list", "notes"], ["list", "notes/part"]]);
+  assert.equal(get(tree.directoryStructure)[1].children[0].children[0].name, "test.md");
+  tree.dispose();
+});

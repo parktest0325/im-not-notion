@@ -867,7 +867,9 @@ fn b53_edits_generated_metadata_and_deleted_parent() {
 // layouts share the same disk backend. Never leak a site config to the editor.
 #[test]
 fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::Result<()> {
-    use im_not_notion::workspace::{ImageSyntax, PostField::*, WorkspaceCapabilities};
+    use im_not_notion::workspace::{
+        ContentSection, ImageSyntax, PostField::*, WorkspaceCapabilities,
+    };
     let (root, innk) = site();
     fs::write(root.path().join("hugo.toml"), "contentDir = 'articles'\n")?;
     let hugo = Workspace::discover(Store::local(root.path())?, Some("hugo.toml"))?;
@@ -908,6 +910,18 @@ fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::
     assert_eq!(
         innk.info.capabilities,
         WorkspaceCapabilities {
+            content_sections: Some(vec![
+                ContentSection {
+                    id: "blog".into(),
+                    label: "블로그".into(),
+                    folder: String::new()
+                },
+                ContentSection {
+                    id: "projects".into(),
+                    label: "프로젝트".into(),
+                    folder: "projects".into()
+                },
+            ]),
             plugins: true,
             metadata_visibility: true,
             visitor_stats: true,
@@ -1155,5 +1169,139 @@ fn b94_project_assets() -> anyhow::Result<()> {
     assert!(moved.text.contains(id));
     assert!(dir.join(link.replace("v3", "v4")).is_file());
     assert_eq!(fs::read(dir.join("demo.v2.assets/existing.png"))?, IMG);
+    Ok(())
+}
+
+// B156. Site-specific menu order, URLs, metadata and destructive operations
+// must agree without changing the content of another opened workspace.
+#[test]
+fn b156_workspace_roots() -> anyhow::Result<()> {
+    use im_not_notion::workspace::PostField;
+    let (root, original) = site();
+    let config = root.path().join("config.toml");
+    let open = || Workspace::open(Store::local(root.path())?, Innk, None);
+    fs::write(
+        &config,
+        r#"
+        content_dir = "articles"
+        base_url = "https://example.org"
+        sections = [
+            { id = "research", label = " 연구 기록 ", heading = "연구 목록", layout = "list" },
+            { id = "blog", label = "기술 일지" },
+            { id = "art-2", label = "작품", layout = "cards" },
+        ]
+    "#,
+    )?;
+    let workspace = open()?;
+    let menu = workspace
+        .info
+        .capabilities
+        .content_sections
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        menu.iter()
+            .map(|s| (s.folder.as_str(), s.label.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("research", "연구 기록"),
+            ("", "기술 일지"),
+            ("art-2", "작품")
+        ]
+    );
+    assert!(!root.path().join("articles/research").exists());
+    assert!(!serde_json::to_string(&workspace.info)?.contains("연구 목록"));
+    for (name, route) in [
+        ("project/demo.md", "blog/project/demo/"),
+        ("projects/demo.md", "blog/projects/demo/"),
+        ("notes/research/demo.md", "blog/notes/research/demo/"),
+        ("research-old/demo.md", "blog/research-old/demo/"),
+        ("research/topic/index.md", "research/topic/"),
+        ("art-2/work.md", "art-2/work/"),
+    ] {
+        let item = workspace.create(name, "메뉴 테스트")?;
+        assert_eq!(item.page_url, Some(format!("https://example.org/{route}")));
+        assert_eq!(
+            item.fields.contains(&PostField::Category),
+            route.starts_with("blog/")
+        );
+        assert_eq!(
+            item.fields.contains(&PostField::Series),
+            route.starts_with("blog/")
+        );
+    }
+    assert!(original
+        .read("research/topic/index.md")?
+        .fields
+        .contains(&PostField::Category));
+    for reserved in [
+        "research/index.md",
+        "research.md",
+        "art-2.md",
+        "guestbook.md",
+    ] {
+        assert!(workspace.create(reserved, "Blocked").is_err());
+    }
+    let doc = workspace.create("research/photo.md", "사진")?;
+    let image = workspace.attach(&doc.path, &doc.revision, IMG)?;
+    for invalid in ["other.md", "art-2/photo.md"] {
+        assert!(workspace
+            .move_post(&doc.path, &doc.revision, invalid)
+            .is_err());
+    }
+    let moved = workspace.move_post(&doc.path, &doc.revision, "research/inner/photo.md")?;
+    assert_eq!(
+        moved.page_url.as_deref(),
+        Some("https://example.org/research/inner/photo/")
+    );
+    assert_eq!(
+        fs::read(root.path().join("articles/research/inner").join(image))?,
+        IMG
+    );
+    assert!(workspace
+        .move_directory("research/inner", "art-2/inner")
+        .is_err());
+    assert!(workspace.move_directory("research", "changed").is_err());
+    assert!(workspace.remove_entry("research", true, None).is_err());
+    workspace.move_directory("research/inner", "research/new")?;
+    assert_eq!(workspace.read("research/new/photo.md")?.text, doc.text);
+
+    fs::write(
+        &config,
+        "content_dir='articles'\nsections=[{id='lab',label='연구'}]\n",
+    )?;
+    let site = open()?;
+    let menu = site.info.capabilities.content_sections.as_ref().unwrap();
+    assert_eq!(menu[0].id, "blog");
+    assert_eq!(menu[1].folder, "lab");
+    fs::write(&config, "content_dir='articles'\nsections=[]\n")?;
+    assert_eq!(open()?.info.capabilities.content_sections.unwrap().len(), 1);
+    Ok(())
+}
+
+#[test]
+fn b156_invalid_config_does_not_silently_reclassify_content() -> anyhow::Result<()> {
+    let (root, _) = site();
+    for fields in [
+        "{id='lab', label='X'}, {id='lab', label='Y'}",
+        "{id='../x', label='X'}",
+        "{id='assets', label='X'}",
+        "{id='blog', label='X', layout='cards'}",
+        "{id='bad', label='X', layout='blog'}",
+        "{id='bad', label='X', layout='gallery'}",
+        "{id='bad', label='  '}",
+        "{id='bad', label='X', heading=''}",
+        "{id='bad', label='X', extra='DoNotDisplayThis'}",
+    ] {
+        fs::write(
+            root.path().join("config.toml"),
+            format!("content_dir='articles'\nsections=[{fields}]\n"),
+        )?;
+        let error = Workspace::discover(Store::local(root.path())?, None)
+            .err()
+            .expect("invalid sections");
+        assert!(error.to_string().contains("sections"));
+        assert!(!error.to_string().contains("DoNotDisplayThis"));
+    }
     Ok(())
 }

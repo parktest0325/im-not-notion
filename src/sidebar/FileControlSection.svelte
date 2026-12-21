@@ -35,7 +35,6 @@
     }
     $: if (searchView || !visible) resetSelection();
     $: multiple = ($selection?.size ?? 0) > 1;
-    const rootName = tree.label("");
     let dialog: PathDialog;
     let searchSeq = 0;
     let tagsSeq = 0;
@@ -52,14 +51,14 @@
 
     onMount(() => { refreshList(); });
 
-    // B92. Fetch the projects folder lazily and keep the real /projects paths.
-    $: if (tree.splitProjects && activeSection === "projects") tree.expand("/projects", true);
-    $: if (tree.splitProjects && $relativeFilePath) activeSection = tree.sectionOf($relativeFilePath);
+    // B156. Load a configured root only when the user opens it.
+    $: if (tree.grouped) void tree.showSection(activeSection);
+    $: if (tree.grouped && $relativeFilePath) activeSection = tree.sectionOf($relativeFilePath);
 
     // 최초 로드 시에만 첫 번째 섹션 활성화
     $: {
         if ($directoryStructure.length > 0 && !initialized) {
-            activeSection = $directoryStructure[0].name;
+            activeSection = tree.grouped && $relativeFilePath ? tree.sectionOf($relativeFilePath) : $directoryStructure[0].name;
             initialized = true;
         }
     }
@@ -168,7 +167,7 @@
 
     async function create(dir: string, createType: "File" | "Directory") {
         if (!canChange()) return;
-        if (!tree.sections) {
+        if (!tree.hasSectionIndex) {
             await dialog.promptPath(createType === "Directory" ? "directory" : "file", dir);
             return;
         }
@@ -245,8 +244,6 @@
     const releaseMoveHandler = registerMoveHandler(async (items, dstDir) => {
         if (items.every(path => parentPath(path) === dstDir) || !canChange()) return;
         try {
-            if (tree.splitProjects && items.some(path => tree.sectionOf(path) !== tree.sectionOf(dstDir)))
-                throw new Error("글과 프로젝트 사이에는 이동할 수 없습니다.");
             if (items.length > 1) {
                 const count = await tree.batch(items, dstDir);
                 resetSelection();
@@ -301,7 +298,7 @@
         if (!path) return;
         activeSection = tree.sectionOf(path);
         tree.reveal(path);
-        if (!tree.sections) await refreshList(false);
+        if (!tree.hasSectionIndex) await refreshList(false);
         await tick();
         if (visible && !searchView && path === $relativeFilePath) {
             browserPanel?.querySelector(".tree-row.selected")?.scrollIntoView({block: "nearest"});
@@ -498,8 +495,8 @@
             {#if $progress}<div role="status" class="search-status">{$progress}</div>{/if}
             {#if $loading && !displayStructure.length}<p class="search-status">목록을 읽는 중…</p>{/if}
             {#each displayStructure as section (section.name)}
-                {@const project = tree.splitProjects && section.name === "projects"}
-                {@const prefix = project ? "프로젝트 " : ""}
+                {@const prefix = tree.grouped && section.name ? tree.label(section.name) + " " : ""}
+                {@const createTitle = tree.createLabel(section.name)}
                 <div class="section-header" role="group"
                     data-drop-dir={`/${section.name}`}
                     class:drag-over-section={$dropTargetPath === `/${section.name}`}
@@ -513,7 +510,7 @@
                         <button class="section-action-btn" on:click={() => refreshList()} title="목록 새로고침" aria-label={prefix + "목록 새로고침"}>
                             <RefreshCw size={14}/>
                         </button>
-                        {#if !tree.sections && (!tree.splitProjects || activeSection === section.name)}
+                        {#if !tree.hasSectionIndex && (!tree.grouped || activeSection === section.name)}
                             <button class="section-action-btn" title="이동·이름 변경" aria-label="이동·이름 변경"
                                 disabled={!$current && !$selection?.size} on:click|stopPropagation={moveFromToolbar}>
                                 <FolderInput size={13}/>
@@ -522,7 +519,7 @@
                         <button
                             class="section-action-btn"
                             on:click|stopPropagation={() => createInSection(section.name, "File")}
-                            title={project ? "새 프로젝트" : "새 글"} aria-label={project ? "새 프로젝트" : "새 글"}
+                            title={createTitle} aria-label={createTitle}
                         >
                             <FilePlus size={15}/>
                         </button>
@@ -585,7 +582,7 @@
         <!-- 대상 항목 표시 -->
         <div class="menu-header" title={$treeContextMenu.path}>
             <svelte:component this={$treeContextMenu.isSection ? FolderOpen : $treeContextMenu.isDir ? Folder : File} size={14}/>
-            <span>{multiple && !$treeContextMenu.isSection ? $selection?.size + "개 항목" : $treeContextMenu.path.split("/").pop() || rootName}</span>
+            <span>{multiple && !$treeContextMenu.isSection ? $selection?.size + "개 항목" : $treeContextMenu.isSection ? tree.label(tree.sectionOf($treeContextMenu.path)) : $treeContextMenu.path.split("/").pop()}</span>
         </div>
         <div class="border-t modal-divider"></div>
         {#if $treeContextMenu.isSection}
@@ -594,12 +591,12 @@
             </button>
         {/if}
         {#if $treeContextMenu.isDir && (!multiple || $treeContextMenu.isSection)}
-            <button class="btn-plain hover-surface" on:click={() => menuCreate("File")}>{tree.splitProjects && tree.sectionOf($treeContextMenu.path) ? "새 프로젝트" : "새 글"}</button>
+            <button class="btn-plain hover-surface" on:click={() => menuCreate("File")}>{tree.createLabel(tree.sectionOf($treeContextMenu.path))}</button>
             <button class="btn-plain hover-surface" on:click={() => menuCreate("Directory")}>새 폴더</button>
         {/if}
         {#if !$treeContextMenu.isSection}
             {#if $treeContextMenu.isDir}<div class="border-t modal-divider"></div>{/if}
-            {#if !tree.sections || multiple}
+            {#if !tree.hasSectionIndex || multiple}
                 <button class="btn-plain hover-surface" on:click={menuMove}>경로 이동</button>
             {/if}
             {#if !multiple}<button class="btn-plain hover-surface" on:click={menuRename}>이름 변경</button>{/if}

@@ -13,7 +13,7 @@
   });
   const format = (value?: number) => value?.toLocaleString("ko-KR") ?? "—";
   const localDate = (stamp?: number) => stamp ? clock.format(stamp * 1000) : "—";
-  const pages: Record<string, string> = { "/": "홈", "/blog/": "블로그", "/guestbook/": "방명록", "/projects/": "프로젝트" };
+  export let pages: Record<string, string>;
   function address(value?: string) {
     if (!value) return "";
     try { return decodeURI(value); } catch { return value; }
@@ -34,7 +34,7 @@
 
 <div class="visit-list" class:events={group===Group.Events} bind:this={table}>
   {#if group === Group.Events}
-    <ActivityTable rows={report.rows} {select}/>
+    <ActivityTable rows={report.rows} {pages} {select}/>
   {:else}
   <table>
     <thead>

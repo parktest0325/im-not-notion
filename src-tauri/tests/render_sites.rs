@@ -84,6 +84,13 @@ fn render_sites() -> Result<()> {
             "COMBINED-BODY",
         ),
         ("projects/one.md", "Innk project", "public", "PROJECT-BODY"),
+        // B156. The server's workspace test also verifies this URL over HTTP.
+        (
+            "research/sample/index.md",
+            "Innk research",
+            "public",
+            "RESEARCH-BODY",
+        ),
     ] {
         let page = innk.create(path, title)?;
         let link = innk.attach(path, &page.revision, &png)?;
@@ -100,6 +107,7 @@ fn render_sites() -> Result<()> {
             "unlisted.md" => "blog/unlisted/",
             "combined.md" => "blog/combined/",
             "projects/one.md" => "projects/one/",
+            "research/sample/index.md" => "research/sample/",
             _ => unreachable!(),
         };
         assert_eq!(saved.page_url, Some(format!("http://127.0.0.1/{route}")));

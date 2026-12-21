@@ -12,6 +12,9 @@
   import VisitTable from "./VisitTable.svelte";
 
   const { tools, site } = session();
+  // B156. The same section names appear in the editor and activity history.
+  const pages: Record<string, string> = { "/": "홈", "/guestbook/": "방명록" };
+  for (const section of site.capabilities.content_sections ?? []) pages["/" + section.id + "/"] = section.label;
   const groups = [
     { group: Group.Events, label: "방문 기록" },
     { group: Group.Addresses, label: "IP별" },
@@ -199,7 +202,7 @@
             {#if query.path}<button on:click={() => change({path:undefined})}>{query.path}<X size={13}/></button>{/if}
           </div>
         {/if}
-        <VisitTable {query} {report} {select} turn={page => load({...query, page}, true)}/>
+        <VisitTable {pages} {query} {report} {select} turn={page => load({...query, page}, true)}/>
         <details>
           <summary>집계 기준과 유입 경로 안내</summary>
           <ul>

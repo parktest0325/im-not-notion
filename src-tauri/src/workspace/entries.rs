@@ -76,6 +76,7 @@ impl Workspace {
     fn check_directory(&self, path: &str) -> Result<()> {
         ensure!(!self.uses_sections(), "등록된 Hugo 섹션 작업을 사용하세요.");
         self.engine.path(path, true)?;
+        self.engine.validate_directory_change(path)?;
         if matches!(self.images, ImageLayout::Adjacent) {
             ensure!(
                 !path.split('/').any(|part| part.ends_with(".assets"))

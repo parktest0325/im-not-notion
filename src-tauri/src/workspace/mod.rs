@@ -23,7 +23,7 @@ use typeshare::typeshare;
 use uuid::Uuid;
 
 pub use profile::{
-    hugo_image_dir, ImageSyntax, PostField, WorkspaceCapabilities, WorkspaceProfile,
+    hugo_image_dir, ContentSection, ImageSyntax, PostField, WorkspaceCapabilities, WorkspaceProfile,
 };
 pub use search::WorkspaceMatch;
 pub use store::Store;
@@ -100,7 +100,7 @@ pub struct Workspace {
     pub info: WorkspaceInfo,
     store: Store,
     images: ImageLayout,
-    engine: &'static dyn BlogEngine,
+    engine: Box<dyn BlogEngine>,
     cache: Mutex<cache::Cache>,
     // B88. Scope uncommitted uploads and undo history to this connection.
     attachments: Mutex<assets::Attachments>,

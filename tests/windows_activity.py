@@ -30,6 +30,7 @@ def configure(folder, web, admin, themes):
         f'listen="127.0.0.1:{web}"\nmanagement_port={admin}\nsite_title="INN Test"\n'
         f'theme="default"\ncontent_dir="content"\nbase_url="{base}"\n'
         'database="data/blog.sqlite3"\nvisit_details=true\n'
+        'sections=[{id="research",label="연구 기록",layout="list"}]\n'
         'post_password_hash="$argon2id$v=19$m=19456,t=2,p=1$PD97QhT0/X6NCKBEVUYavQ$GXOYSg9ojyauhQAOhSf/oHXU+Ce+Mxf4ntvT9gUf9Ro"\n'
         '[features]\nvisits=true\ncomments=false\nguestbook=false\n', encoding="utf8")
     for n, (name, title, scope, lock) in enumerate([
@@ -40,6 +41,9 @@ def configure(folder, web, admin, themes):
         (root / ("content/" + name + ".md")).write_text(
             f"---\nid: 10000000-0000-4000-8000-00000000000{n}\nvisibility: {scope}\n"
             f"protected: {lock}\ntitle: {title}\n---\nBody {name}", encoding="utf8")
+    (root / "content/research").mkdir()
+    (root / "content/research/first.md").write_text(
+        "---\ntitle: 네트워크 실험\nvisibility: public\n---\nTest B156", encoding="utf8")
     (root / "data").mkdir(exist_ok=True)
     return root, base
 
@@ -174,6 +178,17 @@ def exercise(ui, tab, root, base, screenshots):
     capture("b152-rules")
     assert not (root / "data/notifications.json").exists()
     assert not list((root / "data").glob(".innk-*.tmp"))
+    # B156. A configured section uses the same authenticated opening path as blog posts.
+    ui.button("연구 기록").click()
+    visit(ui, tab, base, "research/first", "/research/first/")
+    expect(tab.locator("body")).to_contain_text("Test B156")
+    assert tab.goto(base + "/research/").status == 200
+    with closing(sqlite3.connect(root / "data/blog.sqlite3")) as db:
+        assert db.execute("SELECT source_kind FROM visit_log WHERE path='/research/first/'").fetchone() == ("inn",)
+    ui.button("방문 통계").click()
+    expect(panel).to_be_visible()
+    button("필터 초기화").click()
+    expect(table).to_contain_text("연구 기록")
     assert not errors, errors
 
 

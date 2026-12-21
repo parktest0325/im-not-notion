@@ -173,7 +173,7 @@ def check(ui, folder, port, legacy_port, remote, legacy):
     ui.item("entry.md").click()
     properties(ui, "post")
     check_tool_markers(ui)
-    ui.item("projects").click()
+    ui.button("프로젝트").click()
     ui.item("projects/tool.md").click()
     properties(ui, "project")
     ui.choose("Hugo")

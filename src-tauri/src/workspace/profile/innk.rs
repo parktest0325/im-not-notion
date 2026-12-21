@@ -1,7 +1,8 @@
 //! CMS-06, B43. Keep innk-specific defaults and invariants beside one another.
+mod sections;
 use super::{
-    assets, read_dir, split, yaml_title_date, BlogEngine, Layout, PostField, WorkspaceCapabilities,
-    WorkspaceProfile,
+    assets, read_dir, split, yaml_title_date, BlogEngine, ContentSection, Layout, PostField,
+    WorkspaceCapabilities, WorkspaceProfile,
 };
 use anyhow::{bail, ensure, Context, Result};
 use argon2::{
@@ -33,7 +34,9 @@ pub(super) fn layout(path: &str, table: &toml::Table) -> Result<Layout> {
         None => false,
     };
     Ok(Layout {
-        engine: &InnkEngine,
+        engine: Box::new(InnkEngine {
+            sections: sections::read(table)?,
+        }),
         content: read_dir(content)?,
         shared,
         config: Some(path.to_string()),
@@ -46,7 +49,23 @@ pub(super) fn layout(path: &str, table: &toml::Table) -> Result<Layout> {
 }
 
 // B54. File, project and publication conventions belong to the engine.
-struct InnkEngine;
+struct InnkEngine {
+    sections: Vec<ContentSection>,
+}
+
+impl InnkEngine {
+    fn is_root(&self, path: &str) -> bool {
+        !path.is_empty() && self.sections.iter().any(|s| s.folder == path)
+    }
+
+    // B156. An unregistered first component is an ordinary blog folder.
+    fn section<'a>(&self, path: &'a str) -> &'a str {
+        path.split_once('/')
+            .map(|(root, _)| root)
+            .filter(|root| self.is_root(root))
+            .unwrap_or("")
+    }
+}
 
 impl BlogEngine for InnkEngine {
     fn profile(&self) -> WorkspaceProfile {
@@ -55,6 +74,7 @@ impl BlogEngine for InnkEngine {
 
     fn capabilities(&self) -> WorkspaceCapabilities {
         WorkspaceCapabilities {
+            content_sections: Some(self.sections.clone()),
             image_syntax: super::ImageSyntax::Attributes,
             plugins: true,
             metadata_visibility: true,
@@ -69,7 +89,7 @@ impl BlogEngine for InnkEngine {
     fn fields(&self, path: &str) -> Vec<PostField> {
         use PostField::*;
         let mut fields = vec![Title, Date, Visibility, Protected, Tags, Description];
-        if !project(path) {
+        if self.section(path).is_empty() {
             fields.extend([Category, Series, SeriesOrder]);
         }
         fields.push(Id);
@@ -82,7 +102,11 @@ impl BlogEngine for InnkEngine {
 
     // B48. Keep this in sync with innk's posts::post_path and posts::parse.
     fn page_path(&self, path: &str, _text: &str) -> Option<String> {
-        let prefix = if project(path) { "" } else { "blog/" };
+        let prefix = if self.section(path).is_empty() {
+            "blog/"
+        } else {
+            ""
+        };
         Some(format!(
             "{prefix}{}/",
             crate::workspace::links::encode_path(slug(path))
@@ -105,7 +129,7 @@ impl BlogEngine for InnkEngine {
         );
         if !folder {
             ensure!(
-                !matches!(slug(path), "blog" | "projects" | "guestbook"),
+                !matches!(slug(path), "blog" | "guestbook") && !self.is_root(slug(path)),
                 "예약된 메뉴 주소입니다."
             );
         }
@@ -121,14 +145,18 @@ impl BlogEngine for InnkEngine {
         })
     }
 
+    fn validate_directory_change(&self, path: &str) -> Result<()> {
+        ensure!(
+            !self.is_root(path),
+            "콘텐츠 영역의 최상위 폴더는 변경할 수 없습니다."
+        );
+        Ok(())
+    }
+
     fn validate_move(&self, from: &str, to: &str) -> Result<()> {
         ensure!(
-            from != "projects" && to != "projects",
-            "프로젝트 최상위 폴더는 이동할 수 없습니다."
-        );
-        ensure!(
-            project(from) == project(to),
-            "글과 프로젝트 사이에는 이동할 수 없습니다."
+            self.section(from) == self.section(to),
+            "같은 콘텐츠 영역 안에서만 이동할 수 있습니다."
         );
         Ok(())
     }
@@ -203,10 +231,6 @@ impl BlogEngine for InnkEngine {
 fn hash_valid(raw: &str) -> bool {
     raw.starts_with("$argon2id$")
         && PasswordHash::new(raw).is_ok_and(|phc| phc.salt.is_some() && phc.hash.is_some())
-}
-
-fn project(path: &str) -> bool {
-    path.starts_with("projects/")
 }
 
 fn slug(path: &str) -> &str {
