@@ -29,6 +29,10 @@ def exercise(ui, root, folder, screenshots=None):
     saved = root / "data/notifications.json"
     expect(label("봇 토큰")).to_be_visible(timeout=12000)
     expect(label("알림 사용")).not_to_be_checked()
+    # B151. The live state must stay visible beside Test and Save.
+    hint = panel.locator("#delivery-hint")
+    expect(hint).to_contain_text("테스트만 가능")
+    expect(label("알림 사용")).to_be_in_viewport()
     expect(button("메시지 양식에 글 제목 삽입")).to_be_disabled()
     assert not saved.exists()
     # B155. Check both the automatic footer and manual insertion in Telegram.
@@ -138,6 +142,7 @@ def exercise(ui, root, folder, screenshots=None):
     button("저장").click()
     status = panel.get_by_role("status")
     expect(status).to_contain_text("끈 상태로 저장")
+    expect(hint).to_contain_text("테스트만 가능")
     expect(label("웹훅 주소")).to_have_value("")
     expect(label("Bearer 토큰")).to_have_value("")
     button("알림 새로고침").click()
@@ -149,8 +154,15 @@ def exercise(ui, root, folder, screenshots=None):
     expect(preview).to_contain_text("IP 203.0.113.42")
     assert destination not in panel.inner_html() and token not in panel.inner_html()
     label("알림 사용").check()
+    expect(hint).to_contain_text("아직 꺼져")
+    expect(panel.locator(".toggle")).to_contain_text("켜기 · 저장 필요")
+    assert json.loads(saved.read_text(encoding="utf8"))["channels"][0]["enabled"] is False
     page.keyboard.press("Control+s")
     expect(status).to_contain_text("서버에 적용")
+    expect(hint).to_contain_text("조건에 맞는 새 방문")
+    label("채널 이름").fill("수정 중")
+    expect(hint).to_contain_text("기존 설정")
+    label("채널 이름").fill("글 열람 알림")
     channel, = json.loads(saved.read_text(encoding="utf8"))["channels"]
     assert channel["target"]["url"] == destination and channel["target"]["bearer"] == token
     assert channel["enabled"] and channel["include_title"] is False and channel["include_ip"] is True
@@ -160,6 +172,9 @@ def exercise(ui, root, folder, screenshots=None):
     assert channel["rules"][1] == dict(when="private_read", scope="any", source="not_inn",
                                        client="no_bots", path="/blog/os/")
     label("알림 사용").uncheck()
+    expect(hint).to_contain_text("저장할 때까지 방문 알림이 계속")
+    expect(panel.locator(".toggle")).to_contain_text("끄기 · 저장 필요")
+    assert json.loads(saved.read_text(encoding="utf8"))["channels"][0]["enabled"] is True
     place.uncheck()
     ip.uncheck()
     button("저장").click()
@@ -167,6 +182,11 @@ def exercise(ui, root, folder, screenshots=None):
     channel, = json.loads(saved.read_text(encoding="utf8"))["channels"]
     assert channel["include_ip"] is False and channel["include_location"] is False
     page.set_viewport_size(dict(width=420, height=560))
+    panel.locator(".scroll").evaluate("e => e.scrollTop=e.scrollHeight")
+    expect(label("알림 사용")).to_be_in_viewport()
+    expect(hint).to_be_in_viewport()
+    expect(button("저장")).to_be_in_viewport()
+    expect(hint).to_contain_text("테스트만 가능")
     assert panel.locator(".scroll").evaluate("e => e.scrollWidth <= e.clientWidth")
     button("알림 채널 삭제").click()
     dialog.get_by_role("button", name="채널 삭제").click()

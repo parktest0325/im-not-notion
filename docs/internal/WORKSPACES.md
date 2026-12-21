@@ -224,7 +224,7 @@ python tests/windows_capabilities.py
 
 ## B151 · innk 알림 채널과 본문 양식
 
-[알림 설정 탭](../../src/notifications/NotificationPanel.svelte)은 `notifications` 기능이 있는 innk에서만 열립니다. [draft · preview · validate](../../src/notifications/model.ts)는 서버의 예시 값으로 문구를 한 번만 치환합니다. 저장된 주소와 토큰은 읽지 않습니다. `Ctrl+S`와 저장 버튼은 같은 `submit`을 실행합니다. 테스트는 별도 확인 후 현재 입력을 한 번 전송합니다.
+[알림 설정 탭](../../src/notifications/NotificationPanel.svelte)은 `notifications` 기능이 있는 innk에서만 열립니다. [draft · preview · validate](../../src/notifications/model.ts)는 서버의 예시 값으로 문구를 한 번만 치환합니다. 저장된 주소와 토큰은 읽지 않습니다. `Ctrl+S`와 저장 버튼은 같은 `submit`을 실행합니다. 테스트는 별도 확인 후 현재 입력을 한 번 전송합니다. `deliveryHint`는 응답에서 읽은 `saved.enabled`와 편집 값 `current.enabled`를 구분합니다. 테스트 성공은 채널의 발송 상태를 바꾸지 않습니다.
 
 `notification_settings` 명령은 [notification_service::run](../../src-tauri/src/services/notification_service.rs)과 [manage](../../src-tauri/src/services/owner_request.py)를 통해 사이트 폴더에 일회용 요청을 기록하고 관리 포트에는 ID만 보냅니다. 로컬과 SSH가 같은 요청을 사용합니다. [서버](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b151.md)는 `revision`이 일치할 때만 저장하고 채널 설정에서 비밀값을 제외한 응답을 돌려줍니다. 설정이 충돌하면 서버 값을 다시 읽습니다. 로그인 정보나 메시지 초안을 INN 설정에 저장하지 않습니다.
 

@@ -30,6 +30,13 @@
   $: if ($active === "notifications" && $visitRule && scroll) scroll.scrollTop = 0;
   $: saved = data?.channels.find(c => c.id === current?.id);
   $: dirty = !!current && JSON.stringify(current) !== initial;
+  // B151. Test delivery ignores the switch. Only a saved change affects visits.
+  $: live = saved?.enabled === true;
+  $: deliveryHint = live
+    ? (!current?.enabled ? "저장할 때까지 방문 알림이 계속됩니다."
+      : dirty ? "저장 전에는 기존 설정으로 발송합니다." : "조건에 맞는 새 방문을 알립니다.")
+    : current?.enabled ? "아직 꺼져 있습니다. 저장하면 새 방문부터 알립니다."
+      : "테스트만 가능합니다. 방문 알림을 받으려면 켜고 저장하세요.";
   $: available = current ? examples(current) : [];
   $: if (available.length && !available.includes(event)) event = available[0];
   $: issue = current?.rules && rulesError(current.rules);
@@ -83,7 +90,8 @@
       const result = await tools.notifications(action);
       if (closed) return;
       if ("sent" in result) {
-        notice = "수신처가 테스트 요청을 받았습니다. 설정은 저장하지 않았습니다.";
+        notice = live ? "테스트 전송 성공. 저장된 방문 알림은 그대로입니다."
+          : "테스트 전송 성공. 실제 방문 알림은 꺼져 있습니다.";
         return;
       }
       const id = action.kind === "save" && !current?.id ? result.channels.at(-1)?.id : current?.id;
@@ -183,8 +191,6 @@
             {#if current.target.kind === "telegram"}<Send size={16}/>{:else}<Webhook size={17}/>{/if}
             <h2>{editing ? "새 " : ""}{current.target.kind === "telegram" ? "Telegram" : "HTTPS 웹훅"}</h2>
             {#if dirty}<span class="unsaved">수정됨</span>{/if}
-            <label class="toggle"><input type="checkbox" role="switch" aria-label="알림 사용"
-              bind:checked={current.enabled}/><span>알림 {current.enabled ? "켬" : "끔"}</span></label>
           </div>
           <div class="columns">
             <div class="stack">
@@ -289,16 +295,28 @@
                 </div>
                 {#if sample?.error}<p role="alert">{sample.error}</p>
                 {:else if sample}<pre data-testid="notification-preview">{sample.json ?? sample.text}</pre>{/if}
-                <p>미리보기와 테스트 전송에는 예시 데이터만 사용합니다. INN을 종료해도 서버에서 발송합니다.</p>
+                <p>테스트는 예시 한 건만 보냅니다. 저장된 방문 알림 설정은 바뀌지 않습니다.</p>
               </div>
             </div>
           </div>
         </fieldset>
       </div>
       <footer>
-        {#if error}<span role="alert">{error}</span>
-        {:else if notice}<span class="success" role="status"><Check size={14}/>{notice}</span>
-        {:else if busy}<span role="status">처리 중…</span>{/if}
+        {#if error}<span class="response" role="alert">{error}</span>
+        {:else if notice}<span class="response success" role="status"><Check size={14}/>{notice}</span>
+        {:else if busy}<span class="response" role="status">처리 중…</span>{/if}
+        <div class="delivery" class:paused={!live || !current.enabled}>
+          <label class="toggle">
+            <input type="checkbox" role="switch" aria-label="알림 사용" aria-describedby="delivery-hint"
+              disabled={busy} bind:checked={current.enabled} on:change={() => {notice = error = "";}}/>
+            {#if live !== current.enabled}
+              {current.enabled ? "방문 알림 켜기" : "방문 알림 끄기"} · 저장 필요
+            {:else}
+              방문 알림 {live ? "켬" : "끔"}
+            {/if}
+          </label>
+          <p id="delivery-hint" aria-live="polite">{deliveryHint}</p>
+        </div>
         {#if saved}
           <button class="icon danger" aria-label="알림 채널 삭제" title="채널 삭제" disabled={busy} on:click={remove}><Trash2 size={15}/></button>
         {/if}
@@ -339,10 +357,13 @@
   .channel.add { color:var(--accent-strong); }
   .channel i { width:7px; height:7px; border:1px solid var(--muted-fg); border-radius:100%; }
   .channel i.on { background:var(--success-color); border-color:var(--success-color); }
-  header .icon,.toggle,.actions { margin-left:auto; }
+  header .icon,.actions { margin-left:auto; }
   .title { flex-wrap:wrap; padding:17px 0 15px; }
   .toggle,.check { cursor:pointer; width:fit-content; }
-  .toggle { font-weight:500; gap:7px; }
+  .delivery { display:grid; gap:3px; flex:1 1 240px; min-width:0; }
+  .toggle { font-weight:600; gap:7px; }
+  .delivery.paused .toggle { color:var(--warning-color); }
+  .delivery p { line-height:1.4; word-break:keep-all; }
   .toggle input { appearance:none; margin:0; border-radius:12px; width:29px; height:16px; position:relative;
     border:1px solid var(--muted-fg); background:transparent; cursor:pointer; }
   .toggle input::before { content:""; position:absolute; width:10px; height:10px; background:var(--muted-fg); border-radius:50%; left:2px; top:2px; }
@@ -378,7 +399,7 @@
     overflow:auto; font-size:12px; line-height:1.65; user-select:text; }
   .notice { padding:10px 0; }
   footer { padding:12px 0; flex-wrap:wrap; flex:none; border-top:1px solid var(--border-color); }
-  footer span { flex:1; font-size:12px; min-width:120px; overflow-wrap:anywhere; }
+  .response { flex-basis:100%; min-width:0; font-size:12px; overflow-wrap:anywhere; }
   .actions { flex-wrap:wrap; }
   .action { gap:6px; padding:5px 12px; width:fit-content; border:1px solid var(--input-border); }
   .btn-primary { background:var(--btn-confirm-bg); color:var(--btn-confirm-text); border-color:transparent; }
@@ -389,7 +410,7 @@
   @container (max-width:670px) {
     .columns { grid-template-columns:minmax(0,1fr); }
     .stack { gap:11px; }
-    footer span { flex-basis:100%; }
+    .delivery { flex-basis:100%; }
     header { padding:12px 0 10px; }
     .channel { padding:6px; }
   }
