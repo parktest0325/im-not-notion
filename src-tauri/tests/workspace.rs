@@ -890,12 +890,24 @@ fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::
             Category,
             Series,
             SeriesOrder,
+            CoverImage,
+            Pinned,
             Id
         ]
     );
     assert_eq!(
         project.fields,
-        [Title, Date, Visibility, Protected, Tags, Description, Id]
+        [
+            Title,
+            Date,
+            Visibility,
+            Protected,
+            Tags,
+            Description,
+            CoverImage,
+            Pinned,
+            Id
+        ]
     );
     assert_eq!(page.fields, [Title, Timestamp, Draft, Tags]);
     assert!(note.fields.is_empty());
@@ -1137,6 +1149,40 @@ fn b74_statistics_use_only_the_open_innk_settings() -> anyhow::Result<()> {
     fs::create_dir(root.path().join("content"))?;
     let hugo = Workspace::configured_hugo(Store::local(root.path())?, "hidden", "static")?;
     assert!(hugo.visit_settings().is_err());
+    Ok(())
+}
+
+// B165, B166. A cover follows the article's attachment namespace on rename.
+#[test]
+fn b166_innk_metadata_survives_move() -> anyhow::Result<()> {
+    let (_root, site) = site();
+    let doc = site.create("projects/sample.md", "Example")?;
+    assert!(!doc.text.contains("pinned:") && !doc.text.contains("cover_image:"));
+    let image = site.attach(&doc.path, &doc.revision, IMG)?;
+    let key = image.strip_prefix("sample.assets/").unwrap();
+    let mut text = doc.text.replace(
+        "visibility: draft",
+        &format!("visibility: public\npinned: true\ncover_image: {key}"),
+    );
+    text.push_str(&format!("![Demo]({image})\n"));
+    assert!(site
+        .save(
+            &doc.path,
+            &doc.revision,
+            text.replace("pinned: true", "pinned: invalid")
+        )
+        .is_err());
+    let saved = site.save(&doc.path, &doc.revision, text)?;
+    let moved = site.move_post(&saved.path, &saved.revision, "projects/new.md")?;
+    assert!(moved.text.contains(&format!("cover_image: {key}")));
+    assert!(moved.text.contains(&format!("new.assets/{key}")));
+    assert!(moved.text.contains("pinned: true"));
+    let ordinary = site.save(
+        &moved.path,
+        &moved.revision,
+        moved.text.replace("pinned: true", "pinned: false"),
+    )?;
+    assert!(ordinary.text.contains("pinned: false"));
     Ok(())
 }
 

@@ -446,6 +446,8 @@ export enum PostField {
 	Category = "category",
 	Series = "series",
 	SeriesOrder = "series_order",
+	CoverImage = "cover_image",
+	Pinned = "pinned",
 	Id = "id",
 }
 

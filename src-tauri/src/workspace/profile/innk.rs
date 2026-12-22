@@ -119,7 +119,7 @@ impl BlogEngine for InnkEngine {
             }
             fields.extend([Series, SeriesOrder]);
         }
-        fields.push(Id);
+        fields.extend([CoverImage, Pinned, Id]);
         fields
     }
 
@@ -289,6 +289,10 @@ struct InnkFields {
     series_order: Option<NonZeroU32>,
     description: Option<String>,
     og_image: Option<String>,
+    // B165, B166. Keep the post file authoritative for every innk section.
+    cover_image: Option<String>,
+    #[serde(default)]
+    pinned: bool,
 }
 
 fn non_null<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(

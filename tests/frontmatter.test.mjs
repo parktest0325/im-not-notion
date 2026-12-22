@@ -14,7 +14,7 @@ after(() => vite.close());
 const { fields, header, updateField, valueOf, bodyStart, imageChange, publication, togglePublication, protection, setProtection } = await vite.ssrLoadModule("/src/workspace/frontmatter.ts");
 // B54. Match the field keys sent by the engine integration tests.
 const hugo = ["title", "timestamp", "draft", "tags"];
-const project = ["title", "date", "visibility", "protected", "tags", "description", "id"];
+const project = ["title", "date", "visibility", "protected", "tags", "description", "cover_image", "pinned", "id"];
 const post = [...project, "category", "series", "series_order"];
 const field = (key, profile = "innk") => fields(profile === "hugo" ? hugo : post).find(item => item.key === key);
 const edit = (text, key, value, profile) => updateField(header(text), field(key, profile), value);
@@ -111,7 +111,7 @@ test("unsupported headers and ambiguous YAML values stay in source editing mode"
 });
 
 // B39/B43. A valid innk size belongs to the inline image, never to the next visual row.
-const { inlineImages, imageMarkdown, imageLength } = await vite.ssrLoadModule("/src/content/inlineImages.ts");
+const { inlineImages, imageMarkdown, imageLength, coverOptions } = await vite.ssrLoadModule("/src/content/inlineImages.ts");
 test("preview and editor use the same image ranges without consuming adjoining text", () => {
   const source = '앞 ![A](assets/a.png "제목"){width=50% max-width=300px} 뒤 ![B](b.jpg){width=80}\n다음 줄';
   const [a, b] = inlineImages(source, "attributes");
@@ -532,4 +532,35 @@ test("innk folder settings preserve aliases, comments, CRLF and notes", async ()
   assert.equal(saveFolderValues(fresh, folderValues(newFolder)), newFolder);
   assert.throws(() => saveFolderValues(newFolder, { ...values, weight: 2147483648 }));
   assert.throws(() => folderValues("---\nvisibility: privat\n---\n"));
+});
+
+test("B166. A pin is a portable boolean and defaults never change the source", () => {
+  const text = "---\r\ntitle: Demo\r\nvisibility: public\r\n---\r\n본문\r\n";
+  const pin = field("pinned");
+  assert.equal(valueOf(header(text), pin), false);
+  assert.equal(edit(text, "pinned", false), text);
+  assert.equal(edit(text, "title", "Next"), text.replace("Demo", '"Next"'));
+  const fixed = edit(text, "pinned", true);
+  assert.equal(fixed, text.replace("public\r\n", "public\r\npinned: true\r\n"));
+  assert.equal(edit(fixed, "pinned", false), fixed.replace("pinned: true", "pinned: false"));
+  assert.ok(!fields(hugo).some(f => f.key === "pinned" || f.key === "cover_image"));
+});
+
+test("B165. Cover choices are inline attachments in body order, independent of the post filename", () => {
+  const body = [
+    "![one](demo.assets/first.gif){width=20%}",
+    "![two](./demo.assets/sub/%ED%95%9C%20%EA%B8%80.png)",
+    "![duplicate](demo.assets/first.gif)",
+    "![](other.assets/invalid.png)", "![](demo.assets/%2e%2e/outside.png)",
+    "![](demo.assets/bad%xx.gif)", "![](https://example.net/image.png)",
+    "```", "![](demo.assets/code.png)", "```",
+  ].join("\n\n");
+  const choices = coverOptions(body, "projects/demo.md");
+  assert.deepEqual([...choices.keys()], ["first.gif", "sub/한 글.png"]);
+  assert.deepEqual(coverOptions(body.replaceAll("demo.assets/", "new.assets/"), "projects/sub/new.md"), choices);
+  assert.deepEqual([...coverOptions("![](one.GIF)\n![](images/two.webp)\n![](other/skip.png)", "projects/a/index.md").keys()], ["one.GIF", "images/two.webp"]);
+  const text = "---\ntitle: Test\n---\n" + body;
+  const selected = edit(text, "cover_image", "sub/한 글.png");
+  assert.equal(valueOf(header(selected), field("cover_image")), "sub/한 글.png");
+  assert.equal(edit(selected, "cover_image", ""), text);
 });

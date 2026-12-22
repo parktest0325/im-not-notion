@@ -161,6 +161,9 @@ pub enum PostField {
     Category,
     Series,
     SeriesOrder,
+    // B165, B166. Portable article metadata, independent of the active theme.
+    CoverImage,
+    Pinned,
     Id,
 }
 

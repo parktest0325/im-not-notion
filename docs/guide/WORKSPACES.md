@@ -103,6 +103,15 @@ sections = [
 
 `sections`는 전체 목록입니다. 생략 시 블로그와 프로젝트, 빈 배열은 블로그만 표시합니다. `blog`를 빼면 맨 앞에 자동으로 추가합니다. `projects`를 빼면 그 안의 공개 글은 블로그와 RSS에 포함될 수 있습니다. 이름만 바꾸려면 `label`을 바꾸고 `id`는 유지하세요.
 
+## innk 고정과 대표 이미지
+
+B165와 B166을 지원하는 innk에서 글이나 프로젝트를 열고 **글 속성**을 누릅니다. 이 두 속성은 로컬과 SSH에서 동일한 YAML 머리말에 저장됩니다. 다른 속성을 편집해도 생략한 기본값을 파일에 추가하지 않습니다.
+
+- **고정**은 `pinned: true`를 기록합니다. 해제하면 `pinned: false`를 기록합니다. 생략한 값은 꺼짐입니다. 공개 범위와 비밀번호는 그대로 유지됩니다. [표시 위치와 정렬은 테마가 결정합니다](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b166.md).
+- **대표 이미지**는 본문에 첨부한 파일 중 하나를 고릅니다. `demo.assets/main.gif`를 고르면 `cover_image: "main.gif"`가 저장됩니다. 묶음 글에서 `images/demo.png`를 고르면 `images/demo.png`를 그대로 저장합니다. **자동**을 고르면 해당 키를 지우고 첫 번째 유효한 첨부를 사용합니다. [첨부 이미지 처리](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b165.md)를 참고하세요.
+
+기존 글에 `pinned`나 `cover_image`가 없어도 이 두 항목은 표시됩니다. Hugo와 일반 Markdown에는 이 innk 속성을 추가하지 않습니다. 구형 innk는 모르는 머리말 키를 허용하지 않으므로 서버와 관리 도구를 함께 갱신하세요.
+
 ## innk 폴더 속성
 
 탐색기에서 폴더 하나를 우클릭하고 **폴더 속성**을 엽니다. 설정은 저장할 때만 해당 디렉터리의 `_index.md`에 기록합니다. 폴더 이름을 바꾸거나 폴더를 옮기면 설정도 따라갑니다. 기존 `index.md`는 여전히 일반 글입니다.

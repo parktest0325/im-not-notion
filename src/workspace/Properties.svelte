@@ -1,8 +1,10 @@
 <script lang="ts">
   import { PostField, type WorkspaceInfo } from "../types/generated";
   import { fields, header, updateField, valueOf, type Field } from "./frontmatter";
+  import { coverOptions } from "../content/inlineImages";
 
   export let site: WorkspaceInfo;
+  export let path: string;
   export let keys: PostField[];
   export let text: string;
   export let apply: (updated: string) => void;
@@ -11,6 +13,8 @@
   let error = "";
   $: doc = header(text);
   $: schema = fields(keys);
+  // B165. Look only at actual body tokens while the inspector is mounted.
+  $: covers = doc && keys.includes(PostField.CoverImage) ? coverOptions(doc.tail.slice(3), path) : new Map<string, string>();
   $: individual = doc?.map.has("password_hash") ?? false;
 
   function change(node: HTMLInputElement | HTMLSelectElement, field: Field) {
@@ -43,6 +47,7 @@
                 on:change={(e) => change(e.currentTarget, field)} />
               {field.label}
             </label>
+            {#if field.hint}<p>{field.hint}</p>{/if}
             {#if field.key === "protected" && !site.shared_password}
               <p>공용 비밀번호를 사용하려면 서버 설정에 post_password_hash를 지정하세요.</p>
             {/if}
@@ -52,6 +57,19 @@
               {individual ? "개인 비밀번호 변경" : "개인 비밀번호 설정"}
             </button>
           {/if}
+        {:else if field.kind === "image"}
+          <label>{field.label}
+            <select value={String(value)} on:change={(e) => change(e.currentTarget, field)}>
+              <option value="">자동 · 첫 번째 첨부 이미지</option>
+              {#if value && !covers.has(String(value))}
+                <option value={String(value)}>기존 설정 · {value}</option>
+              {/if}
+              {#each [...covers] as [name, label], index}
+                <option value={name}>{index + 1}. {label}</option>
+              {/each}
+            </select>
+          </label>
+          {#if !covers.size}<p>본문에 이미지를 첨부하면 선택할 수 있습니다.</p>{/if}
         {:else if field.kind === "visibility"}
           <label>{field.label}
             <select value={String(value)} on:change={(e) => change(e.currentTarget, field)}>

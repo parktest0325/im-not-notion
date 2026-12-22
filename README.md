@@ -6,6 +6,8 @@ INN은 VS Code 스타일의 Markdown 편집기입니다. 왼쪽 아이콘으로 
 
 innk의 [콘텐츠 영역](docs/guide/WORKSPACES.md#innk-콘텐츠-영역)은 사이트의 `config.toml`에서 정합니다. 기본값은 **블로그**와 **프로젝트**입니다. `project/`는 블로그 카테고리, `projects/`는 소개 글을 모은 독립 영역입니다. `sections`를 설정하면 로컬과 SSH 모두 지정한 이름과 순서로 영역을 표시합니다.
 
+innk의 **글 속성**에서 [고정과 대표 이미지](docs/guide/WORKSPACES.md#innk-고정과-대표-이미지)를 설정할 수 있습니다. 실제 표시 위치는 테마가 정합니다.
+
 innk의 탐색기에서 폴더를 우클릭해 [폴더 속성](docs/guide/WORKSPACES.md#innk-폴더-속성)을 열면 `_index.md`의 이름, 순서, 설명, 공개 범위를 관리할 수 있습니다. 비공개 폴더의 하위 글은 메뉴와 RSS에서 빠지고, 초안 폴더의 하위 글은 직접 열 수도 없습니다. 폴더 공개 범위에는 [B162](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b162.md) 이상 서버가 필요합니다.
 
 사이드바의 **댓글·방명록**에서 댓글과 방명록을 조회·삭제하고 로그인 계정을 차단하거나 해제합니다. 계정 전체 삭제는 보호 댓글을 포함합니다. 서버의 `management_port`, 사이트 안의 상대 경로 `database`, Python 3이 필요합니다. 원격에서는 관리 포트를 공개하지 마세요.

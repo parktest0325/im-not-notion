@@ -147,3 +147,29 @@ export function imageMarkdown(token: InlineImage, fields: ImageFields, replaceme
   const path = (replacement ?? p.url) + fragment;
   return "![" + alt + p.gap + path + (p.gap.endsWith("<") ? ">" : "") + title + p.end + attributes;
 }
+
+// B165. Store the attachment key, not a filename-derived .assets prefix that
+// changes on rename. The server independently checks actual files and ownership.
+export function coverOptions(body: string, path: string) {
+  const options = new Map<string, string>();
+  const file = path.slice(path.lastIndexOf("/") + 1);
+  const prefix = file.slice(0, -3) + ".assets/";
+  for (const image of inlineImages(body, ImageSyntax.Attributes)) {
+    let local: string;
+    try { local = decodeURIComponent(image.src).replace(/^\.\//, ""); }
+    catch { continue; }
+    if (local.split("/").some(part => !part || part.startsWith(".") || /[\\:\u0000-\u001f]|[ .]$/.test(part))) continue;
+    if (!/\.(png|jpe?g|gif|webp|svg)$/i.test(local)) continue;
+    if (file === "index.md") {
+      if (local.includes("/") && !local.startsWith("images/")) continue;
+    } else {
+      if (!local.startsWith(prefix)) continue;
+      local = local.slice(prefix.length);
+    }
+    if (!options.has(local)) {
+      const name = image.alt.trim() || image.title.trim();
+      options.set(local, name ? name + " · " + local : local);
+    }
+  }
+  return options;
+}

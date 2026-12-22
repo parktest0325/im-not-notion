@@ -987,7 +987,7 @@
 
 {#if editable && $properties && $current && $current.fields.length}
   <div class="inspector">
-    <Properties {site} keys={$current.fields} text={fileContent} apply={applyProperties}
+    <Properties {site} path={$current.path} keys={$current.fields} text={fileContent} apply={applyProperties}
       editPassword={() => protectionButton?.editIndividual()} disabled={!!conflictMessage || $busy}/>
   </div>
 {/if}

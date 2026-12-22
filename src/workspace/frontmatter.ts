@@ -2,7 +2,7 @@
 import { isMap, isScalar, isSeq, parseDocument } from "yaml";
 import { PostField } from "../types/generated";
 
-type Kind = "text" | "tags" | "number" | "date" | "visibility" | "boolean";
+type Kind = "text" | "tags" | "number" | "date" | "visibility" | "boolean" | "image";
 export interface Field {
   key: string;
   label: string;
@@ -71,6 +71,9 @@ const inputs: Record<PostField, Field | null> = {
   [PostField.Category]: { key: "category", label: "카테고리", kind: "text", hint: "예) 개발/Rust" },
   [PostField.Series]: { key: "series", label: "시리즈", kind: "text" },
   [PostField.SeriesOrder]: { key: "series_order", label: "시리즈 순서", kind: "number" },
+  // B165, B166. Presentation of these values belongs to the site's theme.
+  [PostField.CoverImage]: { key: "cover_image", label: "대표 이미지", kind: "image" },
+  [PostField.Pinned]: { key: "pinned", label: "고정", kind: "boolean", hint: "고정한 글의 표시 위치와 순서는 테마에서 정합니다." },
   [PostField.Id]: null,
 };
 
