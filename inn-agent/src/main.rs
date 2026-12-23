@@ -228,7 +228,31 @@ fn execute(root: &Path, request: Request) -> Result<Reply> {
         Request::Publications {
             directory,
             include_protection,
+            mut folders,
         } => {
+            // B168. Only direct, ordinary sibling folders are eligible. Recheck
+            // each path including _index.md before opening it, just like a post.
+            let folder_order = if folders.is_empty() {
+                None
+            } else {
+                ensure!(include_protection, "folder order requires post states");
+                let mut seen = std::collections::HashSet::new();
+                for name in &folders {
+                    validate(name)?;
+                    ensure!(
+                        !name.contains('/')
+                            && !name.starts_with('_')
+                            && !name.to_ascii_lowercase().ends_with(".assets")
+                            && seen.insert(name),
+                        "expected distinct child folders"
+                    );
+                }
+                inn_agent::folder::sort(&mut folders, |name| {
+                    let path = markdown(root, &format!("{directory}/{name}/_index.md")).ok()??;
+                    File::open(path).ok()
+                });
+                Some(folders)
+            };
             // B69. A single call per expanded folder, even for large posts.
             let mut entries = std::collections::BTreeMap::new();
             walk(root, &directory, true, Some(1), |path, relative, folder| {
@@ -242,7 +266,10 @@ fn execute(root: &Path, request: Request) -> Result<Reply> {
             })?;
             // B79. An older editor still receives exactly the B69 wire format.
             if include_protection {
-                Ok(Reply::PostStates { entries })
+                Ok(Reply::PostStates {
+                    entries,
+                    folder_order,
+                })
             } else {
                 Ok(Reply::Publications {
                     entries: entries

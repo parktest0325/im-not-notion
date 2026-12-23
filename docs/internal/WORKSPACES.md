@@ -373,6 +373,14 @@ Windows MSVC 빌드에서 [Cargo 설정](../../.cargo/config.toml)이 libssh2의
 
 [워크스페이스 검사](../../src-tauri/tests/workspace.rs), [탐색기 검사](../../tests/content-tree.test.mjs), [실제 서버와 렌더링](../../src-tauri/tests/render_sites.rs), [Windows 로컬·SSH](../../tests/windows_sections.py), [사이트 보기와 활동 기록](../../tests/windows_activity.py)에서 검증합니다.
 
+## B168 블로그 폴더 순서
+
+[Workspace::editor_entries](../../src-tauri/src/workspace/mod.rs)는 [InnkEngine::menu_folder](../../src-tauri/src/workspace/profile/innk.rs)가 선택한 형제 폴더가 두 개 이상일 때만 순서를 요청합니다. 별도 콘텐츠 영역, 일반 파일, 검색용 `Workspace::list`에는 적용하지 않습니다. [정렬 함수](../../inn-agent/src/folder.rs)는 로컬, SFTP와 SSH 도우미가 공유합니다. `weight == 0`, `weight`, 소문자 표시 이름, 실제 이름 순의 키는 innk의 형제 정렬과 같습니다.
+
+[Agent::publications](../../src-tauri/src/workspace/agent.rs)는 글 상태와 폴더 순서를 한 번에 받습니다. 이전 도우미가 추가 필드를 거부하면 그 연결에서는 기존 요청을 사용합니다. [order_menu_folders](../../src-tauri/src/workspace/folders.rs)는 응답이 요청한 이름의 순열인지 확인합니다. 순서가 누락되거나 잘못되면 직계 폴더의 `_index.md` 머리말을 직접 읽습니다. [contentTree.saveFolder](../../src/workspace/contentTree.ts)는 저장 성공 후 부모의 목록 캐시만 비우고 현재 펼침 상태로 다시 그립니다.
+
+[로컬](../../src-tauri/tests/workspace.rs) · [원격 왕복과 이전 도우미](../../tests/loopback_agent.py) · [탐색기 캐시](../../tests/content-tree.test.mjs) · [실제 앱](../../tests/windows_folders.py)
+
 ## B161–B163 폴더 속성
 
 `Layout::resolve`가 사이트를 열 때 `innk::folder_navigation`으로 활성 테마만 한 번 읽어 글 속성의 `category` 표시 여부를 정합니다. [폴더 편집](../../src/workspace/FolderProperties.svelte)은 `folder_settings`가 있는 연결에서만 제공하고 기존 Hugo의 `section_index`와 분리합니다. `workspace_folder`와 `workspace_save_folder`가 [Workspace::folder와 save_folder](../../src-tauri/src/workspace/folders.rs)를 호출합니다.

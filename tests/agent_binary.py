@@ -79,12 +79,27 @@ def check(root, binary, runner):
     old = ask("publications", directory="content")
     assert old["status"] == "publications" and old["entries"]["locked.md"] == "private"
     state = ask("publications", directory="content", include_protection=True)
-    assert state["status"] == "post_states"
+    assert state["status"] == "post_states" and "folder_order" not in state
     # B83. A protected draft and a private individual lock remain distinguishable on the wire.
     assert state["entries"]["locked.md"] == {"visibility": "private", "protected": True, "individual": True}
     assert state["entries"]["draft.md"] == {"visibility": "draft", "protected": True, "individual": False}
     assert state["entries"]["글.md"] == {"visibility": "draft", "protected": False}
     assert "fixture" not in json.dumps(state) and "Inside" not in json.dumps(state)
+    # B168. Folder ranking is opt-in and returns only a permutation of names.
+    # The helper must never follow a symlink to a policy outside the blog.
+    for name, title in [("a", "Zulu"), ("z", "Alpha")]:
+        folder = content / name
+        folder.mkdir()
+        (folder / "_index.md").write_text(
+            f"---\ntitle: {title}\nweight: 3\nvisibility: private\n---\nNotes\n", encoding="utf8")
+    policy = root / "external-policy.md"
+    policy.write_text("---\nweight: -99\n---\n", encoding="utf8")
+    (content / "bad").mkdir()
+    (content / "bad/_index.md").symlink_to(policy)
+    ordered = ask("publications", directory="content", include_protection=True, folders=["a", "bad", "z"])
+    assert ordered == {**state, "folder_order": ["z", "a", "bad"]}, ordered
+    for names in [["a", "a"], ["../a"], ["a/z"], ["_internal"], ["a.assets"]]:
+        assert ask("publications", directory="content", include_protection=True, folders=names)["status"] == "failed"
     hits = ask("search", directory="content", query="Inside", tags=[], all=False, innk=True)
     assert hits["matches"] == [{"path": "locked.md", "line": 5, "text": "Inside", "private": True,
                                 "protected": True, "individual": True, "draft": False}]

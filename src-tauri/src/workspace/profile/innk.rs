@@ -127,6 +127,11 @@ impl BlogEngine for InnkEngine {
         true
     }
 
+    // B168. Registered section roots and their contents have their own ordering.
+    fn menu_folder(&self, path: &str) -> bool {
+        self.folder_navigation && !self.is_root(path) && self.section(path).is_empty()
+    }
+
     // B48. Keep this in sync with innk's posts::post_path and posts::parse.
     fn page_path(&self, path: &str, _text: &str) -> Option<String> {
         let prefix = if self.section(path).is_empty() {
@@ -310,50 +315,10 @@ enum Visibility {
     Private,
 }
 
-// B161, B162. Mirror innk::posts::folders::Settings. This document has no
-// article ID, password or body of its own. Do not normalize the input on read.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Folder {
-    title: Option<String>,
-    #[serde(rename = "description")]
-    _description: Option<String>,
-    #[serde(default, rename = "weight")]
-    _weight: i32,
-    #[serde(default = "public_folder")]
-    visibility: Visibility,
-    #[serde(default)]
-    aliases: Vec<String>,
-}
-
-fn public_folder() -> Visibility {
-    Visibility::Public
-}
-
+// B161, B162, B168. Validate the full policy even when only its visibility is needed.
 pub(crate) fn folder_visibility(text: &str) -> Result<&'static str> {
     let (yaml, _) = frontmatter(text)?;
-    let folder: Folder = serde_yaml_ng::from_str(yaml)
-        .map_err(|_| anyhow::anyhow!("_index.md의 필드와 값을 확인하세요."))?;
-    if let Some(title) = folder.title {
-        ensure!(
-            !title.trim().is_empty() && !title.trim().chars().any(char::is_control),
-            "폴더 표시 이름을 확인하세요."
-        );
-    }
-    for path in folder.aliases {
-        ensure!(
-            !path.chars().any(char::is_control)
-                && path
-                    .split('/')
-                    .all(|s| !matches!(s.trim(), "" | "." | "..")),
-            "이전 카테고리 경로를 확인하세요."
-        );
-    }
-    Ok(match folder.visibility {
-        Visibility::Public => "public",
-        Visibility::Private => "private",
-        Visibility::Draft => "draft",
-    })
+    inn_agent::folder::visibility(yaml)
 }
 
 fn frontmatter(text: &str) -> Result<(&str, usize)> {

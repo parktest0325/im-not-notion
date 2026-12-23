@@ -1465,6 +1465,75 @@ fn b161_bundle_folder_policy_moves_with_index() -> anyhow::Result<()> {
     Ok(())
 }
 
+// B168. Only the editor's innk blog folders mirror the menu. A file path is
+// still the original name, including when two display labels are identical.
+#[test]
+fn b168_editor_folder_order_matches_innk() -> anyhow::Result<()> {
+    let (root, _) = site();
+    let theme = root.path().join("themes/note");
+    let content = root.path().join("articles");
+    fs::create_dir_all(&theme)?;
+    fs::write(
+        root.path().join("config.toml"),
+        "content_dir='articles'\ntheme='note'\nsections=[{id='lab',label='연구'}]\n",
+    )?;
+    for (path, header) in [
+        ("first", "weight: -2\nvisibility: private"),
+        ("z", "weight: 2\ntitle: '  Alpha  '\nvisibility: draft"),
+        ("x", "weight: 2\ntitle: alpha"),
+        ("a", "weight: 2\ntitle: Beta"),
+        ("last", "weight: 2147483647"),
+        ("zero", "weight: 0\ntitle: A"),
+        ("bad", "weight: invalid"),
+        ("z/b", "weight: 1"),
+        ("z/a", "weight: 2"),
+        ("lab/z", "weight: 1"),
+        ("lab/a", "weight: 2"),
+    ] {
+        let dir = content.join(path);
+        fs::create_dir_all(&dir)?;
+        fs::write(
+            dir.join("_index.md"),
+            format!("---\n{header}\n---\nweight: -99"),
+        )?;
+    }
+    fs::create_dir(content.join("missing"))?;
+    fs::write(content.join("z.md.tmp"), "skip")?;
+    fs::write(content.join("post.md"), "---\nvisibility: private\n---\n")?;
+    fs::write(content.join("entry.md"), "---\nvisibility: draft\n---\n")?;
+    let open = |enabled| {
+        fs::write(
+            theme.join("theme.toml"),
+            format!("folder_navigation={enabled}"),
+        )?;
+        Workspace::discover(Store::local(root.path())?, None)
+    };
+    let names = |site: &Workspace, path: &str| -> anyhow::Result<Vec<String>> {
+        Ok(site
+            .editor_entries(path)?
+            .into_iter()
+            .map(|(entry, _)| entry.name)
+            .collect())
+    };
+    let site = open(true)?;
+    assert_eq!(
+        names(&site, "")?,
+        ["first", "x", "z", "a", "last", "zero", "bad", "missing", "lab", "entry.md", "post.md"]
+    );
+    assert_eq!(names(&site, "z")?, ["b", "a"]);
+    assert_eq!(names(&site, "lab")?, ["a", "z"]);
+    assert_eq!(site.list("z")?[0].name, "a");
+    assert!(!content.join("missing/_index.md").exists());
+    assert!(site.folder("bad").is_err());
+    let old = site.folder("z/a")?;
+    site.save_folder("z/a", &old.revision, "---\nweight: -1\n---\n")?;
+    assert_eq!(names(&site, "z")?, ["a", "b"]);
+    fs::write(content.join("z/a/_index.md"), "---\nweight: 9\n---\n")?;
+    assert_eq!(names(&site, "z")?, ["b", "a"]);
+    assert_eq!(names(&open(false)?, "z")?, ["a", "b"]);
+    Ok(())
+}
+
 #[test]
 fn b161_theme_selects_folder_or_per_article_category() -> anyhow::Result<()> {
     use im_not_notion::workspace::PostField;

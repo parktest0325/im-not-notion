@@ -261,27 +261,32 @@ impl Workspace {
         &self,
         directory: &str,
     ) -> Result<Vec<(WorkspaceEntry, Option<inn_agent::frontmatter::PostState>)>> {
-        let entries = self.list(directory)?;
+        let mut entries = self.list(directory)?;
         let visibility = self.info.capabilities.metadata_visibility;
-        let values = if visibility && entries.iter().any(|e| !e.directory) {
-            let path = if directory.is_empty() {
-                self.info.content_dir.clone()
-            } else {
-                self.full(directory)
-            };
-            self.store
-                .agent()
-                .and_then(|agent| agent.publications(&path))
-        } else {
-            None
-        };
+        let has_posts = visibility && entries.iter().any(|e| !e.directory);
+        // B168. Keep search and regular file operations independent of menu metadata.
+        let folders = self.menu_folders(&entries);
+        let (values, order) = self
+            .store
+            .agent()
+            .filter(|_| has_posts || !folders.is_empty())
+            .map(|agent| {
+                let path = if directory.is_empty() {
+                    self.info.content_dir.clone()
+                } else {
+                    self.full(directory)
+                };
+                agent.publications(&path, &folders, has_posts)
+            })
+            .unwrap_or_default();
+        self.order_menu_folders(directory, &mut entries, folders, order);
         Ok(entries
             .into_iter()
             .map(|entry| {
                 let state = if !visibility || entry.directory {
                     None
                 } else {
-                    let remote = values.as_ref().and_then(|v| v.get(&entry.name)).copied();
+                    let remote = values.get(&entry.name).copied();
                     // B83. B79 agents already know which files are open. Only refine locked ones.
                     Some(
                         remote

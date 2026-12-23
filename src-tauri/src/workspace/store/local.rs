@@ -64,10 +64,8 @@ impl Storage for LocalStorage {
             .collect()
     }
 
-    fn post_state(&self, path: &str) -> Result<inn_agent::frontmatter::PostState> {
-        Ok(inn_agent::frontmatter::post_state(fs::File::open(
-            self.root.join(path),
-        )?))
+    fn header_reader(&self, path: &str) -> Result<Box<dyn std::io::Read>> {
+        Ok(Box::new(fs::File::open(self.root.join(path))?))
     }
 
     fn read_file(&self, path: &str) -> Result<Vec<u8>> {

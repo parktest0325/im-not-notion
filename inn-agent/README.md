@@ -28,6 +28,8 @@ INN은 기존 SSH 연결에서 블로그의 절대경로로 `inn-agent --stdio`�
 | `tree` | `directory, sections, depth` | `tree`에 Hugo 파일·폴더 경로와 정렬용 `weight, date` |
 | `copy_images` | `directory, post, sources` | `copied`에 원본 순서대로 복사된 이름 또는 `null` |
 
+[B168 폴더 정렬](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b168.md)을 사용하면 `publications` 요청에 `include_protection: true`와 직계 폴더명 배열 `folders`가 함께 들어갑니다. 에이전트가 해당 폴더의 `_index.md` 머리말을 읽고 `post_states` 응답의 `folder_order`에 정렬한 폴더명만 돌려줍니다. 설정 원문과 표시 이름은 전송하지 않습니다. `folders`가 없으면 기존 응답 형식을 유지합니다. 구버전 도우미와 연결한 INN은 필요한 머리말을 SFTP로 직접 읽습니다.
+
 `edits`의 각 항목은 `[시작, 끝, 새 문자열]`입니다. 오프셋은 BOM과 CRLF를 포함한 원본 UTF-8 바이트 기준입니다. 시작은 포함하고 끝은 제외합니다. 구간은 원본 순서대로 정렬하며 서로 겹치지 않습니다. Git 저장소나 외부 `patch` 명령은 필요하지 않습니다.
 
 `conflict`는 원문 변경이나 삭제, `invalid`는 잘못된 변경 범위나 결과 해시, `failed`는 파일·경로 등 처리 실패를 뜻합니다. 저장 후 응답이 사라지면 반영 여부를 장담할 수 없으므로 글을 다시 열어 확인합니다. 자동으로 전체 파일을 재전송하지 않습니다.

@@ -70,51 +70,53 @@ pub fn publication(input: impl std::io::Read) -> Publication {
     post_state(input).visibility
 }
 
-pub fn post_state(input: impl std::io::Read) -> PostState {
+// B69, B168. The listing never needs the document or folder notes after the header.
+pub(crate) fn yaml_header(input: impl std::io::Read) -> Option<String> {
     use std::io::{BufRead, BufReader};
     let mut lines = BufReader::with_capacity(2048, input.take(256 * 1024)).lines();
-    let Some(Ok(first)) = lines.next() else {
-        return PostState::UNKNOWN;
-    };
+    let first = lines.next()?.ok()?;
     if first.trim_start_matches('\u{feff}').trim_end() != "---" {
-        return PostState::UNKNOWN;
+        return None;
     }
     let mut header = String::new();
-    for line in &mut lines {
-        let Ok(line) = line else {
-            return PostState::UNKNOWN;
-        };
+    for line in lines {
+        let line = line.ok()?;
         if line.trim_end() == "---" {
-            let Ok(value) = serde_yaml_ng::from_str::<Value>(&header) else {
-                return PostState::UNKNOWN;
-            };
-            let visibility = match value.get("visibility") {
-                Some(v) => match v.as_str() {
-                    Some("private") => Publication::Private,
-                    Some("public") => Publication::Public,
-                    Some("draft") => Publication::Draft,
-                    _ => Publication::Unknown,
-                },
-                None if value.is_object() => Publication::Draft,
-                None => Publication::Unknown,
-            };
-            // B83. The per-post hash wins even when the shared flag is also set.
-            let individual = value
-                .get("password_hash")
-                .and_then(Value::as_str)
-                .is_some_and(|hash| hash.starts_with("$argon2id$"));
-            let protected =
-                individual || value.get("protected").and_then(Value::as_bool) == Some(true);
-            return PostState {
-                visibility,
-                protected,
-                individual: protected.then_some(individual),
-            };
+            return Some(header);
         }
         header.push_str(&line);
         header.push('\n');
     }
-    PostState::UNKNOWN
+    None
+}
+
+pub fn post_state(input: impl std::io::Read) -> PostState {
+    let Some(value) =
+        yaml_header(input).and_then(|yaml| serde_yaml_ng::from_str::<Value>(&yaml).ok())
+    else {
+        return PostState::UNKNOWN;
+    };
+    let visibility = match value.get("visibility") {
+        Some(v) => match v.as_str() {
+            Some("private") => Publication::Private,
+            Some("public") => Publication::Public,
+            Some("draft") => Publication::Draft,
+            _ => Publication::Unknown,
+        },
+        None if value.is_object() => Publication::Draft,
+        None => Publication::Unknown,
+    };
+    // B83. The per-post hash wins even when the shared flag is also set.
+    let individual = value
+        .get("password_hash")
+        .and_then(Value::as_str)
+        .is_some_and(|hash| hash.starts_with("$argon2id$"));
+    let protected = individual || value.get("protected").and_then(Value::as_bool) == Some(true);
+    PostState {
+        visibility,
+        protected,
+        individual: protected.then_some(individual),
+    }
 }
 
 #[test]

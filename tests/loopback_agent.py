@@ -59,7 +59,12 @@ class AgentFixture:
                 raw.extend(block)
             request = json.loads(raw)
             self.traffic.append(("agent", request["op"], len(raw)))
-            if command == b"'/old/inn-agent' --stdio":
+            # B168. Simulate an older protocol-1 helper and a stale response.
+            if request.get("folders") and request.get("directory") == "content/legacy-order":
+                data = b'{"status":"invalid"}'
+            elif request.get("folders") and request.get("directory") == "content/stale-order":
+                data = b'{"status":"post_states","entries":{},"folder_order":["alpha","alpha"]}'
+            elif command == b"'/old/inn-agent' --stdio":
                 data = b'{"status":"ready","protocol":0}'
             else:
                 process = subprocess.run([self.binary, "--stdio"], input=bytes(raw), cwd=self.binary.parent.parent,
@@ -94,6 +99,18 @@ def main():
             if folder in ("old", "denied"):
                 (base / "inn-agent").touch()
         content = root / "site/content"
+        (root / "site/config.toml").write_text("content_dir='content'\ntheme='sample'\n", encoding="utf8")
+        theme = root / "site/themes/sample"
+        theme.mkdir(parents=True)
+        (theme / "theme.toml").write_text("folder_navigation=true\n", encoding="utf8")
+        for parent in ("menu", "plain-order", "legacy-order", "stale-order"):
+            for name, label in (("alpha", "Zulu"), ("zeta", "Alpha")):
+                sub = content / parent / name
+                sub.mkdir(parents=True)
+                (sub / "_index.md").write_text(
+                    f"---\ntitle: {label}\nweight: 1\n---\n" + "x"*102400, encoding="utf8")
+            (content / parent / "post.md").write_text(
+                "---\nvisibility: private\nprotected: true\n---\n", encoding="utf8")
         (content / "한글").mkdir()
         (content / "한글/long.md").write_bytes(large_post())
         (content / "lost.md").write_bytes(large_post())
@@ -110,6 +127,16 @@ def main():
                            env={**os.environ, "WORKSPACE_TEST_PORT": str(port),
                                 "WORKSPACE_TEST_SITE": str(root / "site")}, check=True)
         assert not remote.errors, remote.errors
+        menu = [(req, reply) for req,reply,*_ in remote.requests if req.get("directory") == "content/menu"]
+        assert len(menu) == 1 and menu[0][0]["folders"] == ["alpha", "zeta"]
+        assert menu[0][1]["folder_order"] == ["zeta", "alpha"]
+        assert not any(op == "read" and "/content/menu/" in path for op, path, _ in remote.traffic)
+        legacy = [req for req,*_ in remote.requests if req.get("directory") == "content/legacy-order"]
+        assert [bool(req.get("folders")) for req in legacy] == [True, False, False], legacy
+        assert all(0 < sum(n for op, path, n in remote.traffic
+                           if op == "read" and f"/{parent}/" in path and path.endswith("/_index.md")) < 102400
+                   for parent in ("plain-order", "stale-order", "legacy-order"))
+        print("B168: one metadata request, zero menu file downloads, SFTP and old agent fallback OK")
         assert not list(content.rglob(".inn-*"))
         assert remote.commands[:2] == [b"'/denied/inn-agent' --stdio", b"'/old/inn-agent' --stdio"]
         assert all(cmd == b"'/site/inn-agent' --stdio" for cmd in remote.commands[2:])

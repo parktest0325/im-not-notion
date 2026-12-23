@@ -215,6 +215,16 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     });
   }
 
+  // B168. A folder's weight and label affect its siblings only. Keep expanded
+  // descendants, selection and the open document when replacing the parent list.
+  async function saveFolder(directory: string, revision: string, text: string) {
+    await api.saveFolder(directory, revision, text);
+    const path = "/" + directory;
+    if (closed || !site.capabilities.folder_navigation || sectionOf(path)) return;
+    cache.delete(parentPath(path));
+    await refreshList(false);
+  }
+
   function canChange() {
     if (closed || get(busy)) return false;
     if (!get(dirty)) return true;
@@ -403,7 +413,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   }
 
   return { directoryStructure, expanded, loading, changes, refreshList, expand, selectNode, expandAll, reveal, canChange,
-    create, move, remove, batch, progress, search, dispose, hasSectionIndex, sectionOf, cursorFor, label, createLabel, grouped, showSection,
+    create, move, remove, batch, progress, search, dispose, hasSectionIndex, sectionOf, cursorFor, label, createLabel, grouped, showSection, saveFolder,
     // B48. A legacy Hugo hide/show moves the backing file without changing its tab path.
     setHidden: (path: string, state: boolean) => write(async () => {
       await api.setHidden(relative(path), state);

@@ -45,6 +45,30 @@ fn b53_agent_workspace() -> anyhow::Result<()> {
     assert!(site.info.capabilities.terminal && site.info.capabilities.file_explorer);
     assert!(site.info.capabilities.plugins && site.info.capabilities.server_restart);
     assert!(!site.info.capabilities.cron);
+    // B168. The same menu and lock indicators on SFTP, agent and legacy replies.
+    assert!(site.info.capabilities.folder_navigation);
+    for (client, path) in [
+        (&site, "menu"),
+        (&basic, "plain-order"),
+        (&site, "stale-order"),
+        (&site, "legacy-order"),
+        (&site, "legacy-order"),
+    ] {
+        let entries = client.editor_entries(path)?;
+        assert_eq!(
+            entries
+                .iter()
+                .map(|(e, _)| e.name.as_str())
+                .collect::<Vec<_>>(),
+            ["zeta", "alpha", "post.md"]
+        );
+        let flags = entries[2].1.unwrap();
+        assert!(flags.protected && flags.individual == Some(false));
+        assert_eq!(
+            flags.visibility,
+            inn_agent::frontmatter::Publication::Private
+        );
+    }
     drop(basic);
     assert_eq!(session.timeout(), 5000);
     let doc = site.read("한글/long.md")?;

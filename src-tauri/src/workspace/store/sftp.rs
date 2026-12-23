@@ -79,10 +79,8 @@ impl Storage for SftpStorage {
             .collect())
     }
 
-    fn post_state(&self, path: &str) -> Result<inn_agent::frontmatter::PostState> {
-        Ok(inn_agent::frontmatter::post_state(
-            self.sftp.open(self.absolute(path))?,
-        ))
+    fn header_reader(&self, path: &str) -> Result<Box<dyn Read>> {
+        Ok(Box::new(self.sftp.open(self.absolute(path))?))
     }
 
     fn read_file(&self, path: &str) -> Result<Vec<u8>> {

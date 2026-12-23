@@ -60,7 +60,7 @@
     error = "";
     try {
       const text = saveFolderValues(doc.text ?? newFolder, values);
-      await api.saveFolder(directory, doc.revision, text);
+      await tree.saveFolder(directory, doc.revision, text);
       if (!active) return;
       addToast(name + " 폴더 속성을 저장했습니다.", "success");
       close();
@@ -84,7 +84,7 @@
           <label>순서<input type="number" step="1" min="-2147483648" max="2147483647" bind:value={values.weight} placeholder="0" /></label>
         </div>
         {#if site.capabilities.folder_navigation}
-          <p>숫자가 작을수록 앞에 표시합니다. 0과 빈칸은 뒤로 갑니다.</p>
+          <p>블로그와 탐색기에서 작은 숫자부터 표시합니다. 0과 빈칸은 맨 뒤에 두고, 순서가 같으면 표시 이름으로 정렬합니다.</p>
         {:else}
           <p>현재 테마는 카테고리 메뉴를 사용합니다. 이름과 순서는 테마에서 폴더 메뉴를 켜면 표시됩니다.</p>
         {/if}

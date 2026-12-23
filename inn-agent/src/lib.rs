@@ -3,6 +3,7 @@ use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+pub mod folder;
 pub mod frontmatter;
 pub mod search;
 
@@ -64,6 +65,9 @@ pub enum Request {
         directory: String,
         #[serde(default)]
         include_protection: bool,
+        // B168. Only the siblings the editor is displaying. Empty keeps the old wire format.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        folders: Vec<String>,
     },
     Tree {
         directory: String,
@@ -99,6 +103,8 @@ pub enum Reply {
     },
     PostStates {
         entries: std::collections::BTreeMap<String, frontmatter::PostState>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        folder_order: Option<Vec<String>>,
     },
     Copied {
         names: Vec<Option<String>>,

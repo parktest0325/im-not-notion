@@ -8,7 +8,7 @@ use anyhow::{bail, ensure, Context, Result};
 use inn_agent::Edit;
 use local::LocalStorage;
 use sftp::SftpStorage;
-use std::path::Path;
+use std::{io::Read, path::Path};
 
 pub struct Store {
     storage: Box<dyn Storage>,
@@ -45,7 +45,7 @@ trait Storage: Send {
     fn stat(&self, path: &str) -> Result<Option<Kind>>;
     fn entries(&self, path: &str) -> Result<Vec<(Option<String>, Kind)>>;
     fn read_file(&self, path: &str) -> Result<Vec<u8>>;
-    fn post_state(&self, path: &str) -> Result<inn_agent::frontmatter::PostState>;
+    fn header_reader(&self, path: &str) -> Result<Box<dyn Read>>;
     fn publish(&self, path: &str, bytes: &[u8], expected: Option<&str>) -> Result<()>;
     // B162. A folder policy must never be absent between two versions.
     fn publish_folder(&self, path: &str, bytes: &[u8], expected: Option<&str>) -> Result<()> {
@@ -145,13 +145,19 @@ impl Store {
         Ok(entries)
     }
 
-    // B69. Use the same link and path checks as reading a post.
-    pub(super) fn post_state(&self, path: &str) -> Result<inn_agent::frontmatter::PostState> {
+    // B69, B168. Read just the header, with the same link and path checks as a post.
+    pub(super) fn header_reader(&self, path: &str) -> Result<Box<dyn Read>> {
         ensure!(
             self.kind(path)? == Some(Kind::File),
             "파일을 찾지 못했습니다."
         );
-        self.storage.post_state(path)
+        self.storage.header_reader(path)
+    }
+
+    pub(super) fn post_state(&self, path: &str) -> Result<inn_agent::frontmatter::PostState> {
+        Ok(inn_agent::frontmatter::post_state(
+            self.header_reader(path)?,
+        ))
     }
 
     pub(super) fn read(&self, path: &str) -> Result<String> {

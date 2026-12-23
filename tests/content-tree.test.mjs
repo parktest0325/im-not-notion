@@ -54,6 +54,47 @@ test("B46 unloaded ancestors survive a tag filter, and expansion stays lazy", as
   tree.dispose();
 });
 
+test("B168 saving folder properties refreshes only siblings and keeps open descendants", async () => {
+  const { tree, api, current, calls } = fixture({
+    folder_navigation: true,
+    content_sections: [{ id: "blog", label: "글", folder: "" }, { id: "lab", label: "연구", folder: "lab" }],
+  });
+  const list = api.list;
+  let saved = false;
+  api.list = async path => {
+    const entries = await list(path);
+    if (path === "notes") {
+      entries.unshift({ type_: "Directory", name: "extra", children: [] });
+      if (saved) entries.reverse();
+    }
+    return entries;
+  };
+  api.saveFolder = async (_dir, revision) => {
+    if (revision !== "current") throw new Error("conflict");
+    saved = true;
+  };
+  await tree.showSection("");
+  await tree.refreshList(false, true, "");
+  const siblings = () => get(tree.directoryStructure)[0].children[0].children;
+  const before = get(current);
+  calls.length = 0;
+  assert.deepEqual(siblings().map(node => node.name), ["extra", "part"]);
+  await assert.rejects(tree.saveFolder("notes/part", "stale", ""), /conflict/);
+  assert.deepEqual(calls, []);
+  await tree.saveFolder("notes/part", "current", "---\nweight: 1\n---\n");
+  assert.deepEqual(siblings().map(node => node.name), ["part", "extra"]);
+  assert.equal(siblings()[0].children[0].name, "test.md");
+  assert.ok(get(tree.expanded).has("/notes/part"));
+  assert.equal(get(current), before);
+  await tree.saveFolder("lab/folder", "current", "");
+  assert.deepEqual(calls, [["list", "notes"]]);
+  calls.length = 0;
+  await tree.saveFolder("notes", "current", "");
+  assert.deepEqual(calls, [["list", ""]]);
+  assert.equal(siblings()[0].children[0].name, "test.md");
+  tree.dispose();
+});
+
 test("B47 root drop, prefix-safe folder moves, revision checks and tab updates", async () => {
   const { tree, calls, dirty, busy } = fixture();
   await tree.refreshList();

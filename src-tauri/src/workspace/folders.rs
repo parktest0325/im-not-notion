@@ -2,11 +2,12 @@
 use super::{
     profile::folder_visibility,
     store::{join, Kind},
-    Conflict, Workspace,
+    Conflict, Workspace, WorkspaceEntry,
 };
 use anyhow::{ensure, Context, Result};
 use inn_agent::revision;
 use serde::Serialize;
+use std::collections::HashMap;
 use typeshare::typeshare;
 
 const INDEX: &str = "_index.md";
@@ -21,6 +22,53 @@ pub struct FolderDocument {
 }
 
 impl Workspace {
+    // B168. Only the direct children of the directory being shown are needed.
+    pub(super) fn menu_folders(&self, entries: &[WorkspaceEntry]) -> Vec<String> {
+        let mut names: Vec<_> = entries
+            .iter()
+            .filter(|e| e.directory && self.engine.menu_folder(&e.path))
+            .map(|e| e.name.clone())
+            .collect();
+        if names.len() < 2 {
+            names.clear();
+        }
+        names
+    }
+
+    pub(super) fn order_menu_folders(
+        &self,
+        directory: &str,
+        entries: &mut [WorkspaceEntry],
+        mut names: Vec<String>,
+        remote: Option<Vec<String>>,
+    ) {
+        if names.is_empty() {
+            return;
+        }
+        // An accelerator may only permute existing names. Never take paths from
+        // it for FS operations or let it insert, rename or drop a tree node.
+        let positions = |order: Vec<String>| {
+            order
+                .into_iter()
+                .enumerate()
+                .map(|(i, n)| (n, i))
+                .collect::<HashMap<_, _>>()
+        };
+        let ranks = remote
+            .filter(|order| order.len() == names.len())
+            .map(positions)
+            .filter(|ranks| names.iter().all(|name| ranks.contains_key(name)))
+            .unwrap_or_else(|| {
+                inn_agent::folder::sort(&mut names, |name| {
+                    let index = join(&join(directory, name), INDEX);
+                    self.store.header_reader(&self.full(&index)).ok()
+                });
+                positions(names)
+            });
+        // The stable sort preserves file order. Section roots are grouped by the UI.
+        entries.sort_by_key(|e| ranks.get(&e.name).copied().unwrap_or(usize::MAX));
+    }
+
     pub(super) fn is_folder_index(&self, name: &str) -> bool {
         self.info.capabilities.folder_settings && name == INDEX
     }
@@ -36,8 +84,7 @@ impl Workspace {
                 && !self.bundle_images(directory, false)?,
             "글 폴더를 선택하세요."
         );
-        // Only read parent policies when this dialog is opened. A large tree
-        // over SFTP must not pay a read for every closed directory.
+        // Only the dialog needs the inherited policies of every ancestor.
         let mut inherited = "public";
         for parent in
             std::iter::once("").chain(directory.match_indices('/').map(|(i, _)| &directory[..i]))

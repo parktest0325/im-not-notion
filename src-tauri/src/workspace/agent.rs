@@ -3,11 +3,16 @@ use super::Conflict;
 use anyhow::{bail, ensure, Context, Result};
 use inn_agent::{Edit, Reply, Request, MAX_MESSAGE, PROTOCOL};
 use ssh2::{ExtendedData, Session};
-use std::io::{Read, Write};
+use std::{
+    cell::Cell,
+    collections::BTreeMap,
+    io::{Read, Write},
+};
 
 pub(super) struct Agent {
     session: Session,
     command: String,
+    folder_order: Cell<bool>,
 }
 
 impl Agent {
@@ -16,6 +21,7 @@ impl Agent {
         let agent = Self {
             session,
             command: format!("'{root}/inn-agent' --stdio"),
+            folder_order: Cell::new(true),
         };
         ensure!(
             matches!(
@@ -27,8 +33,8 @@ impl Agent {
         Ok(agent)
     }
 
-    fn request(&self, request: Request) -> Result<Reply> {
-        let input = serde_json::to_vec(&request)?;
+    fn send(&self, request: &Request) -> Result<Reply> {
+        let input = serde_json::to_vec(request)?;
         ensure!(
             input.len() as u64 <= MAX_MESSAGE,
             "변경 요청이 너무 큽니다."
@@ -39,9 +45,12 @@ impl Agent {
         self.session.set_timeout(previous);
         let output =
             result.context("inn-agent 응답을 확인하지 못했습니다. 원격 파일 상태를 확인하세요.")?;
-        let reply = serde_json::from_slice(&output)
-            .map_err(|_| anyhow::anyhow!("inn-agent 응답이 올바르지 않습니다."))?;
-        match reply {
+        serde_json::from_slice(&output)
+            .map_err(|_| anyhow::anyhow!("inn-agent 응답이 올바르지 않습니다."))
+    }
+
+    fn request(&self, request: Request) -> Result<Reply> {
+        match self.send(&request)? {
             Reply::Conflict => Err(Conflict.into()),
             Reply::Invalid => bail!("변경 범위나 결과 해시가 일치하지 않습니다."),
             Reply::Failed => {
@@ -70,18 +79,40 @@ impl Agent {
         Ok(output)
     }
 
-    // B69. An older agent can still use SFTP to read the individual headers.
+    // B69, B168. One read-only request for both kinds of metadata. A protocol-1
+    // agent predating folder order rejects the extra field once per connection.
     pub fn publications(
         &self,
         directory: &str,
-    ) -> Option<std::collections::BTreeMap<String, inn_agent::frontmatter::PostState>> {
-        match self.request(Request::Publications {
-            directory: directory.into(),
-            include_protection: true,
-        }) {
-            Ok(Reply::PostStates { entries }) => Some(entries),
-            _ => None,
+        folders: &[String],
+        has_posts: bool,
+    ) -> (
+        BTreeMap<String, inn_agent::frontmatter::PostState>,
+        Option<Vec<String>>,
+    ) {
+        let read = |folders| {
+            self.send(&Request::Publications {
+                directory: directory.into(),
+                include_protection: true,
+                folders,
+            })
+        };
+        if !folders.is_empty() && self.folder_order.get() {
+            match read(folders.to_vec()) {
+                Ok(Reply::PostStates {
+                    entries,
+                    folder_order,
+                }) => return (entries, folder_order),
+                Ok(Reply::Invalid) => self.folder_order.set(false),
+                _ => return Default::default(),
+            }
         }
+        if has_posts {
+            if let Ok(Reply::PostStates { entries, .. }) = read(Vec::new()) {
+                return (entries, None);
+            }
+        }
+        Default::default()
     }
 
     pub fn hash(&self, path: &str) -> Result<String> {
