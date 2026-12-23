@@ -31,8 +31,10 @@ export function serverTools(id: string) {
     // B151. Fields containing secrets are write-only and belong to the current server.
     notifications: (action: NotificationAction) => call<NotificationReport | {sent: true}>("notification_settings", { action }),
     community: (action: CommunityAction) => call<CommunityReport>("community", { action }),
-    // B74. Only filters cross the IPC boundary.
-    visitors: (query: VisitQuery) => call<VisitReport>("visitor_report", { query }),
+    // B74/B169. Map navigation never changes the table's filters.
+    visitors: (query: VisitQuery, mapCountry?: string) => call<VisitReport>("visitor_report", { query, mapCountry }),
+    visitFilters: (query?: VisitQuery) => call<VisitQuery | null>("visitor_filters", { query }),
+    visitPost: (path: string, postId?: string) => call<string>("visitor_post", { path, postId }),
     terminal: {
       start: (cols: number, rows: number, onEvent: Channel<string>) =>
         terminalChange(() => call("start_pty_cmd", { cols, rows, onEvent })),

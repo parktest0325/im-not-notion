@@ -5,9 +5,12 @@
   import { placeName, originName, originFilter, referrerAddress } from "./places";
   import type { VisitRow } from "../types/generated";
   import type { filterAction } from "./visitFilters";
+  import type { createVisitAction } from "./visitAction";
+  import { article, googleSearch, ipLookup } from "./visitLinks";
 
   export let rows: VisitRow[];
   export let filter: ReturnType<typeof filterAction>;
+  export let visit: ReturnType<typeof createVisitAction>;
   const names:Record<string,string> = {
     page_view:"페이지 방문", protected_view:"잠금 화면", password_read:"비밀번호 열람",
     shared_read:"공유 권한 열람", password_failed:"비밀번호 실패", public_read:"일반 글 열람",
@@ -30,13 +33,16 @@
       {@const address = path(row.path)}
       {@const stamp = (row.visited_at ?? 0)*1000}
       {@const title = row.title || pages[row.path || ""] || address}
+      {@const search = googleSearch(row)}
+      {@const ip = ipLookup(row.ip)}
+      {@const post = article(row)}
       <tr>
         <td class="time">
           {time.format(stamp)}
           <small>{date.format(stamp)}</small>
         </td>
         <td class="kind">
-          <button class="event" data-activity={action} title="이 활동으로 필터링" use:filter={{activity:action}}>
+          <button class="event" data-activity={action} title="우클릭으로 활동 필터 선택" use:filter={{activity:action}}>
             {names[action] ?? "이전 기록"}
           </button>
           {#if row.is_private===1 && action!=="private_read"}
@@ -44,18 +50,20 @@
           {/if}
         </td>
         <td class="page">
-          <button title={title + "\n" + address} use:filter={{path:row.path}}>
+          <button title={(post ? "INN에서 글 열기 · " : "") + title + "\n" + address}
+            use:visit={post} use:filter={{path:row.path}}>
             <span>{title}</span>
             {#if title!==address}<small>{address}</small>{/if}
           </button>
         </td>
         <td class="ip">
-          <button title={row.ip} use:filter={{ip:row.ip}}>{row.ip}</button>
+          <button title={ip ? "IPinfo에서 조회 · " + row.ip : row.ip} use:visit={ip} use:filter={{ip:row.ip}}>{row.ip}</button>
           <button class="secondary" title={placeName(row)}
             use:filter={{country:row.country,region:row.region || "",city:row.city}}>{placeName(row)}</button>
         </td>
         <td class="source">
-          <button class:owner={row.source_kind==="inn"} aria-label={"유입 경로 필터 · " + originName(row)}
+          <button class:owner={row.source_kind==="inn"} aria-label={(search ? "Google 검색 · " : "유입 경로 · ") + originName(row)}
+            use:visit={search}
             use:referrerHint={referrerAddress(row)} use:filter={originFilter(row)}>{originName(row)}</button>
           {#if row.client && row.client!=="legacy"}
             <div class="client">
@@ -66,7 +74,7 @@
               {#if row.client==="bot" && row.client_name}
                 <span aria-hidden="true">·</span>
                 <button class="program" aria-label={"프로그램 필터 · " + row.client_name}
-                  use:userAgentHint={row.user_agent} title={row.user_agent ? undefined : row.client_name + " 기록만 보기"}
+                  use:userAgentHint={row.user_agent} title={row.user_agent ? undefined : "우클릭으로 프로그램 필터 선택"}
                   use:filter={{client_name:row.client_name}}>
                   {row.client_name}
                 </button>
@@ -94,14 +102,15 @@
   tbody tr:hover { background:var(--list-hover); }
   button,small,span { display:block; max-width:100%; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
   button { font:inherit; color:inherit; text-align:left; padding:0; background:none; border:none; line-height:1.55; }
-  button:hover { color:var(--accent-strong); text-decoration:underline; }
+  button:not([data-visit-link]) { cursor:context-menu; }
+  button:global([data-visit-link]):hover { color:var(--accent-strong); text-decoration:underline; }
   button:focus-visible { outline:1px solid var(--accent-color); outline-offset:1px; }
   .time,.ip>button:first-child,.page small { font:12px/1.5 var(--font-mono); }
   .time small { letter-spacing:-.4px; }
   small,.secondary { color:var(--muted-fg); margin-top:2px; font:11px/1.5 var(--font-ui); }
   .page small { font-size:11px; }
   .page span { font-weight:500; }
-  .source>button:first-child,.ip>button:first-child { color:var(--accent-strong); }
+  .source>button:global([data-visit-link]),.ip>button:global([data-visit-link]) { color:var(--accent-strong); }
   .source .owner { font-weight:700; letter-spacing:.4px; }
   /* B157. Keep the type and the optional program independently selectable. */
   .client { display:flex; align-items:baseline; gap:4px; }

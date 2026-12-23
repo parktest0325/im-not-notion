@@ -11,8 +11,52 @@ after(() => vite.close());
 const { changeFilters, excludeValue, filterItem, describeFilter } =
   await vite.ssrLoadModule("/src/visits/visitFilters.ts");
 const { originFilter } = await vite.ssrLoadModule("/src/visits/places.ts");
+const { googleSearch, ipLookup, article } = await vite.ssrLoadModule("/src/visits/visitLinks.ts");
 const initial = { group:"addresses", days:7, page:4 };
 const omit = (query, filter) => changeFilters(query, excludeValue(query, filterItem(filter)));
+
+test("B169. Only the displayed domain and its path reach Google", () => {
+  const origin = { source_kind:"external", referrer:"https://search.example:8080" };
+  const search = (detail, row = origin) => {
+    const result = new URL(googleSearch({...row, referrer_url:detail}));
+    assert.equal(result.origin + result.pathname, "https://www.google.com/search");
+    assert.deepEqual([...result.searchParams.keys()], ["q"]);
+    assert.equal(result.hash, "");
+    return result.searchParams.get("q");
+  };
+  assert.equal(search("https://search.example:8080/a/b?text=secret&token=x#hash"), "search.example/a/b");
+  assert.equal(search("https://search.example/%ED%95%9C%20%EA%B8%80/&x?a=x"), "search.example/한 글/&x");
+  assert.equal(search("https://search.example/?q=x"), "search.example");
+  assert.equal(search("https://other.example/hidden"), "search.example");
+  assert.equal(search("https://user:pass@search.example/hidden"), "search.example");
+  assert.equal(search(undefined), "search.example");
+  assert.equal(search(undefined, {referrer:"http://test.example/old?pw=secret"}), "test.example/old");
+  for (const value of ["direct", "legacy", "internal", "inn", "", "file:///x", "javascript:alert(1)", "//host"]) {
+    assert.equal(googleSearch({referrer:value, referrer_url:origin.referrer}), undefined);
+  }
+  assert.equal(googleSearch({...origin, source_kind:"withheld"}), undefined);
+});
+
+test("B169. IPv4 and IPv6 lookups always use the IPinfo result page", () => {
+  for (const ip of ["192.0.2.42","2001:db8::5","::1","::ffff:192.0.2.1"]) {
+    assert.equal(ipLookup(ip), "https://ipinfo.io/" + ip);
+  }
+  for (const ip of ["192.0.2.3?pw=secret", "192.0.2.3/x", "192.0.2.3:80", "1", "192.0.2.999",
+    "01.0.0.2", "0xAA", "::ffff:12345678", "localhost", "invalid", "", "a@a", undefined]) {
+    assert.equal(ipLookup(ip), undefined);
+  }
+});
+
+test("B169. Only article rows have editor links", () => {
+  for (const path of ["/","/blog/","/guestbook/","/projects/",undefined]) {
+    assert.equal(article({path,title:"홈"}), undefined);
+  }
+  assert.equal(article({path:"/blog/category/",kind:"page",title:"목록"}), undefined);
+  for (const path of ["/blog/article/", "/projects/x/", "/research/a/b/"]) {
+    const row = {path, title:"글"};
+    assert.equal(article(row), row);
+  }
+});
 
 test("B160. Keep other controls, remove the opposite direction and reset paging", () => {
   const program = {client_name:"Facebook 미리보기"};

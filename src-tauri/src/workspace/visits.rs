@@ -32,6 +32,40 @@ struct Features {
 }
 
 impl Workspace {
+    // B169. Never interpret a log value as a file name. Reverse the engine's
+    // URL mapping, including bundle index.md, and verify it in both directions.
+    pub fn visit_candidates(&self, page: &str) -> Result<Vec<String>> {
+        let invalid = "글 주소를 확인하세요.";
+        ensure!(page.len() <= 8192 && !page.contains(['?', '#']), invalid);
+        let raw = page
+            .strip_prefix('/')
+            .and_then(|p| p.strip_suffix('/'))
+            .context(invalid)?;
+        ensure!(!raw.to_ascii_lowercase().contains("%2f"), invalid);
+        let decoded = super::links::decode_path(raw)?;
+        let (section, rest) = decoded.split_once('/').context(invalid)?;
+        let stem = if section == "blog" { rest } else { &decoded };
+        let canonical = format!("{}/", super::links::encode_path(&decoded));
+        let mut files = vec![];
+        for path in [format!("{stem}.md"), format!("{stem}/index.md")] {
+            if self.check_visit_post(&path).is_ok()
+                && self.engine.page_path(&path, "").as_deref() == Some(&canonical)
+            {
+                files.push(path);
+            }
+        }
+        ensure!(!files.is_empty(), invalid);
+        Ok(files)
+    }
+
+    pub fn check_visit_post(&self, path: &str) -> Result<()> {
+        ensure!(
+            self.info.capabilities.visitor_stats,
+            "innk 연결을 확인하세요."
+        );
+        self.engine.path(path, false)
+    }
+
     // B151/B153. Both notification rules and INN launch attribution work without a database.
     pub fn management_endpoint(&self) -> Result<(u16, String)> {
         ensure!(

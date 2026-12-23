@@ -1,6 +1,8 @@
 <script lang="ts">
   import ActivityTable from "./ActivityTable.svelte";
   import type { filterAction } from "./visitFilters";
+  import { article, googleSearch, ipLookup } from "./visitLinks";
+  import { createVisitAction } from "./visitAction";
   import { placeName, originFilter, originName, referrerAddress } from "./places";
   import { latestReferrerHint } from "./visitHint";
   import { ChevronLeft, ChevronRight } from "lucide-svelte";
@@ -9,6 +11,7 @@
   export let report: VisitReport;
   export let filter: ReturnType<typeof filterAction>;
   export let turn: (page: number) => void;
+  const visit = createVisitAction();
 
   const clock = new Intl.DateTimeFormat("ko-KR", {
     year:"numeric", month:"2-digit", day:"2-digit",
@@ -37,7 +40,7 @@
 
 <div class="visit-list" class:events={group===Group.Events} bind:this={table}>
   {#if group === Group.Events}
-    <ActivityTable rows={report.rows} {pages} {filter}/>
+    <ActivityTable rows={report.rows} {pages} {filter} {visit}/>
   {:else}
   <table>
     <thead>
@@ -58,7 +61,9 @@
       {#each report.rows as row}
         <tr>
           {#if ip}
-            <td class="ip"><button title={row.ip} use:filter={{ip:row.ip}}>{row.ip}</button></td>
+            {@const lookup = ipLookup(row.ip)}
+            <td class="ip"><button title={lookup ? "IPinfo에서 조회 · " + row.ip : row.ip}
+              use:visit={lookup} use:filter={{ip:row.ip}}>{row.ip}</button></td>
           {/if}
           {#if area}
             <td class="area">
@@ -69,21 +74,24 @@
             </td>
           {/if}
           {#if path}
+            {@const post = article(row)}
             <td class="page">
-              {#if total}
-                <strong>{row.title || row.post_id}</strong>
-                <small>{row.path ? address(row.path) : "현재 글을 찾을 수 없음"}</small>
+              {#if total && !post}
+                <strong>{row.title || row.post_id}</strong><small>현재 글을 찾을 수 없음</small>
               {:else}
-                <button title={row.path} use:filter={{path:row.path}}>
-                  {row.title || pages[row.path || ""] || address(row.path)}
+                <button title={post ? "INN에서 글 열기 · " + address(row.path) : row.path}
+                  use:visit={post} use:filter={total ? undefined : {path:row.path}}>
+                  {row.title || pages[row.path || ""] || (total ? row.post_id : address(row.path))}
                   <small>{address(row.path)}</small>
                 </button>
               {/if}
             </td>
           {/if}
           {#if sources}
+            {@const search = googleSearch(row)}
             <td class="source">
-              <button aria-label={"유입 경로 필터 · " + originName(row)}
+              <button aria-label={(search ? "Google 검색 · " : "유입 경로 · ") + originName(row)}
+                use:visit={search}
                 use:latestReferrerHint={referrerAddress(row)}
                 use:filter={originFilter(row)}>{originName(row)}</button>
             </td>
@@ -125,6 +133,9 @@
   :global(.visit-header-hint strong) {
     display:block; font:600 11px/1.5 var(--font-ui); color:var(--muted-fg); margin-bottom:4px;
   }
+  :global(.visit-header-hint small) {
+    display:block; margin-top:6px; color:var(--muted-fg); font:11px/1.5 var(--font-ui);
+  }
   .visit-list { display:block; overflow-x:auto; width:100%; }
   .visit-list.events { overflow:visible; }
   table { width:100%; border-collapse:collapse; text-align:left; font-size:12px; font-variant-numeric:tabular-nums; }
@@ -132,9 +143,10 @@
   th { color:var(--muted-fg); background:var(--secondary-color); font-weight:500; white-space:nowrap; }
   tbody tr:hover { background:var(--list-hover); }
   td button { font:inherit; padding:0; color:inherit; border:none; background:none; text-align:left; text-overflow:ellipsis; max-width:100%; }
-  td button:hover { color:var(--accent-strong); text-decoration:underline; }
+  td button:not([data-visit-link]) { cursor:context-menu; }
+  td button:global([data-visit-link]):hover { color:var(--accent-strong); text-decoration:underline; }
   .source { min-width:100px; max-width:235px; overflow-wrap:anywhere; }
-  .source button { color:var(--accent-strong); }
+  .source button:global([data-visit-link]) { color:var(--accent-strong); }
   .area { min-width:104px; max-width:240px; overflow-wrap:anywhere; }
   .page { min-width:146px; max-width:370px; overflow-wrap:anywhere; }
   strong { font-weight:500; }

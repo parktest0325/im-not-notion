@@ -240,7 +240,7 @@ python tests/windows_capabilities.py
 
 [innk의 분류기](https://git.dongkim.dev/blog/innk/-/blob/master/src/activity/agent.rs)가 기록한 `client_name`을 [VisitRow](../../src-tauri/src/types/visits.rs)의 선택 필드로 읽습니다. [ActivityTable](../../src/visits/ActivityTable.svelte)은 `client`가 `bot`일 때 **자동화 추정**을 표시합니다. 이름이 있는 경우에만 그 옆에 프로그램 필터 버튼을 붙입니다.
 
-프로그램 이름을 누르면 [VisitorPanel.select](../../src/visits/VisitorPanel.svelte)가 `VisitQuery.client_name`을 보냅니다. [activity_filters](../../src-tauri/src/services/visitor_report.py)는 로컬과 SSH에서 같은 SQLite 매개변수로 이름을 정확히 비교합니다. 열이 없으면 `NULL`로 취급합니다. 접속 유형을 변경하면 [ActivityControls.update](../../src/visits/ActivityControls.svelte)가 이름을 지웁니다. 이름은 조회 전용이라 선택 중에는 알림 조건으로 가져올 수 없습니다.
+프로그램 이름을 우클릭해 필터로 추가하면 [VisitorPanel.select](../../src/visits/VisitorPanel.svelte)가 `VisitQuery.client_name`을 보냅니다. [activity_filters](../../src-tauri/src/services/visitor_report.py)는 로컬과 SSH에서 같은 SQLite 매개변수로 이름을 정확히 비교합니다. 열이 없으면 `NULL`로 취급합니다. 접속 유형을 변경하면 [ActivityControls.update](../../src/visits/ActivityControls.svelte)가 이름을 지웁니다. 이름은 조회 전용이라 선택 중에는 알림 조건으로 가져올 수 없습니다.
 
 ## B158 · 방문별 User-Agent 툴팁
 
@@ -250,7 +250,7 @@ python tests/windows_capabilities.py
 
 ## B159 · 외부 유입 주소와 도메인 필터
 
-[read_report](../../src-tauri/src/services/visitor_report.py)는 `visit_log.referrer`에서 `referrer_domain`으로 외부 호스트만 추립니다. 도메인 선택 시 동일한 조건을 방문 목록·합계·지도에 적용하고 유입 경로 그룹에서는 가장 최근 행을 사용합니다. `referrer_url`은 방문 기록과 유입 경로 한 페이지에서만 조회합니다. 열이 없거나 값이 비어 있으면 출처를 표시합니다.
+[read_report](../../src-tauri/src/services/visitor_report.py)는 `visit_log.referrer`에서 `referrer_domain`으로 외부 호스트만 추립니다. 도메인 필터 추가 시 동일한 조건을 방문 목록·합계·지도에 적용하고 유입 경로 그룹에서는 가장 최근 행을 사용합니다. `referrer_url`은 방문 기록과 유입 경로 한 페이지에서만 조회합니다. 열이 없거나 값이 비어 있으면 출처를 표시합니다.
 
 [originFilter](../../src/visits/places.ts)는 기존 출처를 조회 조건으로 보내며 상세 주소는 필터에 포함하지 않습니다. 방문 기록과 유입 경로의 버튼은 [visitHint](../../src/visits/visitHint.ts)를 공유합니다. `referrerHint`는 해당 행의 주소를, `latestReferrerHint`는 최근 방문의 주소를 표시합니다. 키보드 포커스와 마우스 이동은 추가 통신을 일으키지 않습니다.
 
@@ -259,11 +259,19 @@ python tests/windows_capabilities.py
 
 ## B160 · 방문 통계의 포함·제외 필터
 
-[filterAction](../../src/visits/visitFilters.ts)이 표와 지도 옆 목록에서 선택한 값을 [VisitFilterMenu](../../src/visits/VisitFilterMenu.svelte)에 전달합니다. [VisitorPanel.choose](../../src/visits/VisitorPanel.svelte)는 포함 시 기존 선택 함수를 호출하고, 제외 시 `excludeValue`로 현재 그룹을 유지합니다. `changeFilters`는 같은 값의 반대 조건을 지우고 페이지를 처음으로 되돌립니다. 우클릭과 Shift+F10은 조회하지 않습니다. 메뉴에서 선택한 후 요청합니다.
+[filterAction](../../src/visits/visitFilters.ts)이 표, 지도, 지역 목록과 비밀번호 실패 건수에서 선택한 값을 [VisitFilterMenu](../../src/visits/VisitFilterMenu.svelte)에 전달합니다. [VisitorPanel.choose](../../src/visits/VisitorPanel.svelte)는 포함 시 기존 선택 함수를 호출하고, 제외 시 `excludeValue`로 현재 그룹을 유지합니다. `changeFilters`는 같은 값의 반대 조건을 지우고 페이지를 처음으로 되돌립니다. 우클릭과 Shift+F10은 조회하지 않습니다. 메뉴에서 선택한 후 요청합니다.
 
 [VisitQuery.exclude](../../src-tauri/src/types/visits.rs)에 필드와 값, 도시라면 지역과 도시를 함께 보냅니다. [validate_query](../../src-tauri/src/services/visitor_service.rs)는 제외 조건을 128개로 제한하고 IP를 정규화합니다. 로컬과 SSH에서 동일한 [exclude_visits](../../src-tauri/src/services/visitor_report.py)가 필드별 SQL 조건과 바인딩 값을 만들어 합계, 지도, 그룹, 페이지에 함께 적용합니다. 이름을 알 수 없는 방문은 프로그램 하나를 제외해도 남습니다. 누적 통계와 알림 설정에는 제외 조건을 전달하지 않습니다.
 
 `npm test`로 [필터 전환](../../tests/visit-filters.test.mjs), `python tests/test_visits.py`로 [방문 DB](../../tests/test_visits.py), `python tests/windows_visit_filters.py`로 [Windows 앱의 우클릭, 키보드, 해제와 좁은 창](../../tests/windows_visit_filters.py)을 검사합니다. 마지막 검사는 기본 릴리즈 대신 실행 파일 경로와 화면 저장 폴더를 인수로 지정할 수도 있습니다.
+
+## B169 · 방문 기록에서 글과 외부 조회 열기
+
+[visitLinks](../../src/visits/visitLinks.ts)가 클릭 가능한 글과 브라우저 대상을 고릅니다. [createVisitAction](../../src/visits/visitAction.ts)은 Google에 호스트와 경로만 보내고 IPinfo에 검증한 IP만 전달합니다. 글은 `visitor_post`가 [visit_candidates](../../src-tauri/src/workspace/visits.rs)로 경로를 검사하고 [resolve_post](../../src-tauri/src/services/visitor_report.py)가 ID를 대조합니다. 탭이 바뀌면 늦은 결과를 버립니다. [focusMap](../../src/visits/VisitorPanel.svelte)은 `map_country`로 지도만 다시 읽습니다. [로컬·SSH 앱 검사](../../tests/windows_visit_actions.py)와 [지도 검사](../../tests/windows_visits.py)를 실행합니다.
+
+## B170 · 방문 필터 저장
+
+[VisitorPanel](../../src/visits/VisitorPanel.svelte)은 시작 시 `visitor_filters`로 연결의 조건을 읽고 상세 조회에 성공하면 변경된 조건만 저장합니다. [preferences](../../src-tauri/src/services/visitor_service.rs)는 연결 ID와 사이트 식별값을 확인합니다. [ClientConfig::visit_filters](../../src-tauri/src/types/config/client_config.rs)는 클라이언트 설정에서 해당 항목만 바꾸며, 빈 조건은 삭제합니다. 응답 데이터와 조회 기간, 페이지, 그룹은 저장하지 않습니다. [앱 재실행과 복구 검사](../../tests/windows_visit_preferences.py)는 별도 프로필에서 복원과 초기화, 잘못된 설정 및 저장 실패를 확인합니다.
 
 ## B150 · 대한민국 행정구역 확대
 

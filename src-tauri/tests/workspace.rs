@@ -17,6 +17,58 @@ fn site() -> (TempDir, Workspace) {
     (root, editor)
 }
 
+#[test]
+fn b169_visited_addresses_round_trip_through_the_innk_engine() {
+    let (_dir, workspace) = site();
+    for (page, stem) in [
+        ("/blog/docs/%ED%95%9C%20%EA%B8%80/", "docs/한 글"),
+        ("/blog/c%2B%2B/a%23b/", "c++/a#b"),
+        ("/blog/100%25/", "100%"),
+        ("/projects/inn/", "projects/inn"),
+    ] {
+        assert_eq!(
+            workspace.visit_candidates(page).unwrap(),
+            [format!("{stem}.md"), format!("{stem}/index.md")]
+        );
+    }
+    assert_eq!(
+        workspace.visit_candidates("/blog/notes/index/").unwrap(),
+        ["notes/index/index.md"]
+    );
+    for invalid in [
+        "/",
+        "/blog/",
+        "/projects/",
+        "/guestbook/",
+        "/unknown/a/",
+        "https://example.com/blog/b/",
+        "/blog/projects/a/",
+        "/blog/../x/",
+        "/blog/%2e%2e/x/",
+        "/blog/%2Foutside/",
+        "/blog/a%5Cb/",
+        "/blog/a%00/",
+        "/blog/a//b/",
+        "/blog/a/?pw=x",
+        "/blog/a/#x",
+        "/blog/_index/",
+        "/blog/entry.assets/pic/",
+        "/blog/./",
+        "//blog/entry/",
+    ] {
+        assert!(workspace.visit_candidates(invalid).is_err(), "{invalid}");
+    }
+    for invalid in [
+        "../entry.md",
+        "entry.txt",
+        "/article.md",
+        ".hidden/entry.md",
+        "a/_index.md",
+    ] {
+        assert!(workspace.check_visit_post(invalid).is_err(), "{invalid}");
+    }
+}
+
 // B88. A revision belongs to the document; its attachments follow that revision.
 #[test]
 fn b88_upload_move_replace_undo_and_delete() -> anyhow::Result<()> {

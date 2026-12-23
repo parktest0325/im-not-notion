@@ -1,8 +1,8 @@
 <script lang="ts">
-  // B74/B75/B146/B147. All state, including IP filters, belongs to this one workspace tab.
+  // B74/B75/B146/B147/B170. The report is transient. Its conditions belong to this connection.
   import { onDestroy, onMount, tick } from "svelte";
   import { ChevronLeft, RefreshCw, Search, X } from "lucide-svelte";
-  import { changeFilters, describeFilter, excludeValue, filterAction, type MenuTarget } from "./visitFilters";
+  import { changeFilters, describeFilter, excludeValue, filterAction, placeFilter, type MenuTarget } from "./visitFilters";
   import VisitFilterMenu from "./VisitFilterMenu.svelte";
   import { session } from "../workspace/session";
   import { VisitGroup as Group, type VisitQuery, type VisitReport } from "../types/generated";
@@ -27,6 +27,9 @@
   const aggregates = [{ group: Group.Posts, label: "글별 누적" }, { group: Group.Regions, label: "지역별 누적" }];
   const fmt = (n: number) => n.toLocaleString("ko-KR");
   const initial: VisitQuery = { group: Group.Events, days: 1, page: 0 };
+  let lastDetail = initial;
+  let preferenceError = "";
+  let savePending = false;
   let query = initial;
   let report: VisitReport | null = null;
   let correction: Coordinates | undefined;
@@ -40,20 +43,101 @@
   let tableAnchor: HTMLDivElement;
   $: lifetime = query.group === Group.Posts || query.group === Group.Regions;
   $: filtered = !!(query.ip || query.country || query.path || query.referrer || query.client_name || query.exclude?.length);
-  $: ranks = query.country ? report?.places ?? []
+  // B169. Browsing the map is local to the map. The table, counts, filters and
+  // notification builder always read query/report, never the zoomed view.
+  let mapRevision = 0;
+  let zoom: Location | undefined;
+  let detail: Pick<VisitReport, "points" | "places" | "truncated_map"> | undefined;
+  let mapBusy = false;
+  $: mapQuery = zoom ? {...query, ...placeFilter(zoom)} : query;
+  $: mapReport = report && zoom ? focusedReport(report, zoom, detail) : report;
+  $: ranks = mapQuery.country ? mapReport?.places ?? []
     : [...(report?.countries ?? [])].sort((a, b) => b.views - a.views);
   $: max = ranks[0]?.views || 1;
-  $: country = query.country ? countryName(report?.countries[0]?.country_code || query.country) : "";
+  $: country = mapQuery.country ? countryName(mapReport?.countries[0]?.country_code || mapQuery.country) : "";
   $: region = query.country ? placeName(query) : "";
 
+  function focusedReport(data: VisitReport, place: Location, info: typeof detail) {
+    const {points, places, truncated_map} = info ?? data;
+    const match = (p: Location) => p.country === place.country &&
+      (!place.city || (p.city === place.city && (p.region || "") === (place.region || "")));
+    return {...data, points:points.filter(match), places:places.filter(match), truncated_map,
+      countries:data.countries.filter(c => c.country === place.country)};
+  }
+  function resetMap() {
+    mapRevision++;
+    zoom = detail = emphasis = undefined;
+    mapBusy = false;
+  }
+  async function focusMap(place: Location) {
+    if (busy || lifetime) return;
+    const current = ++mapRevision;
+    if (place.country === mapQuery.country) {
+      mapBusy = false;
+      if (place.city && !query.city) zoom = place;
+      return;
+    }
+    mapBusy = true;
+    try {
+      // The world report intentionally carries only one coordinate per country.
+      const {points, places, truncated_map} = await tools.visitors(query, place.country);
+      if (current !== mapRevision) return;
+      detail = {points, places, truncated_map};
+      zoom = {country:place.country};
+    } catch (e) {
+      if (current === mapRevision) error = e instanceof Error ? e.message : String(e);
+    } finally {
+      if (current === mapRevision) mapBusy = false;
+    }
+  }
+  function up() {
+    if (zoom?.city && !query.country) zoom = {country:zoom.country};
+    else resetMap();
+  }
+  // B170. Never write incomplete input, a failed query, map navigation or
+  // lifetime aggregates. Keep the last detail filters while viewing totals.
+  const conditions = (q: VisitQuery) => JSON.stringify({...q, group:undefined, page:undefined, days:undefined});
+  async function start() {
+    const current = ++revision;
+    busy = true;
+    try {
+      const saved = await tools.visitFilters();
+      if (current !== revision) return;
+      lastDetail = saved ?? initial;
+    } catch {
+      preferenceError = "이 기기에 저장한 방문 필터를 읽지 못했습니다.";
+    }
+    if (current === revision) await load(lastDetail);
+  }
+  async function remember(next: VisitQuery) {
+    try {
+      await tools.visitFilters(next);
+      savePending = false;
+      preferenceError = "";
+    } catch {
+      savePending = true;
+      preferenceError = "현재 필터를 이 기기에 저장하지 못했습니다. 클라이언트 설정 파일을 확인하세요.";
+    }
+  }
   async function load(next: VisitQuery, scrollToRows = false) {
     const current = ++revision;
+    mapRevision++;
+    mapBusy = false;
     pending = next;
     busy = true;
     error = "";
     try {
       const data = await tools.visitors(next);
       if (current !== revision) return;
+      const totals = next.group === Group.Posts || next.group === Group.Regions;
+      if (!totals) {
+        if (savePending || conditions(next) !== conditions(lastDetail)) await remember(next);
+        if (current !== revision) return;
+        lastDetail = next;
+      }
+      // Keep a map view across paging and grouping, discard stale data on refresh.
+      if (next === query || lifetime !== totals || next.days !== query.days
+        || conditions(next) !== conditions(query)) resetMap();
       emphasis = undefined;
       query = { ...next, page: data.page };
       report = data;
@@ -79,11 +163,12 @@
   }
   function period(value: string) {
     if (value === "lifetime") load({ ...initial, group: Group.Posts });
-    else change({days: Number(value), group: lifetime ? Group.Events : query.group});
+    else if (lifetime) load({...lastDetail, group:Group.Events, page:0, days:Number(value)});
+    else change({days: Number(value)});
   }
   // B160. Activity rows, grouping tables and the map's country list share one menu.
   let menu: MenuTarget | undefined;
-  const filter = filterAction(select, target => menu = target);
+  const filter = filterAction(target => menu = target);
   function choose(omit: boolean) {
     const target = menu;
     menu = undefined;
@@ -91,15 +176,9 @@
     if (omit) change(excludeValue(query, target.item));
     else select(target.filter);
   }
-  function placeFilter(place: Location) {
-    return { country: place.country, region: place.city ? place.region || "" : undefined, city: place.city };
-  }
-  function up() {
-    change({country:query.city ? query.country : undefined, region:undefined, city:undefined});
-  }
   const origin = site.site_url?.replace(/^https?:\/\//, "").replace(/\/$/, "");
-  onMount(() => { load(initial); });
-  onDestroy(() => { revision++; });
+  onMount(() => { void start(); });
+  onDestroy(() => { revision++; mapRevision++; });
 </script>
 
 <section class="visits" aria-label="방문 분석" aria-busy={busy}>
@@ -120,10 +199,18 @@
           <option value="lifetime">누적 합계</option>
         </select>
         <button title="통계 새로고침" class="editor-icon" aria-label="통계 새로고침" disabled={busy}
-          on:click={() => load(query)}><RefreshCw size={15}/></button>
+          on:click={() => load(report ? query : lastDetail)}><RefreshCw size={15}/></button>
       </div>
     </header>
-    {#if error}<p class="notice" role="alert">{error}</p>{/if}
+    {#if preferenceError}<p class="notice" role="status">{preferenceError}</p>{/if}
+    {#if error}
+      <p class="notice" role="alert">
+        {error}
+        {#if !report && lastDetail !== initial}
+          <button class="map-toggle" on:click={() => load(initial)}>저장한 필터 초기화</button>
+        {/if}
+      </p>
+    {/if}
     {#if !report}
       {#if busy}<p role="status">통계를 읽고 있습니다…</p>{/if}
     {:else if !report.available}
@@ -145,28 +232,28 @@
           <div><span>{lifetime ? "누적 본문 조회" : "본문 조회"}</span><strong data-testid="article-views">{fmt(lifetime ? report.all_reads : report.reads)}</strong></div>
           {#if !lifetime}
             <button class:has-failures={report.failures>0} disabled={busy} aria-label="비밀번호 실패 기록"
-              aria-pressed={query.activity==="password_failed"} title="비밀번호 실패 기록만 보기"
-              on:click={()=>change({group:Group.Events,activity:query.activity==="password_failed"?undefined:"password_failed"},true)}>
+              title="우클릭으로 비밀번호 실패 필터 선택" use:filter={{activity:"password_failed"}}>
               <span>비밀번호 실패</span>
               <strong data-testid="password-failures">{fmt(report.failures)}</strong>
             </button>
           {/if}
         </div>
-        {#if mapOpen}
-        <div class="geography">
-          <VisitMap {report} {lifetime} {query} {emphasis} bind:correction selectRegion={place => select(placeFilter(place))}/>
+        {#if mapOpen && mapReport}
+        <div class="geography" aria-busy={mapBusy}>
+          <VisitMap report={mapReport} {lifetime} query={mapQuery} {emphasis} {filter} bind:correction selectRegion={focusMap}/>
           <div class="locations">
-            {#if query.country}
+            {#if zoom}
               <button class="back" on:click={up} disabled={busy}>
-                <ChevronLeft size={14}/>{query.city ? country + " 전체" : "전체 국가"}
+                <ChevronLeft size={14}/>{zoom.city ? country + " 전체" : "전체 국가"}
               </button>
             {/if}
             <h2>{lifetime ? "국가별 누적 조회" : country ? country + " · 지역별 활동" : "국가별 활동"} <span>{fmt(ranks.length)}</span></h2>
-            {#key region}
+            {#key placeName(mapQuery)}
             <div class="ranks" aria-label={country ? "접속 지역 선택" : "접속 국가 선택"}>
             {#each ranks as place}
               {@const label = "city" in place ? placeName({region:place.region,city:place.city}) : countryName(place.country_code || place.country)}
-              <button class="rank" title={label} disabled={lifetime || busy} use:filter={placeFilter(place)}
+              <button class="rank" title={label + " · 지도에서 보기"} disabled={lifetime || busy}
+                on:click={() => focusMap(place)} use:filter={lifetime ? undefined : placeFilter(place)}
                 on:pointerenter={() => emphasis = place} on:pointerleave={() => emphasis = undefined}
                 on:focus={() => emphasis = place} on:blur={() => emphasis = undefined}>
                 <span>{label}</span><b>{fmt(place.views)}</b>
@@ -179,10 +266,12 @@
             {/key}
             <p>
               {#if lifetime}누적 통계는 국가·도시 합계만 남아 있어 도시 좌표와 IP를 표시할 수 없습니다.
-              {:else if !report.geo && !report.points.length}위치 DB가 설정되지 않았습니다. <code>geoip_db</code>를 설정하면 이후 접속 지역을 추정합니다.
-              {:else if !report.points.length}선택한 기간에 좌표가 있는 방문이 없습니다. 내부망과 위치 미확인 IP는 표에만 표시합니다.
-              {:else}{country ? "주황색 점은 IP로 추정한 접속지입니다. 지역을 선택하면 해당 기록만 볼 수 있습니다." : "국가마다 접속이 가장 많았던 위치에 점 하나를 표시합니다. 국가를 누르면 접속지별로 확대합니다."}
-                {#if report.truncated_map}활동량 상위 600곳을 표시합니다.{/if}
+              {:else if mapBusy}접속 지역을 불러오는 중입니다…
+              {:else if !report.geo && !mapReport.points.length}위치 DB가 설정되지 않았습니다. <code>geoip_db</code>를 설정하면 이후 접속 지역을 추정합니다.
+              {:else if !mapReport.points.length}선택한 지역이나 기간에 좌표가 있는 방문이 없습니다. 내부망과 위치 미확인 IP는 표에만 표시합니다.
+              {:else}{country ? "주황색 점은 IP로 추정한 접속지입니다." : "국가마다 접속이 가장 많았던 위치에 점 하나를 표시합니다."}
+                클릭하면 지도를 확대하고 우클릭하면 필터를 선택할 수 있습니다.
+                {#if mapReport.truncated_map}활동량 상위 600곳을 표시합니다.{/if}
                 {#if report.destination || correction}빛은 선택한 기간의 기록을 재생합니다.{:else}도착 위치를 지정하면 경로가 표시됩니다.{/if}
               {/if}
             </p>
@@ -235,10 +324,12 @@
             {#if !lifetime}
               <li>고유 IP는 중복을 제외한 주소 수입니다. 여러 사람이 같은 IP를 쓸 수 있습니다.</li>
               <li>INN은 사이트 보기로 연 방문입니다. INN 제외 조건에는 출처가 확인되지 않은 방문도 포함됩니다.</li>
-              <li>표나 지도 옆 목록에서 원하는 값을 우클릭하거나 Shift+F10을 누르면 해당 값을 포함하거나 제외할 수 있습니다. 제외 조건은 통계를 조회할 때만 적용합니다.</li>
-              <li>외부 도메인에 마우스를 올리면 저장된 유입 주소가 보입니다. 유입 경로 표에서는 가장 최근 방문의 주소가 나옵니다. 도메인을 누르면 같은 호스트의 기록을 모아 봅니다.</li>
+              <li>표, 지도, 지역 목록이나 비밀번호 실패 건수에서 우클릭 또는 Shift+F10으로 필터를 추가하거나 제외할 수 있습니다.</li>
+              <li>적용한 필터와 검색어는 이 기기의 연결별 설정에 저장됩니다. 필터 초기화로 지울 수 있습니다. 다시 열면 최근 24시간부터 표시합니다.</li>
+              <li>글을 누르면 INN에서 해당 파일을 엽니다. IP를 누르면 기본 브라우저에서 IPinfo로 해당 주소를 조회합니다.</li>
+              <li>외부 도메인에 마우스를 올리면 저장된 유입 주소가 보입니다. 유입 경로 표에서는 가장 최근 방문의 주소가 나옵니다. 클릭하면 쿼리를 제외한 도메인과 경로를 Google에서 검색합니다.</li>
               <li>접속 유형이나 프로그램 이름에 마우스를 올리면 저장된 User-Agent를 볼 수 있습니다.</li>
-              <li>자동화 추정 옆의 프로그램 이름을 누르면 해당 프로그램의 기록만 보입니다. 프로그램과 직접 실행 여부는 추정값입니다.</li>
+              <li>프로그램과 직접 실행 여부는 추정값입니다.</li>
             {/if}
           </ul>
         </details>
@@ -272,7 +363,8 @@
   .totals { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); margin:18px 0; }
   .map-toggle,.totals button { color:inherit; font:inherit; border:0; padding:0; background:none; text-align:left; }
   .map-toggle { padding:4px 8px; font-size:12px; color:var(--muted-fg); }
-  .map-toggle:hover,.totals button:hover span,.totals button[aria-pressed=true] span { color:var(--accent-strong); }
+  .map-toggle:hover { color:var(--accent-strong); }
+  .totals button { cursor:context-menu; }
   .totals button.has-failures strong { color:var(--error-color); }
   .totals button:focus-visible,.map-toggle:focus-visible { outline:1px solid var(--accent-strong); }
   .totals.lifetime { grid-template-columns:repeat(2, 1fr); }

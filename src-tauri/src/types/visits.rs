@@ -39,7 +39,9 @@ pub struct VisitExclusion {
     pub field: VisitField,
     pub value: String,
     // A city is scoped to its region and country, just like the positive filter.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub city: Option<String>,
 }
 
@@ -110,7 +112,7 @@ pub struct VisitRow {
     // B158. Available only on individual visits when recorded by the server.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user_agent: Option<String>,
-    // B159. Display only. Filters continue to use the normalized source.
+    // B159/B169. Tooltip and optional domain/path search. Filters use the source.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub referrer_url: Option<String>,
     #[typeshare(serialized_as = "Option<f64>")]

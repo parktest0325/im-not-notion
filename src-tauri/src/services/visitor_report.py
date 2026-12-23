@@ -32,52 +32,83 @@ def encode_path(value):
     return quote(value, safe="/-_.").replace("~", "%7E")
 
 
+def post_header(path):
+    """B169. Read the bounded header on the host, never the file over SSH."""
+    if path.is_symlink() or not path.is_file():
+        return None, None
+    with path.open("rb") as stream:
+        data = stream.read(16384)
+        if b"\n---" not in data and len(data) == 16384:
+            data += stream.read(256 * 1024 - len(data))
+    text = data.decode("utf-8-sig", errors="replace").replace("\r\n", "\n")
+    header, end, _ = text[4:].partition("\n---")
+    if not text.startswith("---\n") or not end:
+        return None, None
+    match = re.search(r"""(?mi)^id:[ \t]*["']?([0-9a-f-]{36})["']?[ \t]*(?:#.*)?$""", header)
+    return (match[1].lower() if match else None), header
+
+
+def post_files(folder):
+    for parent, folders, files in os.walk(folder, followlinks=False):
+        root = Path(parent)
+        folders[:] = [name for name in folders if not name.startswith((".", "_"))
+                      and not name.lower().endswith(".assets") and not (root / name).is_symlink()
+                      and (root / name).resolve() == root / name]
+        for name in files:
+            if not name.endswith(".md") or name.startswith((".", "_")):
+                continue
+            path = root / name
+            try:
+                key, header = post_header(path)
+                if key:
+                    yield path, key, header
+            except OSError:
+                continue
+
+
+def resolve_post(folder, request):
+    """B169. Only a click may trigger a moved-post lookup. Never return the header."""
+    expected = request.get("id")
+    for name in request["paths"]:
+        try:
+            path = inside(folder, name)
+            key, header = post_header(path)
+        except (OSError, ValueError):
+            continue
+        if header is not None and (not expected or key == expected):
+            return name
+    if expected:
+        for path, key, _ in post_files(folder):
+            if key == expected:
+                return path.relative_to(folder).as_posix()
+
+
 def post_names(folder, records, roots):
-    """Fill legacy post IDs on one page from bounded local headers. Never read Markdown over SSH."""
+    """Fill legacy post IDs on one page from bounded local headers."""
     pending = {row["post_id"]: row for row in records}
     if not pending or not folder.is_dir():
         return
-    for parent, folders, files in os.walk(folder, followlinks=False):
-        root = Path(parent)
-        folders[:] = [name for name in folders if not name.startswith(".")
-                      and not name.endswith(".assets") and (root / name).resolve() == root / name]
-        for name in files:
-            if not name.endswith(".md") or name.startswith("."):
-                continue
-            path = root / name
-            if path.is_symlink() or not path.is_file():
-                continue
+    for path, key, header in post_files(folder):
+        if key not in pending:
+            continue
+        post = pending.pop(key)
+        title = re.search(r"(?m)^title:[ \t]*(.+)$", header)
+        raw = title[1].strip() if title else path.stem
+        if raw.startswith('"') and raw.endswith('"'):
             try:
-                with path.open("rb") as stream:
-                    text = stream.read(16384).decode("utf-8-sig", errors="replace").replace("\r\n", "\n")
-                if not text.startswith("---\n"):
-                    continue
-                header, end, _ = text[4:].partition("\n---")
-                if not end:
-                    continue
-                match = re.search(r"""(?mi)^id:\s*["']?([0-9a-f-]{36})["']?\s*(?:#.*)?$""", header)
-                if not match or match[1].lower() not in pending:
-                    continue
-                post = pending.pop(match[1].lower())
-                title = re.search(r"(?m)^title:[ \t]*(.+)$", header)
-                raw = title[1].strip() if title else path.stem
-                if raw.startswith('"') and raw.endswith('"'):
-                    try:
-                        raw = json.loads(raw)
-                    except ValueError:
-                        pass
-                elif raw.startswith("'") and raw.endswith("'"):
-                    raw = raw[1:-1].replace("''", "'")
-                post["title"] = raw[:300]
-                relative = path.relative_to(folder)
-                part = relative.parent if name == "index.md" and len(relative.parts) > 1 else relative.with_suffix("")
-                route = part.as_posix()
-                prefix = "" if len(part.parts) > 1 and part.parts[0] in roots else "blog/"
-                post["path"] = "/" + prefix + encode_path(route) + "/"
-                if not pending:
-                    return
-            except OSError:
-                continue
+                raw = json.loads(raw)
+            except ValueError:
+                pass
+        elif raw.startswith("'") and raw.endswith("'"):
+            raw = raw[1:-1].replace("''", "'")
+        post["title"] = raw[:300]
+        relative = path.relative_to(folder)
+        part = relative.parent if path.name == "index.md" and len(relative.parts) > 1 else relative.with_suffix("")
+        route = part.as_posix()
+        prefix = "" if len(part.parts) > 1 and part.parts[0] in roots else "blog/"
+        post["path"] = "/" + prefix + encode_path(route) + "/"
+        if not pending:
+            return
 
 
 def rows(db, sql, params=()):
@@ -197,7 +228,7 @@ def referrer_domain(origin):
     return origin
 
 
-def read_report(db, q, out):
+def read_report(db, q, out, map_country=None):
     now = int(time.time())
     group = q["group"]
     lifetime = group in AGGREGATES
@@ -205,14 +236,14 @@ def read_report(db, q, out):
     if not {"region_views", "post_views"}.intersection(tables):
         raise ValueError("no innk counters")
     out["available"] = True
-    if "region_views" in tables:
+    if not map_country and "region_views" in tables:
         out["all_views"] = db.execute("SELECT coalesce(sum(views),0) FROM region_views").fetchone()[0]
-    if "post_views" in tables:
+    if not map_country and "post_views" in tables:
         out["all_reads"] = db.execute("SELECT coalesce(sum(views),0) FROM post_views").fetchone()[0]
     if "visit_log" in tables:
         out["has_history"] = db.execute("SELECT 1 FROM visit_log LIMIT 1").fetchone() is not None
     # B75. The destination is inferred by innk itself and never selected from visitor IPs.
-    if (not lifetime and out["map_auto"] and out["tracking"] and out["details"]
+    if (not lifetime and not map_country and out["map_auto"] and out["tracking"] and out["details"]
             and out["geo"] and "visit_destination" in tables):
         destination = db.execute(
             "SELECT latitude,longitude,city FROM visit_destination WHERE id=1"
@@ -267,15 +298,21 @@ def read_report(db, q, out):
             where.append((domain if external else referrer) + " = ?")
             params.append(referrer_domain(key))
         detail, failed, source_kind = activity_filters(columns, q, where, params, referrer, domain)
+        # B169. A map-only request never changes the report query or fetches a
+        # page of IPs, headers and article titles just to draw a country.
+        if map_country:
+            where.append("country = ?")
+            params.append(map_country)
         source = " FROM visit_log" + (" WHERE " + " AND ".join(where) if where else "")
         totals = ("count(*) AS events,count(DISTINCT ip) AS visitors,"
                   "coalesce(sum(kind != 'unlock' AND NOT " + failed + "),0) AS views,"
                   "coalesce(sum(" + failed + "),0) AS failures,"
                   "coalesce(sum(kind IN ('post','unlock')),0) AS reads")
-        out.update(db.execute("SELECT " + totals + source, params).fetchone())
-        out["countries"] = rows(db, "SELECT country,country_code,count(*) AS views" + source
-                                + " GROUP BY country,country_code ORDER BY views DESC,country", params)
-        if q.get("country"):
+        if not map_country:
+            out.update(db.execute("SELECT " + totals + source, params).fetchone())
+            out["countries"] = rows(db, "SELECT country,country_code,count(*) AS views" + source
+                                    + " GROUP BY country,country_code ORDER BY views DESC,country", params)
+        if map_country or q.get("country"):
             # B146. Rank localities from all matching visits, independent of the current table page.
             out["places"] = rows(db, "SELECT country,region,city,count(*) AS views" + source
                                  + " GROUP BY country,region,city ORDER BY views DESC,region,city LIMIT ?",
@@ -286,7 +323,7 @@ def read_report(db, q, out):
                    + "latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180")
         counts = ("SELECT country,region,city,latitude,longitude,count(*) AS views" + located
                   + " GROUP BY country,region,city,latitude,longitude")
-        if q.get("country"):
+        if map_country or q.get("country"):
             # The map draws each distinct coordinate once. Retain the locality labels for ties.
             point_query = counts
         else:
@@ -302,16 +339,19 @@ def read_report(db, q, out):
                       params + [MAX_POINTS + 1])
         out["truncated_map"] = len(points) > MAX_POINTS
         out["points"] = points[:MAX_POINTS]
+        if map_country:
+            return
+        post_id = "post_id" if "post_id" in columns else "NULL AS post_id"
         # B158. User-Agent is part of the bounded event page only. No hover RPC.
         if group == "events":
-            query = ("SELECT id,visited_at,ip,country,region,city,path,title,kind,"
+            query = ("SELECT id,visited_at,ip,country,region,city,path,title,kind," + post_id + ","
                      + referrer + " AS referrer, " + address + "," + detail + source)
             order = "visited_at DESC,id DESC"
         else:
             # The latest visit supplies the label for a grouping. Use one MAX on the monotone id.
             fields, keys = {
-                "addresses": ("ip,country,region,city,path,title", "ip"),
-                "pages": ("path,title", "path"),
+                "addresses": ("ip,country,region,city,path,title,kind," + post_id, "ip"),
+                "pages": ("path,title,kind," + post_id, "path"),
                 "locations": ("country,region,city", "country,region,city"),
                 # The single max(id) below selects the latest matching row's URL.
                 "referrers": (referrer + " AS referrer," + source_kind + " AS source_kind," + address,
@@ -329,6 +369,9 @@ def read_report(db, q, out):
 
 
 def report(args):
+    if "resolve_post" in args:
+        root = Path(args["root"]).resolve(strict=True)
+        return resolve_post(inside(root, args["content"]), args["resolve_post"])
     cfg, q = args["config"], args["query"]
     out = dict(available=False, tracking=cfg["enabled"], details=cfg["details"], geo=cfg["geo"],
                map_auto=cfg["map_auto"], destination=None,
@@ -354,7 +397,7 @@ def report(args):
         db.execute("PRAGMA query_only=ON")
         db.execute("PRAGMA trusted_schema=OFF")
         db.execute("BEGIN")
-        read_report(db, q, out)
+        read_report(db, q, out, args.get("map_country"))
     if q["group"] == "posts":
         post_names(inside(root, args["content"]), out["rows"], set(args.get("roots", ())))
     return out

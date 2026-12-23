@@ -10,10 +10,12 @@
   let panel: HTMLDivElement;
   let add: HTMLButtonElement;
   let omit: HTMLButtonElement;
+  let anchor: DOMRect;
 
   function mount(node: HTMLDivElement) {
     // The scrollable statistics panel establishes its own positioning context.
     panel = node;
+    anchor = target.button.getBoundingClientRect();
     document.body.append(node);
     const position = positionMenu(node, target);
     target.button.setAttribute("aria-expanded", "true");
@@ -28,6 +30,13 @@
   }
   function outside(event: Event) {
     if (event.target instanceof Node && panel && !panel.contains(event.target)) close();
+  }
+  function scrolled() {
+    // B169. WebView2 can deliver a queued scroll after the context menu opened.
+    // Only dismiss it if the original cell actually moved out from under it.
+    if (!anchor) return;
+    const rect = target.button.getBoundingClientRect();
+    if (!target.button.isConnected || anchor.x !== rect.x || anchor.y !== rect.y) close();
   }
   function onKey(event: KeyboardEvent) {
     if (event.key === "Escape") {
@@ -45,7 +54,7 @@
 </script>
 
 <svelte:window on:pointerdown|capture={outside} on:focusin={outside} on:keydown|capture={onKey}
-  on:scroll|capture={outside} on:blur={close}/>
+  on:scroll|capture={scrolled} on:blur={close}/>
 
 <div role="menu" aria-label="방문 기록 필터" class="context-actions modal-surface visit-menu" use:mount>
   <div class="target" title={describeFilter(target.item)}>{describeFilter(target.item)}</div>

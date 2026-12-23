@@ -47,7 +47,7 @@
       {#if search}<button type="button" aria-label="글 검색 지우기" on:click={()=>{search="";if(query.search) change({search:undefined});}}><X size={13}/></button>{/if}
       <button type="submit" disabled={busy} aria-label="글 검색">검색</button>
     </form>
-    {#if filtered}<button disabled={busy} class="reset" on:click={clear}>필터 초기화</button>{/if}
+    {#if filtered}<button disabled={busy} class="reset" title="이 연결에 저장한 방문 필터도 지웁니다" on:click={clear}>필터 초기화</button>{/if}
     {#if site.capabilities.notifications}
       <button class="alert" disabled={busy || !!issue || partial}
         title={partial ? "제외 조건과 프로그램, IP, 지역, 개별 출처, 페이지, 검색어 필터를 해제한 뒤 사용하세요." : "위의 조건을 알림 설정으로 가져갑니다. 자동 저장하거나 전송하지 않습니다."}

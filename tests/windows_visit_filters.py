@@ -50,15 +50,23 @@ def exercise(ui, output):
 
     facebook = button("프로그램 필터 · Facebook 미리보기").first
     google = button("프로그램 필터 · Googlebot").first
-    host = button("유입 경로 필터 · search.example").first
+    host = button("Google 검색 · search.example").first
     target_ip = "192.0.2.1"
     facebook.hover()
     expect(hint).to_contain_text("facebookexternalhit/1.1")
     open_menu(facebook, "프로그램 · Facebook 미리보기")
+    # B169. A late WebView2 event for an already completed scroll must not
+    # close the menu. A real movement of the source row must dismiss it.
+    panel.dispatch_event("scroll")
+    page.evaluate("() => new Promise(requestAnimationFrame)")
+    expect(menu).to_be_visible()
     capture("menu")
     page.keyboard.press("Escape")
     expect(menu).to_have_count(0)
     expect(facebook).to_be_focused()
+    open_menu(facebook, "프로그램 · Facebook 미리보기")
+    panel.evaluate("e => e.scrollBy(0, e.scrollTop ? -32 : 32)")
+    expect(menu).to_have_count(0)
     facebook.press("Shift+F10")
     expect(item("필터 추가")).to_be_focused()
     page.keyboard.press("ArrowDown")
@@ -75,7 +83,7 @@ def exercise(ui, output):
     item("필터 제외").click()
     ready()
     expect(host).to_have_count(0)
-    expect(button("유입 경로 필터 · news.search.example").first).to_be_visible()
+    expect(button("Google 검색 · news.search.example").first).to_be_visible()
     expect(google).to_be_visible()
     expect(table).not_to_contain_text("8080")
     button("IP별").click()
@@ -128,7 +136,7 @@ def exercise(ui, output):
     ready()
     expect(button("유입 · search.example")).to_have_count(0)
     expect(host).to_have_count(0)
-    expect(button("유입 경로 필터 · news.search.example").first).to_be_visible()
+    expect(button("Google 검색 · news.search.example").first).to_be_visible()
     expect(panel.locator(".excluded")).to_have_count(1)
     button("필터 초기화").click()
     ready()
@@ -166,6 +174,7 @@ def exercise(ui, output):
     item("필터 제외").click()
     ready()
     assert panel.evaluate("n=>n.scrollWidth <= n.clientWidth+1")
+    assert page.evaluate("window.siteClicks") == [], "Right-click and Shift+F10 never open a browser"
     assert not errors, errors
 
 

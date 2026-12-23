@@ -69,16 +69,72 @@ class VisitReports(unittest.TestCase):
         (self.root / "content/entry.md").write_text(
             f'---\nid: "{ENTRY}"\ntitle: "이동한 글"\n---\nprivate-body', encoding="utf8")
 
-    def report(self, group="events", database=DATABASE, automatic=True, roots=(), **filters):
+    def report(self, group="events", database=DATABASE, automatic=True, roots=(), map_country=None, **filters):
         request = dict(root=str(self.root), content="content", roots=roots,
+                       map_country=map_country,
                        config=dict(database=database, enabled=True, details=True, map_auto=automatic, geo=True),
                        query=dict({"group": group, "days": 0, "page": 0}, **filters))
+        return self.request(request)
+
+    def request(self, request):
         output = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", REPORT.read_text(encoding="utf8")],
                                 input=json.dumps(request), capture_output=True, encoding="utf8",
                                 timeout=10, check=True)
         for value in ("not-in-report", "private-body"):
             self.assertNotIn(value, output.stdout)
         return json.loads(output.stdout)
+
+    def test_b169_map_zoom_only_fetches_points_and_localities(self):
+        sample(self.root)
+        detail = self.report(map_country="South Korea")
+        expected = self.report(country="South Korea")
+        for field in ["points", "places", "truncated_map"]:
+            self.assertEqual(detail[field], expected[field])
+        self.assertEqual(detail["rows"], [])
+        self.assertEqual(detail["countries"], [])
+        self.assertIsNone(detail["destination"])
+        self.assertEqual(detail["all_views"], 0)
+        self.assertFalse(self.report(map_country="South Korea",
+                                     exclude=[dict(field="ip", value="192.0.2.1")])["points"])
+        self.assertEqual(self.report()["visitors"], 6)
+        for group in ("events", "pages", "addresses"):
+            data = self.report(group)
+            for row in data["rows"]:
+                if row["kind"] == "page":
+                    self.assertIsNone(row["post_id"])
+                else:
+                    self.assertEqual(row["post_id"], ENTRY if row["path"] == "/blog/entry/" else OTHER)
+
+    def test_b169_resolve_article_by_url_then_identity_only_when_requested(self):
+        content = self.root / "content"
+        def find(tag, name="entry"):
+            return self.request(dict(root=str(self.root), content="content", resolve_post={
+                "paths": [name + ".md", name + "/index.md"], "id": tag
+            }))
+        self.assertEqual(find(ENTRY), "entry.md")
+        self.assertEqual(find(None), "entry.md")
+        self.assertIsNone(find(OTHER))
+        self.assertIsNone(find(None, "../outside"))
+        moved = content / "projects/한 글/index.md"
+        moved.parent.mkdir(parents=True)
+        (content / "entry.md").rename(moved)
+        (content / "entry.md").write_text(f"---\nid: {OTHER}\n---\nnew", encoding="utf8")
+        self.assertEqual(find(ENTRY), "projects/한 글/index.md")
+        self.assertEqual(find(ENTRY, "projects/한 글"), "projects/한 글/index.md")
+        self.assertEqual(find(OTHER), "entry.md")
+        self.assertIsNone(find(None, "old-name"))
+        header = moved.read_bytes()
+        moved.unlink()
+        for bad in [".hidden/a.md", "one.assets/memo.md", "notes/_index.md", "_archive/a.md"]:
+            target = content / bad
+            target.parent.mkdir(exist_ok=True)
+            target.write_bytes(header)
+        self.assertIsNone(find(ENTRY))
+        (content / "bad.md").write_text(f"---\ntitle: ignored\n---\nid: {ENTRY}", encoding="utf8")
+        self.assertIsNone(find(ENTRY))
+        (content / "long.md").write_text("\ufeff---\ndescription: " + "x" * 20000 +
+                                         f"\nid: '{ENTRY}' # UUID\n---\nprivate-body", encoding="utf8")
+        self.assertEqual(find(ENTRY), "long.md")
 
     def test_b74_range_ip_grouping_and_pages_are_read_only(self):
         path = sample(self.root)

@@ -83,6 +83,12 @@ function visitHint(button: HTMLButtonElement, value: string | undefined, id: str
     title.textContent = label;
     // The header comes from an untrusted visitor. Always render it as text.
     tip.append(title, document.createTextNode(value));
+    // B169. Distinguish the full stored value from what a click will share.
+    if (id === "visit-referrer" && button.hasAttribute("data-visit-link")) {
+      const action = document.createElement("small");
+      action.textContent = "클릭하면 도메인과 경로만 Google에서 검색합니다.";
+      tip.append(action);
+    }
     tip.addEventListener("mouseenter", () => window.clearTimeout(timer));
     tip.addEventListener("mouseleave", leave);
     document.body.append(tip);

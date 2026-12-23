@@ -1,11 +1,15 @@
-// B160. The context menu and the normal click use the same value as the report.
+// B160/B169. Only the context menu applies a value from a result.
 import { activities, clients, scopes, sources } from "../activity/filters";
 import { VisitField as Field, type VisitExclusion, type VisitQuery } from "../types/generated";
 import { placeName, sourceName } from "./places";
+import type { Location } from "./visitGeometry";
 
 type Filter = Partial<VisitQuery>;
+export function placeFilter(place: Location) {
+  return { country: place.country, region: place.city ? place.region || "" : undefined, city: place.city };
+}
 export type MenuTarget = {
-  button: HTMLButtonElement;
+  button: HTMLButtonElement | SVGElement;
   filter: Filter;
   item: VisitExclusion;
   x: number;
@@ -48,7 +52,7 @@ function sameValue(filter: Filter, {field, value, region, city}: VisitExclusion)
   if (active == null) return false;
   if (field === Field.Ip) return addressKey(active) === addressKey(value);
   if (field === Field.Country) {
-    return active === value && filter.city === city && (filter.region || "") === (region || "");
+    return active === value && (filter.city || "") === (city || "") && (filter.region || "") === (region || "");
   }
   if (field === Field.Referrer && value.includes("://") && active.includes("://")) {
     return sourceName(active) === sourceName(value);
@@ -84,11 +88,12 @@ export function changeFilters(current: VisitQuery, patch: Filter): VisitQuery {
   return next;
 }
 
-export function filterAction(select: (value: Filter) => void, open: (target: MenuTarget) => void) {
-  return (button: HTMLButtonElement, filter: Filter) => {
-    function show(event: MouseEvent | KeyboardEvent) {
+export function filterAction(open: (target: MenuTarget) => void) {
+  return (button: MenuTarget["button"], filter: Filter | undefined) => {
+    function show(event: Event) {
+      if (!filter || (button instanceof HTMLButtonElement && button.disabled)) return;
       const item = filterItem(filter);
-      if (button.disabled || !item) return;
+      if (!item) return;
       event.preventDefault();
       event.stopPropagation();
       const rect = button.getBoundingClientRect();
@@ -96,19 +101,26 @@ export function filterAction(select: (value: Filter) => void, open: (target: Men
         ? {x:event.clientX, y:event.clientY} : {x:rect.left, y:rect.bottom};
       open({button, filter, item, ...point});
     }
-    function key(event: KeyboardEvent) {
-      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) show(event);
+    function key(event: Event) {
+      if (event instanceof KeyboardEvent &&
+        (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) show(event);
     }
-    function click() { select(filter); }
-    button.setAttribute("aria-haspopup", "menu");
-    button.setAttribute("aria-keyshortcuts", "Shift+F10");
-    button.addEventListener("click", click);
+    function update(next: Filter | undefined) {
+      filter = next;
+      if (filter && filterItem(filter)) {
+        button.setAttribute("aria-haspopup", "menu");
+        button.setAttribute("aria-keyshortcuts", "Shift+F10");
+      } else {
+        button.removeAttribute("aria-haspopup");
+        button.removeAttribute("aria-keyshortcuts");
+      }
+    }
+    update(filter);
     button.addEventListener("contextmenu", show);
     button.addEventListener("keydown", key);
     return {
-      update(next: Filter) { filter = next; },
+      update,
       destroy() {
-        button.removeEventListener("click", click);
         button.removeEventListener("contextmenu", show);
         button.removeEventListener("keydown", key);
       },

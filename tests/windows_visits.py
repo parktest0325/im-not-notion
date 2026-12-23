@@ -1,12 +1,22 @@
 """B74/B75. Exercise a temporary client, synthetic history, lifetime counters and engine switching."""
 import json
+from pathlib import Path
 import sqlite3
+import sys
 import time
 from contextlib import closing
 from playwright.sync_api import expect, sync_playwright
 
 from test_visits import DATABASE, sample
 from windows_editor import BINARY, editor, seed, test_workspace
+
+
+def include(page, target):
+    # B169. Activate a positive filter only through the context menu.
+    target.click(button="right")
+    menu = page.get_by_role("menu", name="방문 기록 필터")
+    menu.get_by_role("menuitem", name="필터 추가").click()
+    expect(menu).to_have_count(0)
 
 
 def prepare(folder, binary=BINARY):
@@ -174,7 +184,9 @@ def b146_detail_and_b147_sources(ui, panel, database):
     expect(panel.get_by_label("겹친 접속지")).to_be_visible()
     ui.button("접속지 닫기").click()
     panel.locator(".rank", has_text="부산").click()
-    expect(panel.locator("tbody tr")).to_have_count(1)
+    expect(panel.locator("tbody tr")).to_have_count(25)
+    expect(panel.get_by_test_id("page-views")).to_have_text("36")
+    expect(panel.locator(".filters")).to_have_count(0)
     expect(panel.get_by_test_id("visit-direction")).to_be_visible()
     expect(tracks).to_be_visible()
     ui.button("대한민국 전체").click()
@@ -197,7 +209,7 @@ def b146_detail_and_b147_sources(ui, panel, database):
     ui.button("유입 경로").click()
     expect(table.locator("tr")).to_have_count(5)
     expect(svg).to_have_attribute("viewBox", "900 450 1800 900")
-    table.get_by_role("button", name="search.example").click()
+    include(ui.page, table.get_by_role("button", name="Google 검색 · search.example", exact=True))
     expect(table.locator("tr")).to_have_count(5)
     expect(tracks).to_have_attribute("data-count", "1")
     expect(svg).to_have_attribute("viewBox", "0 0 3600 1800")
@@ -209,7 +221,7 @@ def b146_detail_and_b147_sources(ui, panel, database):
 
 
 def b150_korean_map(ui, panel):
-    # B150. Browse a district with no recorded visits without changing the Seoul filter.
+    # B150/B169. Browse a district without changing any of the report's filters.
     page = ui.page
     page.set_viewport_size(dict(width=1370, height=940))
     svg = panel.locator("svg[role=group]")
@@ -231,8 +243,8 @@ def b150_korean_map(ui, panel):
     expect(level).to_have_text("시·군·구")
     expect(panel.locator('.district[data-code="11710"]')).to_have_count(1)
     expect(admin.filter(has_text="송파구")).to_be_visible()
-    expect(panel.locator("tbody tr")).to_have_count(5)
-    expect(panel.get_by_test_id("page-views")).to_have_text("5")
+    expect(panel.locator("tbody tr")).to_have_count(25)
+    expect(panel.get_by_test_id("page-views")).to_have_text("36")
     svg.scroll_into_view_if_needed()
     x, y = svg.evaluate("""e => {
         const p = e.createSVGPoint();
@@ -256,8 +268,8 @@ def b150_korean_map(ui, panel):
     expect(panel.get_by_test_id("kr-place")).to_have_text("서울특별시 송파구 삼전동")
     page.mouse.move(10, 10)
     expect(panel.get_by_test_id("kr-place")).to_have_count(0)
-    expect(panel.get_by_test_id("page-views")).to_have_text("5")
-    expect(panel.locator("tbody tr")).to_have_count(5)
+    expect(panel.get_by_test_id("page-views")).to_have_text("36")
+    expect(panel.locator("tbody tr")).to_have_count(25)
     expect(panel.locator("circle.place")).to_have_count(1)
     arrow = panel.get_by_test_id("visit-direction").bounding_box()
     controls = panel.locator(".chart .controls").bounding_box()
@@ -337,7 +349,13 @@ def exercise(ui, database=None):
     expect(table.locator("tr")).to_have_count(11)
     panel.locator("footer").get_by_role("button", name="이전 기록", exact=True).click()
     expect(table.locator("tr")).to_have_count(25)
-    panel.locator("circle.place").filter(has=page.locator("title", has_text="대한민국")).first.click()
+    korea = panel.locator("circle.place").filter(has=page.locator("title", has_text="대한민국")).first
+    korea.click()
+    expect(ui.button("전체 국가")).to_be_visible()
+    counts(6, 27, 18)
+    expect(table.locator("tr")).to_have_count(25)
+    ui.button("전체 국가").click()
+    include(page, korea)
     counts(1, 6, 3)
     expect(table.locator("tr")).to_have_count(6)
     expect(table).not_to_contain_text("Tokyo")
@@ -345,14 +363,18 @@ def exercise(ui, database=None):
     counts(6, 27, 18)
     ui.button("IP별").click()
     expect(table.locator("tr")).to_have_count(6)
-    table.get_by_role("button", name="2001:db8::5", exact=True).click()
+    japan = table.get_by_role("button", name="2001:db8::5", exact=True)
+    japan.click()
+    counts(6, 27, 18)
+    assert page.evaluate("window.siteClicks.splice(0)") == ["https://ipinfo.io/2001:db8::5"]
+    include(page, japan)
     counts(1, 3, 3)
     expect(table).to_contain_text("Tokyo")
     ui.button("필터 초기화").click()
     counts(6, 27, 18)
     ui.button("페이지별").click()
     expect(table.locator("tr")).to_have_count(3)
-    table.get_by_role("button", name="Rust와 SQLite", exact=False).click()
+    include(page, table.get_by_role("button", name="Rust와 SQLite", exact=False))
     counts(3, 9, 9)
     ui.button("필터 초기화").click()
     counts(6, 27, 18)
@@ -397,6 +419,6 @@ def exercise(ui, database=None):
 
 if __name__ == "__main__":
     with test_workspace() as folder:
-        database = prepare(folder)
+        database = prepare(folder, Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else BINARY)
         with sync_playwright() as pw, editor(pw, folder) as ui:
             exercise(ui, database)

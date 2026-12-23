@@ -27,10 +27,40 @@ pub async fn visitor_report(
     state: Shared<'_>,
     id: String,
     query: VisitQuery,
+    map_country: Option<String>,
 ) -> Response<VisitReport> {
     with_workspace(state, id, move |workspace| {
         ServerTool::Visitors.check(workspace)?;
-        visitor_service::report(workspace, query)
+        visitor_service::report(workspace, query, map_country)
+    })
+    .await
+}
+
+// B170. A missing query reads local preferences. An empty set clears them.
+#[tauri::command]
+pub async fn visitor_filters(
+    state: Shared<'_>,
+    id: String,
+    query: Option<VisitQuery>,
+) -> Response<Option<VisitQuery>> {
+    with_workspace(state, id, move |workspace| {
+        ServerTool::Visitors.check(workspace)?;
+        visitor_service::preferences(workspace, query)
+    })
+    .await
+}
+
+// B169. Resolve the historical URL and ID in the current workspace only.
+#[tauri::command]
+pub async fn visitor_post(
+    state: Shared<'_>,
+    id: String,
+    path: String,
+    post_id: Option<String>,
+) -> Response<String> {
+    with_workspace(state, id, move |workspace| {
+        ServerTool::Visitors.check(workspace)?;
+        visitor_service::post(workspace, &path, post_id.as_deref())
     })
     .await
 }

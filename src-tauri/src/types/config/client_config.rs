@@ -1,12 +1,16 @@
+use anyhow::{Context, Result};
+#[cfg(not(test))]
+use dirs_next::home_dir;
+use rand::{distributions::Alphanumeric, thread_rng, Rng};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::path::PathBuf;
-#[cfg(not(test))]
-use dirs_next::home_dir;
-use anyhow::{Result, Context};
-use rand::{distributions::Alphanumeric, thread_rng, Rng};
 
-use super::{SshConfig, ServerEntry};
+use super::{ServerEntry, SshConfig};
+
+// B170. The ordinary client writer and a filter-only update both publish one
+// local file. Keep visit data out of AppConfig, IPC settings and ServerConfig.
+static CLIENT_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// 클라이언트(로컬)에 저장되는 설정
 /// 일반 앱은 ~/.inn_config.json, 테스트 패키지는 실행 파일 옆 INN.local.client.json에 저장한다.
@@ -28,7 +32,11 @@ pub struct ClientConfig {
 }
 
 impl ClientConfig {
-    pub fn new(active_server: String, servers: Vec<ServerEntry>, plugin_local_path: String) -> Self {
+    pub fn new(
+        active_server: String,
+        servers: Vec<ServerEntry>,
+        plugin_local_path: String,
+    ) -> Self {
         ClientConfig {
             active_server,
             servers,
@@ -47,15 +55,19 @@ impl ClientConfig {
         let home = home_dir().context("Failed to determine home directory")?;
         // Never open a developer's real server list from a unit test.
         #[cfg(test)]
-        let home = PathBuf::from(std::env::var_os("WORKSPACE_TEST_HOME")
-            .context("Use tests/loopback_sftp.py for server settings tests")?);
+        let home = PathBuf::from(
+            std::env::var_os("WORKSPACE_TEST_HOME")
+                .context("Use tests/loopback_sftp.py for server settings tests")?,
+        );
         Ok(home.join(".inn_config.json"))
     }
 
     pub fn load_from_file() -> Result<Self> {
         let config_file_path = Self::get_config_path()?;
-        let file = File::open(&config_file_path)
-            .context(format!("Failed to open config file: {:?}", config_file_path))?;
+        let file = File::open(&config_file_path).context(format!(
+            "Failed to open config file: {:?}",
+            config_file_path
+        ))?;
         let mut config: ClientConfig = serde_json::from_reader(file)
             .context("Failed to deserialize ClientConfig from JSON")?;
 
@@ -99,10 +111,15 @@ impl ClientConfig {
             let ssh_config = if s.local.is_some() {
                 SshConfig::default()
             } else {
-                s.ssh_config.prepare_for_save()
-                    .context(format!("Failed to encrypt credentials for server '{}'", s.name))?
+                s.ssh_config.prepare_for_save().context(format!(
+                    "Failed to encrypt credentials for server '{}'",
+                    s.name
+                ))?
             };
-            servers.push(ServerEntry { ssh_config, ..s.clone() });
+            servers.push(ServerEntry {
+                ssh_config,
+                ..s.clone()
+            });
         }
         let save_config = ClientConfig {
             active_server: self.active_server.clone(),
@@ -112,10 +129,80 @@ impl ClientConfig {
             ssh_config: SshConfig::default(),
         };
 
+        let _guard = CLIENT_WRITE.lock().unwrap_or_else(|p| p.into_inner());
         let config_file_path = Self::get_config_path()?;
-        let parent = config_file_path.parent().context("설정 폴더를 확인하세요.")?;
+        let mut data = serde_json::to_value(&save_config)?;
+        // Preserve preferences when changing connections, but forget deleted IDs.
+        if config_file_path.try_exists()? {
+            let mut previous: serde_json::Value =
+                serde_json::from_reader(File::open(&config_file_path)?)?;
+            if let Some(filters) = previous
+                .get_mut("visit_filters")
+                .and_then(|v| v.as_object_mut())
+            {
+                filters.retain(|id, _| self.servers.iter().any(|s| s.id == *id));
+                if !filters.is_empty() {
+                    data["visit_filters"] = previous["visit_filters"].take();
+                }
+            }
+        }
+        Self::publish(config_file_path, &data)
+    }
+
+    // B170. Patch only the selected preference in the latest client file.
+    // Never decrypt, rotate or replace saved login credentials for a filter.
+    pub(crate) fn visit_filters(
+        id: &str,
+        site: &str,
+        update: Option<serde_json::Value>,
+    ) -> Result<Option<serde_json::Value>> {
+        use serde_json::{json, Value};
+        let _guard = CLIENT_WRITE.lock().unwrap_or_else(|p| p.into_inner());
+        let path = Self::get_config_path()?;
+        let mut data: Value = serde_json::from_reader(File::open(&path)?)?;
+        anyhow::ensure!(
+            data["servers"]
+                .as_array()
+                .is_some_and(|servers| servers.iter().any(|s| s["id"] == id)),
+            "저장된 연결을 찾을 수 없습니다."
+        );
+        let old = &data["visit_filters"][id];
+        let Some(filters) = update else {
+            return Ok((old["site"] == site).then(|| old["filters"].clone()));
+        };
+        if filters.as_object().is_some_and(|v| v.is_empty()) {
+            if let Some(all) = data["visit_filters"].as_object_mut() {
+                if all.remove(id).is_none() {
+                    return Ok(None);
+                }
+                if all.is_empty() {
+                    data.as_object_mut()
+                        .context("클라이언트 설정 형식을 확인하세요.")?
+                        .remove("visit_filters");
+                }
+            } else {
+                return Ok(None);
+            }
+        } else {
+            let entry = json!({"site":site, "filters":filters});
+            if old == &entry {
+                return Ok(None);
+            }
+            if !data["visit_filters"].is_object() {
+                data["visit_filters"] = json!({});
+            }
+            data["visit_filters"][id] = entry;
+        }
+        Self::publish(path, &data)?;
+        Ok(None)
+    }
+
+    fn publish(config_file_path: PathBuf, data: &serde_json::Value) -> Result<()> {
+        let parent = config_file_path
+            .parent()
+            .context("설정 폴더를 확인하세요.")?;
         let mut pending = tempfile::NamedTempFile::new_in(parent)?;
-        serde_json::to_writer_pretty(&mut pending, &save_config)?;
+        serde_json::to_writer_pretty(&mut pending, data)?;
         pending.as_file().sync_all()?;
         pending.persist(config_file_path)?;
         Ok(())

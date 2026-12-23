@@ -51,7 +51,7 @@ use commands::{
     },
     ssh_command::{
         check_server, community, notification_settings, prepare_site_visit, restart_server,
-        visitor_report,
+        visitor_filters, visitor_post, visitor_report,
     },
     transfer_command::{
         check_download_conflicts, check_upload_conflicts, delete_remote_paths, download_to_local,
@@ -130,6 +130,8 @@ fn main() -> Result<()> {
             check_connection,
             restart_server,
             visitor_report,
+            visitor_filters,
+            visitor_post,
             community,
             notification_settings,
             prepare_site_visit,

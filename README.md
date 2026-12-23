@@ -84,9 +84,13 @@ Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](htt
 
 **방문 통계 → [방문 기록](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b154.md)**에서 잠금 화면, 비밀번호 실패, 인증 수단별 열람과 일반 방문을 구분합니다. **본문 열람 전체 → 비공개 글 → INN 제외**를 고르면 [사이트 보기로 연 방문](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b153.md)을 빼고 비공개 본문 열람을 확인할 수 있습니다. **조건으로 알림 만들기**를 누르면 같은 조건으로 알림을 편집할 수 있습니다. 이 단계에서 자동으로 저장하거나 발송하지 않습니다.
 
-**방문 기록 → 접속 유형 → 자동화 추정**에서 [프로그램 이름](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b157.md)을 누르면 해당 프로그램의 방문만 표시합니다. 이름을 알 수 없는 요청에는 **자동화 추정**만 표시합니다.
+**방문 기록 → 접속 유형 → 자동화 추정**에서 [프로그램 이름](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b157.md)을 우클릭해 **필터 추가**를 고르면 해당 프로그램의 방문만 표시합니다. 이름을 알 수 없는 요청에는 **자동화 추정**만 표시합니다.
 
-방문 기록에서 외부 도메인 위에 마우스를 올리면 [유입 주소](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b159.md)가 표시됩니다. 도메인을 누르면 같은 호스트에서 온 방문을 모아 봅니다. 경로와 쿼리는 서버의 `visit_referrer` 설정과 브라우저가 전달한 주소에 따라 달라집니다.
+방문 기록에서 외부 도메인 위에 마우스를 올리면 [유입 주소](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b159.md)가 표시됩니다. 도메인을 우클릭해 **필터 추가**를 고르면 같은 호스트에서 온 방문을 모아 봅니다. 경로와 쿼리는 서버의 `visit_referrer` 설정과 브라우저가 전달한 주소에 따라 달라집니다.
+
+[방문 통계의 글](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b169.md)을 클릭하면 INN에서 해당 파일을 엽니다. 외부 유입 도메인을 클릭하면 쿼리를 제외한 도메인과 경로를 Google에서 검색하고, IP를 클릭하면 IPinfo에서 조회합니다. 지도 클릭은 지도만 확대합니다.
+
+[포함·제외 조건과 검색어](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b170.md)는 이 기기의 연결별 설정에 자동 저장됩니다. 다시 열면 같은 조건으로 최근 24시간을 표시합니다. 필터로 지정한 IP나 경로는 설정 파일에 평문으로 남습니다. **필터 초기화**는 현재 연결에 저장한 조건도 지웁니다.
 
 방문 통계에서 프로그램 이름, IP, 유입 도메인 등을 우클릭해 [필터 추가 또는 제외](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b160.md)를 선택합니다. 예를 들어 **Facebook 미리보기**를 제외하면 다른 자동화 프로그램은 계속 표시됩니다.
 

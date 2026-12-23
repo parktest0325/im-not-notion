@@ -16,11 +16,13 @@
   import { HOME, WIDTH, HEIGHT, MAX_ZOOM, pan, scale, project, clamp, wheelFactor,
     validCoordinates, type Coordinates } from "./mapGeometry";
   import type { VisitCountry, VisitPoint, VisitQuery, VisitReport } from "../types/generated";
+  import { placeFilter, type filterAction } from "./visitFilters";
 
   export let report: VisitReport;
   export let lifetime: boolean;
   export let query: VisitQuery;
   export let emphasis: Location | undefined;
+  export let filter: ReturnType<typeof filterAction>;
 
   // Keep the previous zoom on pagination, but center a newly selected city.
   let lastFocus = "";
@@ -217,6 +219,7 @@
           {#if !(hasDistricts && shape.code === "KR") && !surroundings.has(shape.code) && (shape.code !== country?.code || !detail?.outline)}
             {#if row && !lifetime}
               <path role="button" tabindex="0" class="place" aria-label={`${shape.name} · ${row.views}건`}
+                use:filter={placeFilter(row)}
                 fill={shade(row.views, topCountry)} d={shape.d}
                 on:click={() => { if (!moved) selectRegion(row); }} on:keydown={e => activate(e, () => selectRegion(row))}>
                 <title>{shape.name} · {row.views.toLocaleString()}건</title>
@@ -271,6 +274,7 @@
         {#each groups as group}
           {@const label = caption(group, !!query.country)}
           <circle role="button" tabindex={shown.has(group) ? 0 : -1} class="place" aria-label={`${label} · ${group.views}건`}
+            use:filter={placeFilter(query.country && group.members.length === 1 ? group.members[0] : group)}
             cx={project(group).x} cy={project(group).y}
             r={(3.1 + 2.5 * Math.sqrt(group.views / topPoint)) * unit}
             on:pointerenter={() => selected = group} on:pointerleave={() => selected = undefined}
@@ -306,7 +310,9 @@
       <div class="overlapping" role="group" aria-label="겹친 접속지">
         <button aria-label="접속지 닫기" class="editor-icon" on:click={() => expanded = undefined}><X size={14}/></button>
         {#each list.members as place}
-          <button class="member" on:click={() => selectRegion(place)}>{placeName(place)} · {place.views.toLocaleString()}건</button>
+          <button class="member" on:click={() => selectRegion(place)} use:filter={placeFilter(place)}>
+            {placeName(place)} · {place.views.toLocaleString()}건
+          </button>
         {/each}
       </div>
     {:else if active}
