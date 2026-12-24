@@ -3,7 +3,7 @@
 import { syntaxTree } from "@codemirror/language";
 import type { EditorView } from "@codemirror/view";
 import { highlightTree, tagHighlighter } from "@lezer/highlight";
-import { inCodeFence, fenceLayout } from "./codeFences";
+import { fenceLayout, sourceRow } from "./codeFences";
 import { innHighlight } from "./markdownEditor";
 import type { MapLayout } from "./minimap";
 
@@ -132,30 +132,38 @@ export function paintMinimap(
     if (!palette.has(key)) palette.set(key, style.getPropertyValue(key.split(" ").pop()!).trim() || ink);
     spans.push({ from, to, color: palette.get(key)! });
   });
-  let pos = 0, token = 0;
+  // B171. Continue the same code inset above and below the rendered viewport.
+  // Both lists are in source order, so one pass suffices for long documents.
+  const { blocks, body } = state.field(fenceLayout);
+  const codeInset = parseFloat(style.getPropertyValue("--editor-code-inset")) || 0;
+  let pos = 0, token = 0, line = -1, fence = 0;
   const padding = view.documentPadding.top;
-  const columns = Math.max(1, Math.floor((width - 10) / (map.scale * cell)));
+  const size = (width - 10) / map.scale;
   for (const text of state.doc.iterLines()) {
+    line++;
     const start = pos;
     pos += text.length + 1;
     if (!text || rendered.has(start)) continue;
-    const block = view.lineBlockAt(start);
-    if (!block.height || block.from !== start) continue;
+    const block = sourceRow(view, start);
+    if (!block?.height || block.from !== start) continue;
+    while (fence < blocks.length && blocks[fence].end < line) fence++;
+    const inCode = fence < blocks.length && blocks[fence].start <= line;
     const picture = text.includes("![") && pictures.get(text.trim());
-    if (picture && start >= state.field(fenceLayout).body && !inCodeFence(state, start)) {
-      const size = (width - 10) / map.scale;
+    if (picture && start >= body && !inCode) {
       const x = picture.left * size;
       const w = Math.min(picture.width, size - x);
       const h = Math.min(block.height, w * picture.bitmap.height / picture.bitmap.width);
       ctx.drawImage(picture.bitmap, x, padding + block.top, w, h);
       continue;
     }
+    const inset = inCode ? codeInset : 0;
+    const columns = Math.max(1, Math.floor((size - inset) / cell));
     const lines = Math.max(1, Math.round(block.height / lineHeight));
     let from = 0;
     for (let i = 0; i < lines && from < text.length; i++) {
       const end = fit(text, from, columns);
       const y = padding + block.top + (i + .5) * lineHeight;
-      let x = 0;
+      let x = inset;
       while (from < end) {
         while (token < spans.length && spans[token].to <= start + from) token++;
         const span = spans[token];

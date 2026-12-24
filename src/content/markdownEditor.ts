@@ -87,8 +87,33 @@ const innTheme = EditorView.theme({
   ".cm-img-code-text": {
     color: "var(--reverse-third-color)",
   },
-  ".cm-codeblock-line": {
-    backgroundColor: "var(--code-block-bg)",
+  // B171. Only the code surface is tinted. The sticky gutter stays neutral.
+  ".cm-line.cm-codeblock-line": {
+    paddingLeft: "var(--editor-code-inset)",
+    backgroundColor: "var(--editor-code-bg)",
+  },
+  ".cm-line.cm-codeblock-line.cm-activeLine": {
+    backgroundColor: "var(--editor-code-focus)",
+  },
+  ".cm-code-gap": {
+    height: "var(--editor-code-gap)",
+    position: "relative",
+  },
+  ".cm-code-gap::before": {
+    content: '""',
+    position: "absolute",
+    left: 0,
+    right: 0,
+    height: "var(--editor-code-edge)",
+    backgroundColor: "var(--editor-code-bg)",
+  },
+  ".cm-code-gap-start::before": {
+    bottom: 0,
+    borderRadius: "var(--editor-code-edge) var(--editor-code-edge) 0 0",
+  },
+  ".cm-code-gap-end::before": {
+    top: 0,
+    borderRadius: "0 0 var(--editor-code-edge) var(--editor-code-edge)",
   },
   // B59. Keep both actions out of the line layout and connected to tiny images.
   ".cm-img-tools": {

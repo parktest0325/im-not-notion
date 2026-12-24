@@ -169,6 +169,31 @@ test("B52: only the primary cursor reveals markers, without changing source or e
   assert.deepEqual(markers(state.update({ selection: multi }).state), both.slice(0, 2));
 });
 
+test("B171: half-line gaps stay outside adjacent, empty and incomplete blocks", () => {
+  const doc = "도입\n~~~js\nconst n = 1;\n~~~\n~~~\n~~~\n본문\n~~~text\n끝";
+  const state = EditorState.create({ doc, extensions: [fenceLayout] });
+  const gaps = state.field(fenceLayout).gaps;
+  const positions = [];
+  gaps.between(0, doc.length, (from, to, deco) => {
+    assert.equal(from, to);
+    assert.equal(deco.spec.widget.estimatedHeight, 11);
+    positions.push([from, deco.spec.side]);
+  });
+  const line = n => state.doc.line(n);
+  assert.deepEqual(positions, [
+    [line(2).from, -1], [line(4).to, 1],
+    [line(5).from, -1], [line(6).to, 1],
+    [line(8).from, -1], [line(9).to, 1],
+  ]);
+  for (const n of [2, 3, 4, 5, 6, 7, 9]) {
+    const moved = state.update({selection:{anchor:line(n).from}}).state;
+    assert.equal(moved.field(fenceLayout).gaps, gaps);
+    assert.equal(moved.doc.toString(), doc);
+  }
+  const edited = state.update({changes:{from:line(8).from, to:line(8).to}}).state;
+  assert.equal(edited.field(fenceLayout).gaps.size, 4);
+});
+
 test("B52: incomplete fences remain visible and closing them updates the layout immediately", () => {
   const doc = "제목\n```\n본문\n``";
   const state = EditorState.create({ doc, extensions: [fenceLayout] });

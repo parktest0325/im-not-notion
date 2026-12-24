@@ -75,6 +75,12 @@
 
 [단위 테스트](../../tests/frontmatter.test.mjs)에서 경계 규칙과 다중 선택을 검증한다. [Windows 앱 검사](../../tests/windows_editor.py)의 `check_code_fences`에서 240개 블록이 있는 문서의 높이, 검색, 삭제 키와 저장한 파일 전체를 확인한다. 클릭, 방향키, 범위 선택과 같은 프레임의 연속 입력으로 블록 경계를 왕복한 뒤 코드 줄의 좌표와 스크롤 값이 처음과 일치하는지도 검사한다.
 
+## B171 · 코드 블록 간격과 고정된 줄 번호
+
+[MainContent](../../src/content/MainContent.svelte)의 읽기 화면은 한 코드 블록의 행들을 같은 너비의 CSS 그리드에 놓고 줄 번호를 왼쪽에 고정한다. 번호와 코드 사이를 띄우고 탭의 기준점을 코드 시작에 맞춘다. [편집기 색상](../../src/styles.css)은 대화 상자 배경과 구분한다.
+
+[fenceDecorations](../../src/content/codeFences.ts)는 구분자 바깥에 반 줄 높이의 블록 위젯을 등록한다. 커서 이동 때 여백 목록을 재사용한다. `sourceRow`는 위젯을 제외한 텍스트 높이와 위치를 반환하므로 구분자를 열고 닫을 때와 [미니맵](../../src/content/paintMinimap.ts)을 그릴 때 같은 좌표를 쓴다. [Windows 앱 검사](../../tests/windows_code_blocks.py)로 가로 스크롤 양끝의 줄 번호 좌표, 양쪽 테마, 줄 바꿈, 탭 정렬과 원문 보존을 확인한다.
+
 ## CMS-20 · B53 변경분 저장과 inn-agent
 
 - [연결](../../src-tauri/src/workspace/store.rs)에서 `cms_config.use_agent`가 켜진 경우에만 사이트 루트에 있는 `inn-agent`의 일반 파일 여부와 `hello` 응답을 확인한다. [Agent](../../src-tauri/src/workspace/agent.rs)는 SSH 연결을 재사용하고 요청별로 새 채널을 연다. 표준 입력으로 JSON을 한 번 보내고 EOF, 응답 크기, 종료 상태, 프로토콜과 해시를 확인한다. 시작할 수 없는 사이트는 일반 SFTP로 열린다.

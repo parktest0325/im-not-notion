@@ -64,6 +64,9 @@
   --scrollbar-thumb: #64646445;
   --scrollbar-thumb-hover: #64646480;
   --code-block-bg: #f6f8fa;
+  /* B171. Editor code has its own surface. Dialogs use --code-block-bg. */
+  --editor-code-bg: #eaf0f7;
+  --editor-code-focus: #dce7f4;
   --code-keyword: #0000ff;
   --code-string: #a31515;
   --code-comment: #008000;
@@ -127,6 +130,8 @@
   --scrollbar-thumb: #79797966;
   --scrollbar-thumb-hover: #797979b3;
   --code-block-bg: #232324;
+  --editor-code-bg: #292f37;
+  --editor-code-focus: #343d49;
   --code-keyword: #569cd6;
   --code-string: #ce9178;
   --code-comment: #6a9955;
@@ -146,6 +151,9 @@
   --editor-size: 15px;
   --editor-line: 22px;
   --editor-indent: 56px;
+  --editor-code-gap: calc(var(--editor-line) / 2);
+  --editor-code-inset: 10px;
+  --editor-code-edge: 4px;
   --tab-height: 35px;
   --highlight-color: var(--accent-color);
   --toggle-on-bg: #007acc;

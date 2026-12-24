@@ -1,6 +1,6 @@
 // CMS-19 · B52. Preview and editing use zero-based source lines, including metadata.
 import { StateField, Transaction, type EditorState } from "@codemirror/state";
-import { Decoration, EditorView, keymap, WidgetType, type DecorationSet } from "@codemirror/view";
+import { BlockType, Decoration, EditorView, keymap, WidgetType, type BlockInfo, type DecorationSet } from "@codemirror/view";
 import { bodyStart } from "../workspace/frontmatter";
 
 export type CodeFence = { start: number; end: number; closed: boolean };
@@ -62,25 +62,44 @@ class HiddenFence extends WidgetType {
 
 const hidden = Decoration.replace({ block: true, widget: new HiddenFence() });
 const blank = Decoration.replace({});
+
+// B171. The gaps always stay outside the markers. Using block widgets keeps
+// CodeMirror's off-screen height map and line-number gutter in sync.
+class FenceGap extends WidgetType {
+  constructor(private edge: "start" | "end") { super(); }
+  get estimatedHeight() { return 11; } // --editor-code-gap at the default 22px line height
+  toDOM() {
+    const node = document.createElement("div");
+    node.className = "cm-code-gap cm-code-gap-" + this.edge;
+    node.setAttribute("aria-hidden", "true");
+    return node;
+  }
+}
+const before = Decoration.widget({ block: true, side: -1, widget: new FenceGap("start") });
+const after = Decoration.widget({ block: true, side: 1, widget: new FenceGap("end") });
+
 type Layout = {
   body: number;
   blocks: CodeFence[];
   active?: CodeFence;
   folded: DecorationSet;
   decorations: DecorationSet;
+  gaps: DecorationSet;
 };
 
-function foldedMarkers(state: EditorState, blocks: CodeFence[]) {
+function fenceDecorations(state: EditorState, blocks: CodeFence[]) {
   const ranges = [];
+  const gaps = [];
   for (const block of blocks) {
-    if (!block.closed) continue;
     const open = state.doc.line(block.start + 1);
     const close = state.doc.line(block.end + 1);
+    gaps.push(before.range(open.from), after.range(close.to));
+    if (!block.closed) continue;
     // An empty pair needs one clickable row. Incomplete fences stay editable.
     const first = block.end === block.start + 1 ? blank : hidden;
     ranges.push(first.range(open.from, open.to), hidden.range(close.from, close.to));
   }
-  return Decoration.set(ranges);
+  return { folded: Decoration.set(ranges), gaps: Decoration.set(gaps) };
 }
 
 function layout(state: EditorState, previous?: Layout): Layout {
@@ -92,13 +111,13 @@ function layout(state: EditorState, previous?: Layout): Layout {
 
   // Reuse the fully folded set across cursor moves. Only the active block's
   // two replacements are filtered out, regardless of how long the article is.
-  const folded = previous?.folded ?? foldedMarkers(state, blocks);
+  const { folded, gaps } = previous ?? fenceDecorations(state, blocks);
   const decorations = active?.closed ? folded.update({
     filterFrom: state.doc.line(active.start + 1).from,
     filterTo: state.doc.line(active.end + 1).to,
     filter: () => false,
   }) : folded;
-  return { body, blocks, active, folded, decorations };
+  return { body, blocks, active, folded, decorations, gaps };
 }
 
 // A direct decoration source is required for block replacements that change height.
@@ -108,7 +127,10 @@ export const fenceLayout = StateField.define<Layout>({
     if (tr.docChanged) return layout(tr.state);
     return tr.selection ? layout(tr.state, value) : value;
   },
-  provide: field => EditorView.decorations.from(field, value => value.decorations),
+  provide: field => [
+    EditorView.decorations.from(field, value => value.decorations),
+    EditorView.decorations.from(field, value => value.gaps),
+  ],
 });
 
 export function inCodeFence(state: EditorState, pos: number) {
@@ -135,10 +157,20 @@ export const fenceKeys = keymap.of([
   { key: "Delete", run: view => revealNeighbor(view, 1) },
 ]);
 
+// B171. A source line may include a spacer, a text row, or just a hidden
+// marker. Only its text contributes to the minimap and cursor anchor.
+export function sourceRow(view: EditorView, pos: number): BlockInfo | undefined {
+  const line = view.lineBlockAt(pos);
+  const parts = line.type;
+  if (typeof parts !== "number") return parts.find(part => part.type === BlockType.Text);
+  return parts === BlockType.Text ? line : undefined;
+}
+
 // CodeMirror normally anchors to glyph bounds. Match the top of the source row
 // in both directions, including the editor padding and the font's line spacing.
 export function rowOffset(view: EditorView, pos: number) {
-  return view.lineBlockAt(pos).top + view.documentPadding.top - view.scrollDOM.scrollTop;
+  const row = sourceRow(view, pos) ?? view.lineBlockAt(pos);
+  return row.top + view.documentPadding.top - view.scrollDOM.scrollTop;
 }
 
 export const anchorSourceRow = EditorView.scrollHandler.of((view, range, { y, yMargin }) => {
@@ -153,8 +185,9 @@ export const anchorSourceRow = EditorView.scrollHandler.of((view, range, { y, yM
 function foldedOffset(view: EditorView, pos: number, previous?: CodeFence) {
   const offset = rowOffset(view, pos);
   if (!previous?.closed) return offset;
-  const open = view.lineBlockAt(view.state.doc.line(previous.start + 1).from);
-  const close = view.lineBlockAt(view.state.doc.line(previous.end + 1).from);
+  const open = sourceRow(view, view.state.doc.line(previous.start + 1).from);
+  const close = sourceRow(view, view.state.doc.line(previous.end + 1).from);
+  if (!open || !close) return offset;
   // If the user scrolled away, keep the currently visible text stationary.
   const top = view.scrollDOM.scrollTop - view.documentPadding.top;
   if (close.bottom <= top || open.top >= top + view.scrollDOM.clientHeight) return offset;

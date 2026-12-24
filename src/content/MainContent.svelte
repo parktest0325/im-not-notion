@@ -166,7 +166,15 @@
   function handlePreviewDblClick(e: MouseEvent) {
     targetImage = null;
     if ($current && $relativeFilePath != "") {
-      const target = (e.target as HTMLElement).closest('[data-line]');
+      const hit = e.target as HTMLElement;
+      let target = hit.closest('[data-line]');
+      // B171. Double-clicking the new spacing selects the nearest code row.
+      const frame = !target && hit.closest(".preview-code-frame");
+      if (frame) {
+        const rect = frame.getBoundingClientRect();
+        target = frame.querySelector(e.clientY < rect.top + rect.height / 2 ?
+          "[data-number]:first-child" : "[data-number]:last-child");
+      }
       targetLine = target ? parseInt(target.getAttribute('data-line')!) : 0;
       // 클릭한 줄의 뷰포트 내 상대 위치 (0=상단, 1=하단)
       if (target) {
@@ -952,15 +960,17 @@
       {#each toPreviewBlocks(fileContent) as block}
         {#if block.kind === "code"}
           {@const tokenLines = highlightTokens(block, hlVersion)}
-          <div class="preview-code-block" class:wrap={codeWrap} data-line={block.lines[0].i}>
-            {#each block.lines as pl, idx}
-              {@const toks = tokenLines[idx] ?? [{ text: pl.text, cls: null }]}
-              {#if highlightLine === pl.i + 1}
-                <div data-line={pl.i} data-number={pl.i + 1} class="highlight-line" bind:this={highlightEl}>{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}</div>
-              {:else}
-                <div data-line={pl.i} data-number={pl.i + 1}>{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}</div>
-              {/if}
-            {/each}
+          <div class="preview-code-frame">
+            <div class="preview-code-block" class:wrap={codeWrap}>
+              {#each block.lines as pl, idx}
+                {@const toks = tokenLines[idx] ?? [{ text: pl.text, cls: null }]}
+                {#if highlightLine === pl.i + 1}
+                  <div data-line={pl.i} data-number={pl.i + 1} class="highlight-line" bind:this={highlightEl}>{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}</div>
+                {:else}
+                  <div data-line={pl.i} data-number={pl.i + 1}>{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}</div>
+                {/if}
+              {/each}
+            </div>
           </div>
         {:else}
           {@const mdLines = markdownTokens(block.lines.map((l) => l.text).join("\n"), block.lines[0].i === 0)}
@@ -1045,9 +1055,58 @@
     user-select:none;
     pointer-events:none;
   }
-  .preview-code-block { white-space:normal; background:var(--code-block-bg); overflow-x:auto; }
-  .preview-code-block > div { white-space:pre; width:max-content; min-width:100%; }
-  .preview-code-block.wrap > div { white-space:pre-wrap; width:auto; }
+  /* B171. Reserve half a source line at each edge without adding a numbered row. */
+  .preview-code-frame {
+    position:relative;
+    padding-block:var(--editor-code-gap);
+    white-space:normal;
+  }
+  .preview-code-frame::before {
+    content:"";
+    position:absolute;
+    inset-block:calc(var(--editor-code-gap) - var(--editor-code-edge));
+    inset-inline:var(--editor-indent) 0;
+    background:var(--editor-code-bg);
+    border-radius:var(--editor-code-edge);
+    pointer-events:none;
+  }
+  /* All rows share the longest line's width, so a short row's number can't
+     scroll out of its own containing block when a longer line is panned. */
+  .preview-code-block {
+    --code-left:calc(var(--editor-indent) + var(--editor-code-inset));
+    position:relative;
+    display:grid;
+    grid-template-columns:minmax(max-content, 1fr);
+    overflow-x:auto;
+    tab-size:4;
+  }
+  .preview-code-block > [data-number] {
+    /* Tab stops must start at the first code column, even with the sticky number. */
+    padding-left:var(--code-left);
+    text-indent:calc(-1 * var(--code-left));
+    white-space:pre;
+  }
+  .preview-code-block > [data-number]::before {
+    position:sticky;
+    z-index:1;
+    display:inline-block;
+    vertical-align:top;
+    width:var(--code-left);
+    text-indent:0;
+    padding-right:calc(17px + var(--editor-code-inset));
+    background:linear-gradient(to right,var(--content-bg-color) var(--editor-indent),var(--editor-code-bg) var(--editor-indent));
+  }
+  .preview-code-block.wrap { grid-template-columns:minmax(0, 1fr); }
+  .preview-code-block.wrap > [data-number] {
+    text-indent:0;
+    white-space:pre-wrap;
+    word-break:break-all;
+  }
+  .preview-code-block.wrap > [data-number]::before { position:absolute; }
+  .preview-code-block::-webkit-scrollbar-track:horizontal,
+  .content-root :global(.cm-scroller::-webkit-scrollbar-track:horizontal) {
+    margin-left:var(--editor-indent);
+  }
   .content-root :global(.cm-codeblock-line) {
     white-space: pre;
   }

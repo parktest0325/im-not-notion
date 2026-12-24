@@ -27,7 +27,7 @@ Hugo와 innk에서 탭 오른쪽의 **글 속성**을 누르면 제목과 날짜
 
 긴 글을 읽거나 편집할 때는 오른쪽 [본문 미니맵](./docs/guide/WORKSPACES.md#본문-미니맵)에서 원하는 문단을 클릭하거나 현재 구간을 끌어 이동합니다.
 
-[코드 블록 편집](./docs/guide/WORKSPACES.md#코드-블록-편집) 중에는 커서가 있는 블록의 시작과 끝 표시만 보입니다. 다른 블록은 코드만 표시합니다.
+[코드 블록 편집](./docs/guide/WORKSPACES.md#코드-블록-편집) 중에는 커서가 있는 블록의 시작과 끝 표시만 보입니다. 다른 블록은 코드만 표시합니다. [코드 블록 위아래](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b171.md)에 반 줄씩 여백이 있고, 가로로 스크롤해도 줄 번호는 왼쪽에 남습니다.
 
 같은 SSH 계정에서 블로그를 여러 개 관리한다면 [사이트 설정 폴더](docs/guide/WORKSPACES.md#같은-계정에서-블로그-전환)를 연결마다 지정하세요. 비워 두면 SSH 홈 설정을 사용합니다.
 
