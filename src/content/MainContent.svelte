@@ -1067,7 +1067,6 @@
     inset-block:calc(var(--editor-code-gap) - var(--editor-code-edge));
     inset-inline:var(--editor-indent) 0;
     background:var(--editor-code-bg);
-    border-radius:var(--editor-code-edge);
     pointer-events:none;
   }
   /* All rows share the longest line's width, so a short row's number can't

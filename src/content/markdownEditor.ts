@@ -109,11 +109,9 @@ const innTheme = EditorView.theme({
   },
   ".cm-code-gap-start::before": {
     bottom: 0,
-    borderRadius: "var(--editor-code-edge) var(--editor-code-edge) 0 0",
   },
   ".cm-code-gap-end::before": {
     top: 0,
-    borderRadius: "0 0 var(--editor-code-edge) var(--editor-code-edge)",
   },
   // B59. Keep both actions out of the line layout and connected to tiny images.
   ".cm-img-tools": {

@@ -36,6 +36,12 @@ def first_ink(row):
     }""")
 
 
+def check_square_corners(edges):
+    # The preview paints one surface. CodeMirror paints its top and bottom separately.
+    radii = edges.evaluate_all("rows => rows.map(r => getComputedStyle(r, '::before').borderRadius)")
+    assert radii and all(radius == "0px" for radius in radii), radii
+
+
 def check(binary=BINARY, output=None):
     with test_workspace() as folder, sync_playwright() as pw:
         seed(folder, binary=binary)
@@ -100,6 +106,7 @@ def check(binary=BINARY, output=None):
                 page.wait_for_function("""dark => document.documentElement.classList.contains('dark') === dark""",
                                        arg=scheme == "dark")
                 assert frame.first.evaluate("e=>getComputedStyle(e,'::before').backgroundColor") == surface
+                check_square_corners(frame)
                 numbers = gutter_boxes(session, [19, 20, 21])
                 first = row(19).bounding_box()["x"]
                 assert numbers[0][0] == numbers[1][0] == numbers[2][0] == first
@@ -128,6 +135,7 @@ def check(binary=BINARY, output=None):
             row(14).dblclick()
             expect(focused).to_have_text(source[13])
             expect(code.locator(".cm-code-gap")).to_have_count(8)
+            check_square_corners(code.locator(".cm-code-gap"))
             assert code.locator(".cm-code-gap").evaluate_all(
                 "(rows,h)=>rows.every(r=>r.offsetHeight===h/2)", h)
             first_code = code.locator(".cm-line").filter(has_text="async function")
@@ -148,6 +156,7 @@ def check(binary=BINARY, output=None):
             expect(ui.page.locator(".statusbar .position")).to_contain_text("줄 9,")
             page.emulate_media(color_scheme="light")
             expect(focused).to_have_css("background-color", "rgb(220, 231, 244)")
+            check_square_corners(code.locator(".cm-code-gap"))
             code.press("Escape")
             expect(row(9)).to_be_visible()
             for y, number in [(2, 9), (frame.first.bounding_box()["height"] - 2, 12)]:
@@ -164,7 +173,7 @@ def check(binary=BINARY, output=None):
                 expect(row(number)).to_be_visible()
             assert not errors, errors
         assert path.read_bytes() == contents
-    print("B171 OK - light/dark, half-line spacing, fixed preview/editor numbers, wrap, edges and source")
+    print("B171 OK - light/dark, square corners, half-line spacing, fixed preview/editor numbers, wrap and source")
 
 
 if __name__ == "__main__":
