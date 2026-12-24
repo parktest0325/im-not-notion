@@ -1,6 +1,7 @@
 <script lang="ts">
   // B49, B50. Connection, save state and caret position belong to the active session.
-  import { Smile, Check, Circle, ChevronsLeftRight, FileCode2, Unplug, WrapText } from "lucide-svelte";
+  import { Smile, Check, Circle, ChevronsLeftRight, FileCode2, Keyboard, Unplug, WrapText } from "lucide-svelte";
+  import { vimDialog, vimEnabled, vimMode } from "../content/vimSettings";
   import { isConnected, activeServerName, lastSavedAt } from "../stores";
 
   import { selection } from "../sidebar/treeSelection";
@@ -40,6 +41,13 @@
   {#if $selection?.size}
     <span class="item" role="status">{$selection.size}개 항목 선택됨</span>
   {/if}
+  <!-- B173. Keep the opt-in switch available before opening a document. -->
+  <button class="wrap vim" class:enabled={$vimEnabled} aria-label="Vim 모드 설정" aria-haspopup="dialog"
+    title={"Vim 모드 설정 · " + ($vimEnabled ? "사용 중" : "꺼짐")}
+    on:mousedown|preventDefault on:click={() => $vimDialog = true}>
+    <Keyboard size={15}/>
+    <span>{hasDocument && cursor && $vimEnabled && $vimMode ? $vimMode : "Vim"}</span>
+  </button>
   {#if hasDocument}
     <span class="item saved" role="status">
       {#if dirty}
@@ -108,8 +116,11 @@
     border-radius:0;
   }
   .wrap:hover { background:var(--button-hover-bg-color); }
+  .vim { gap:5px; font:12px var(--font-mono); }
+  .vim.enabled { background:var(--accent-tint); color:var(--accent-strong); font-weight:600; }
+  .vim.enabled:hover { box-shadow:inset 0 -2px var(--accent-color); }
   .wrap[aria-pressed=true] { color:var(--accent-strong); background:var(--accent-tint); }
   .wrap:focus-visible { outline-color:currentColor; }
-  @media (max-width:640px) { .stamp, .encoding { display:none; } }
-  @media (max-width:470px) { .language { display:none; } }
+  @media (max-width:690px) { .stamp, .encoding { display:none; } }
+  @media (max-width:560px) { .language, .vim :global(svg) { display:none; } }
 </style>

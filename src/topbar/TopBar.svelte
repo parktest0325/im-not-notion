@@ -8,8 +8,15 @@
   import { relative, describe } from "../workspace/api";
   import { session } from "../workspace/session";
   export let confirmClose: () => Promise<boolean>;
+  export let focusDocument: () => void;
   export let saveMetadata: (change: (text: string) => string) => Promise<boolean>;
   const { site, tree, current, busy, tools, tabs: { active: tool } } = session();
+  let bar: TabBar;
+
+  // B173. A Vim command may only close the document it started in.
+  export function closeDocument(path: string) {
+    if (!$tool && path === $relativeFilePath) return bar.closeTab(path, true);
+  }
   const { hidden_dir: hiddenDir, section_index: index, metadata_visibility: byField } = site.capabilities;
 
   // B48. During a tab switch neither the last document nor the homepage is the target.
@@ -58,7 +65,7 @@
 </script>
 
 <div class="topbar-row">
-  <div class="tabs-host"><TabBar {confirmClose} /></div>
+  <div class="tabs-host"><TabBar bind:this={bar} {confirmClose} {focusDocument} /></div>
   {#if !$tool}
   <div class="actions">
     <slot />

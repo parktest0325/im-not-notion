@@ -1,12 +1,12 @@
 // CMS-04. The workspace editor and Hugo's existing preview use the same Markdown extensions.
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, Decoration, ViewPlugin } from "@codemirror/view";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
-import { EditorSelection, EditorState, RangeSetBuilder } from "@codemirror/state";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { defaultKeymap, history, historyKeymap, indentMore, indentLess } from "@codemirror/commands";
-import { indentUnit, syntaxHighlighting, HighlightStyle, syntaxTree, LanguageDescription, StreamLanguage } from "@codemirror/language";
+import { indentUnit, syntaxHighlighting, HighlightStyle, syntaxTree, syntaxTreeAvailable, LanguageDescription, StreamLanguage } from "@codemirror/language";
 import type { Language } from "@codemirror/language";
 import { openSearchPanel, search, searchKeymap, searchPanelOpen } from "@codemirror/search";
-import { anchorSourceRow, fenceKeys, fenceLayout } from "./codeFences";
+import { anchorSourceRow, fenceKeys, fenceLayout, inCodeFence } from "./codeFences";
 import FindPanel from "./FindPanel.svelte";
 import { markdown } from "@codemirror/lang-markdown";
 import { yamlFrontmatter } from "@codemirror/lang-yaml";
@@ -275,8 +275,10 @@ if (innHighlight.module) {
 }
 
 // 코드블록(``` 펜스) 줄에 배경을 입혀 옵시디언처럼 블록으로 보이게
+const codeLine = Decoration.line({ class: "cm-codeblock-line" });
 function buildCodeBlockDecorations(view: EditorView): DecorationSet {
-  const builder = new RangeSetBuilder<Decoration>();
+  const offsets = new Set<number>();
+  const { doc } = view.state;
   // B52. Hidden delimiters split visibleRanges. Visit each code block once,
   // even when it crosses a hidden boundary or extends beyond the viewport.
   const { from, to } = view.viewport;
@@ -285,16 +287,23 @@ function buildCodeBlockDecorations(view: EditorView): DecorationSet {
     to,
     enter: (node) => {
       if (node.name !== "FencedCode" && node.name !== "CodeBlock") return;
-      const startLine = view.state.doc.lineAt(Math.max(node.from, from)).number;
-      const endLine = view.state.doc.lineAt(Math.min(node.to, to)).number;
-      for (let l = startLine; l <= endLine; l++) {
-        const line = view.state.doc.line(l);
-        builder.add(line.from, line.from, Decoration.line({ class: "cm-codeblock-line" }));
-      }
+      const startLine = doc.lineAt(Math.max(node.from, from)).number;
+      const endLine = doc.lineAt(Math.min(node.to, to)).number;
+      for (let l = startLine; l <= endLine; l++) offsets.add(doc.line(l).from);
       return false;
     },
   });
-  return builder.finish();
+  // B176. A jump can outrun the background parser. Apply the known code inset
+  // before the block cursor is measured, without parsing the whole document.
+  const pending = !syntaxTreeAvailable(view.state, to);
+  if (pending) {
+    const last = doc.lineAt(to).number;
+    for (let n = doc.lineAt(from).number; n <= last; n++) {
+      const offset = doc.line(n).from;
+      if (!offsets.has(offset) && inCodeFence(view.state, offset)) offsets.add(offset);
+    }
+  }
+  return Decoration.set(Array.from(offsets, pos => codeLine.range(pos)), pending);
 }
 
 const codeBlockPlugin = ViewPlugin.fromClass(

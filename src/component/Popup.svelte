@@ -73,6 +73,8 @@
     border-radius:0 0 4px 4px; padding:10px 14px; flex-wrap:wrap; justify-content:flex-end;
   }
   footer :global(button) { font:inherit; padding:3px 14px; min-width:68px; min-height:28px; border-radius:3px; }
+  /* B173. Clicking a dialog control must not replace the selection in the editor underneath. */
+  dialog :global(button), dialog :global(label) { user-select:none; }
   dialog :global(button:disabled) { opacity:.52; }
   dialog :global(button:focus-visible) { outline-offset:2px; }
   @media (max-height:360px) {

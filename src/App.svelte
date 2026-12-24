@@ -15,7 +15,7 @@
   import StatusBar from "./component/StatusBar.svelte";
   import PluginResultPopup from "./sidebar/PluginResultPopup.svelte";
   import PluginDownloadPopup from "./sidebar/PluginDownloadPopup.svelte";
-  import { handleShortcutEvent, buildShortcutMap, registerAction, unregisterAction } from "./shortcut";
+  import { handleShortcutEvent, buildShortcutMap, registerAction, unregisterAction, resolvedMap, eventToString } from "./shortcut";
   import { relativeFilePath, openTabs, clearClosedTabs, fullFilePath, lastSavedAt, addToast, isConnected, activeServerName, selectedCursor, isEditingFileName, isEditingContent, renamingPath, gotoLine, treeContextMenu } from "./stores";
   import { dispatchPluginActions } from "./pluginActions";
   import type { PluginAction, DownloadItem } from "./types/setting";
@@ -140,7 +140,14 @@
   });
 </script>
 
-<svelte:window on:keydown={(event) => {
+<!-- B175. Tool panes own their keys except for the workbench's close-tab shortcut. -->
+<svelte:window on:keydown|capture={(event) => {
+  if (opened && $activeTool && !managing && !$frontDialog && !event.defaultPrevented &&
+      $resolvedMap.get(eventToString(event)) === "close-tab") {
+    handleShortcutEvent(event, find);
+    if (event.defaultPrevented) event.stopPropagation();
+  }
+}} on:keydown={(event) => {
   if (opened && !$activeTool && !managing && !$frontDialog && !event.defaultPrevented) handleShortcutEvent(event, find);
 }} />
 

@@ -61,6 +61,15 @@
 
 [Windows 앱 검사](../../tests/windows_editor.py)의 `check_theme`과 `check_editor`로 테마 자동 전환과 직접 선택, 다시 실행한 뒤의 설정, 좁은 창의 탐색기, 검색 결과, 편집 중인 본문과 저장 상태를 확인한다. [사용 가이드](../guide/WORKSPACES.md#편집기-테마와-화면)에서 두 테마의 실제 화면을 볼 수 있다.
 
+## B173–B176 · Vim 모드와 탭 단축키
+
+- **B173** [vimSettings](../../src/content/vimSettings.ts)의 `readSettings`는 이 WebView의 `inn-vim`에서 `enabled`와 `keys`를 읽는다. 기본값은 꺼짐이다. 켜져 있을 때만 [WorkspaceHost](../../src/workspace/WorkspaceHost.svelte)가 연결과 함께 [Vim 확장](../../src/content/vimEditor.ts)을 불러온다. [MainContent](../../src/content/MainContent.svelte)는 `vimKeys.reconfigure`로 현재 편집기와 실행 취소 기록을 유지한다. `runFileCommand`는 `:w`와 `:wq`에 기존 `saveContent(true, path)`를 사용한다. 저장 성공 후 같은 글에서 추가 변경이 없을 때만 읽기 화면으로 전환하거나 탭을 닫는다. `:q!`는 미저장 첨부 정리를 기다린다. 이미 자동 저장된 내용은 유지한다.
+- **B174** [VimSettings](../../src/content/VimSettings.svelte)에서 `eventToString`으로 키를 기록한다. `defaultOwner`가 기존 편집 키와 활성 연결의 단축키를 INN에 우선 배정한다. `routeKey`는 편집 본문에서만 동작한다. INN이 맡은 키는 `runScopeHandlers`와 [handleShortcutEvent](../../src/shortcut.ts) 순으로 전달하고 처리되지 않은 복사·붙여넣기 등은 브라우저에 맡긴다. 입력 모드와 한글 조합 중에는 물리 키를 이동 명령으로 변환하지 않는다.
+- **B175** [TabBar.closeTab](../../src/topbar/TabBar.svelte)은 `close-tab` 단축키와 닫기 버튼, Vim 종료 명령의 공통 경로다. 도구 탭은 [App](../../src/App.svelte)에서 터미널이 입력을 받기 전에 현재 탭 닫기만 처리한다. 미저장 글은 `confirmLeave(true)`를 거친다. 키보드로 탭을 닫고 다시 열 때 `focusDocument`와 `focusLoadedPreview`가 포커스를 넘긴다.
+- **B176** Vim이 해석한 `move` 명령의 0부터 시작하는 줄 값을 원문에 맞게 제한한다. 들여쓰기 뒤의 첫 문자로 이동하고 명령 처리가 끝난 직후 `EditorView.scrollIntoView`로 가운데에 표시한다. [buildCodeBlockDecorations](../../src/content/markdownEditor.ts)는 문법 분석이 아직 끝나지 않은 화면에서 기존 펜스 정보를 사용해 첫 커서 측정 전에 코드 여백을 적용한다. 편집기가 닫히면 이전 글을 가리키는 이동 기록을 지운다.
+
+[단위 테스트](../../tests/vim.test.mjs)는 잘못된 저장값과 단축키 우선순위를 검사한다. [Windows 테스트](../../tests/windows_vim.py)는 임시 innk와 Hugo 글, 한글 조합, 저장 중 추가 편집과 충돌, 미저장 이미지 정리, 1,206줄 문서의 코드 행과 커서 좌표, 재실행을 검사한다. [도구 탭 검사](../../tests/windows_capabilities.py)는 로컬 SSH 시험 서버의 터미널 입력칸에서 `Ctrl+W`를 누른다.
+
 ## B172 · 편집 상태에 따른 찾기
 
 [App.find](../../src/App.svelte)는 [handleShortcutEvent](../../src/shortcut.ts)가 전달한 찾기 명령을 편집 상태에 따라 처리한다. 편집기에 포커스가 있으면 CodeMirror의 기본 검색 명령이 먼저 처리한다. 편집 중 사이드바에 포커스가 있으면 [findInDocument](../../src/content/MainContent.svelte)가 같은 편집기에 `openSearchPanel`을 호출한다.
@@ -182,6 +191,7 @@ python tests/loopback_agent.py
 ```powershell
 npm run tauri build -- --no-bundle
 python tests/windows_editor.py
+python tests/windows_vim.py
 python tests/windows_multisite.py
 python tests/windows_agent.py
 python tests/windows_capabilities.py

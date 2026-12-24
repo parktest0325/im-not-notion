@@ -8,6 +8,7 @@
   import HugoSetup from "./HugoSetup.svelte";
   import { createDefaultAppConfig, createDefaultServerEntry, type AppConfig, type ServerEntry } from "../types/setting";
   import Popup from "../component/Popup.svelte";
+  import { vimDialog, vimEnabled } from "../content/vimSettings";
   import { addToast } from "../stores";
   import { describe } from "../workspace/api";
   import { getEffectiveShortcuts, eventToShortcutString, isRecordingShortcut, type PluginShortcutDef } from "../shortcut";
@@ -458,6 +459,12 @@
 
       {:else if editTab === "shortcuts"}
         <div class="space-y-3">
+          <div class="shortcut-row">
+            <span>Vim 모드 · 이 기기의 모든 연결</span>
+            <button type="button" class="shortcut-badge" aria-haspopup="dialog" on:click={() => $vimDialog = true}>
+              Vim 설정 · {$vimEnabled ? "켜짐" : "꺼짐"}
+            </button>
+          </div>
           {#each shortcutEntries as entry}
             <div class="shortcut-row">
               <div class="shortcut-label" title="{entry.description} ({entry.id})">

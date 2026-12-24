@@ -4,6 +4,8 @@
   import { invoke } from "@tauri-apps/api/core";
   import App from "../App.svelte";
   import SettingsPopup from "../sidebar/SettingsPopup.svelte";
+  import { loadVim, vimDialog, vimEnabled } from "../content/vimSettings";
+  import VimSettings from "../content/VimSettings.svelte";
   import type { OpenedWorkspace, SavedSite } from "../types/generated";
   import { describe } from "./api";
   import { chooseConnection, type ConnectionAction } from "./connections";
@@ -44,7 +46,12 @@
     }
   }
 
-  onMount(() => { connect(); });
+  onMount(() => {
+    // B176. Opted-in users can type :42 immediately on their first document.
+    // A failed preload will be retried with a visible error on entering edit mode.
+    if ($vimEnabled) void loadVim().catch(() => {});
+    connect();
+  });
 
   let editor: App;
   let detached = false;
@@ -88,4 +95,7 @@
 {/key}
 {#if settings}
   <SettingsPopup show {recoverId} passwordIds={entries.filter(s => s.password_required).map(s => s.id)} previous={returnTo} startAdding={settings === "add"} {prepareChange} {closeSettings}/>
+{/if}
+{#if $vimDialog}
+  <VimSettings />
 {/if}

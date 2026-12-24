@@ -2,10 +2,11 @@
   import { afterUpdate, onMount, onDestroy } from "svelte";
   import { ChevronDown, X } from "lucide-svelte";
   import MarkdownIcon from "../resource/MarkdownIcon.svelte";
-  import { openTabs, relativeFilePath, selectedCursor, pushClosedTab, popClosedTab } from "../stores";
+  import { openTabs, relativeFilePath, selectedCursor, pushClosedTab, popClosedTab, isEditingFileName } from "../stores";
   import { registerAction, unregisterAction } from "../shortcut";
   import { session } from "../workspace/session";
   export let confirmClose: () => Promise<boolean>;
+  export let focusDocument: () => void;
   import { isTool, toolDefinitions } from "../workspace/toolTabs";
   const { busy, dirty, tabs } = session();
   const { active, opened } = tabs;
@@ -44,8 +45,12 @@
     relativeFilePath.set(path);
   }
 
-  async function closeTab(path: string) {
-    if (isTool(path)) return tabs.close(path);
+  export async function closeTab(path: string, keyboard = false) {
+    if (isTool(path)) {
+      tabs.close(path);
+      if (keyboard && !$active) focusDocument();
+      return;
+    }
     if ($busy) return;
     if ($dirty && path === $relativeFilePath && !await confirmClose()) return;
     const idx = $openTabs.indexOf(path);
@@ -56,6 +61,7 @@
       const fallback = next[idx] ?? next[idx - 1];
       if (fallback) {
         activate(fallback);
+        if (keyboard) focusDocument();
       } else {
         relativeFilePath.set("");
         if (!$active && $opened.length) tabs.select($opened[0]);
@@ -102,14 +108,22 @@
     return () => observer.disconnect();
   });
 
-  // Mod+Shift+T: 최근 닫은 탭 복원 (LIFO)
+  // B175. Reuse closeTab for modified articles, tool panes and the last open document.
   onMount(() => {
+    registerAction("close-tab", () => {
+      if (selected && !$isEditingFileName) void closeTab(selected, true);
+    });
     registerAction("reopen-tab", () => {
+      if ($busy || $isEditingFileName) return;
       const p = popClosedTab($openTabs);
-      if (p) activate(p);
+      if (p) {
+        activate(p);
+        focusDocument();
+      }
     });
   });
   onDestroy(() => {
+    unregisterAction("close-tab");
     unregisterAction("reopen-tab");
   });
 

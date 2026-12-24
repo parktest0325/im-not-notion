@@ -22,6 +22,7 @@ export const BUILTIN_DEFAULTS: Record<string, BuiltinDef> = {
   "exit-edit":  { shortcuts: ["Escape"],                 description: "편집 종료" },
   rename:       { shortcuts: ["F2", "Enter"],            description: "파일 이름 변경" },
   characters:   { shortcuts: ["CmdOrCtrl+."],            description: "이모지와 특수문자 삽입" }, // B60
+  "close-tab":  { shortcuts: ["CmdOrCtrl+W"],            description: "현재 탭 닫기" }, // B175
   "reopen-tab": { shortcuts: ["CmdOrCtrl+Shift+T"],      description: "닫은 탭 다시 열기" },
 };
 
@@ -83,7 +84,7 @@ function normalizeKey(key: string): string {
   return key.toLowerCase();
 }
 
-function eventToString(e: KeyboardEvent): string {
+export function eventToString(e: KeyboardEvent): string {
   const parts: string[] = [];
   if (e.ctrlKey) parts.push("Ctrl");
   if (e.metaKey) parts.push("Meta");
@@ -292,6 +293,7 @@ export function handleShortcutEvent(event: KeyboardEvent, find: () => void): voi
   const handler = actionHandlers.get(actionId);
   if (handler) {
     event.preventDefault();
+    if (actionId === "close-tab" && (event.repeat || event.isComposing)) return;
     handler();
   }
 }

@@ -22,6 +22,8 @@
   import ConfirmModal from "../component/ConfirmModal.svelte";
   import LogoSVG from "../resource/LogoSVG.svelte";
   import { registerAction, unregisterAction } from "../shortcut";
+  import { imeCommand, loadVim, vimEnabled, vimRuntime } from "./vimSettings";
+  import type { FileCommand } from "./vimEditor";
 
   import { markdownExtensions, innHighlight, resolveFenceLanguage } from "./markdownEditor";
   // CodeMirror
@@ -72,6 +74,19 @@
   // CodeMirror
   let view: EditorView | null = null;
   const editableCompartment = new Compartment();
+  const vimKeys = new Compartment();
+  let topBar: TopBar;
+  let previewCursor: number | undefined;
+  let startKey: "i" | ":" | undefined;
+
+  // B173. Keep the existing editor, pending diff and undo stack across mode switches.
+  function vimBindings(enabled: boolean) {
+    return enabled && vimRuntime ? vimRuntime.vimExtensions(runFileCommand) : [];
+  }
+  function setVim(enabled: boolean) {
+    view?.dispatch({ effects: vimKeys.reconfigure(vimBindings(enabled)) });
+  }
+  $: setVim($vimEnabled);
 
   // B50. Use the real document offset for the status bar, including tabs and Unicode.
   function updateCursor(state: EditorState) {
@@ -90,12 +105,14 @@
     // B52. Select the destination before the first layout, even far down the article.
     const doc = Text.of(fileContent.split("\n"));
     pending = ChangeSet.empty(doc.length);
-    const anchor = targetLine < 0 ? bodyStart(fileContent) : doc.line(Math.min(targetLine + 1, doc.lines)).from;
+    const anchor = startKey && previewCursor !== undefined ? Math.min(previewCursor, doc.length)
+      : targetLine < 0 ? bodyStart(fileContent) : doc.line(Math.min(targetLine + 1, doc.lines)).from;
     const state = EditorState.create({
       doc,
       selection: { anchor },
       extensions: [
         editableCompartment.of(EditorView.editable.of(editable)),
+        vimKeys.of(vimBindings($vimEnabled)),
         // 이미지 문법을 실제 이미지로 렌더링 (</> 버튼으로 코드 편집)
         imageExtensions,
         characterExtensions,
@@ -105,6 +122,7 @@
           // Escape → exit edit (검색 패널이 열려있으면 searchKeymap이 먼저 닫도록 양보)
           { key: "Escape", run: (v) => {
             if (searchPanelOpen(v.state)) return false;
+            if ($vimEnabled) return true;
             if (editable) { tryExitEdit(); return true; }
             return false;
           }},
@@ -151,8 +169,9 @@
   //       and would cause infinite re-runs when createEditorView sets `view`.
 
   // B49. Keep the editor keyboard-accessible even without a separate edit button.
-  function editFromStart() {
+  function editFromStart(key?: "i" | ":") {
     if (!$current) return;
+    startKey = key;
     targetLine = -1;
     highlightLine = 0;
     editable = true;
@@ -191,9 +210,20 @@
 
   function enterEditMode() {
     isEditingContent.set(true);
-    tick().then(() => {
+    tick().then(async () => {
+      if ($vimEnabled && !vimRuntime) {
+        try { await loadVim(); }
+        catch {
+          addToast("Vim을 불러오지 못했습니다. 글을 읽기 화면에 유지합니다.");
+          editable = false;
+          return;
+        }
+      }
+      if (!editable || !editorContainer?.isConnected) return;
       createEditorView();
       view?.focus();
+      if (view && startKey && $vimEnabled) vimRuntime?.firstKey(view, startKey);
+      startKey = undefined;
       startAutoSave();
     });
   }
@@ -208,6 +238,7 @@
       fileContent = view.state.doc.toString();
       // 커서가 있는 줄 번호와 뷰포트 내 상대 위치 저장
       const cursor = view.state.selection.main.head;
+      previewCursor = $current?.path === relative(currentFilePath) ? cursor : undefined;
       targetLine = previewLine(view.state.field(fenceLayout).blocks, view.state.doc.lineAt(cursor).number - 1);
       const row = view.state.doc.line(targetLine + 1);
       const vpHeight = view.scrollDOM.clientHeight;
@@ -336,15 +367,18 @@
     if (editable) startAutoSave();
   }
 
+  async function discardPendingImages() {
+    if (!$current || site.profile !== WorkspaceProfile.Innk) return true;
+    $busy = true;
+    try { await api.discardImages($current.path); return true; }
+    catch (error) { addToast("미저장 이미지 정리 실패 · " + describe(error)); return false; }
+    finally { $busy = false; }
+  }
+
   async function finishDecision(discard = false) {
     const next = decision;
     if (!next || $busy) return;
-    if ((discard || next.kind === "reload") && $current && site.profile === WorkspaceProfile.Innk) {
-      $busy = true;
-      try { await api.discardImages($current.path); }
-      catch (error) { addToast("미저장 이미지 정리 실패 · " + describe(error)); }
-      finally { $busy = false; }
-    }
+    if (discard || next.kind === "reload") await discardPendingImages();
     if (!discard && next.kind !== "reload") {
       const result = await saveContent(true, currentFilePath);
       if (decision !== next) return;
@@ -589,6 +623,56 @@
 
   // --- Shortcuts ---
 
+  // B175. Keep the keyboard in the remaining document, including when it loads over SSH.
+  async function focusDocument() {
+    await tick();
+    if ($tool || decision || !$relativeFilePath || !contentDiv) return;
+    if (editable) view?.focus();
+    else (contentDiv.querySelector<HTMLElement>(".preview-body") ?? contentDiv).focus({ preventScroll: true });
+  }
+
+  function focusLoadedPreview(node: HTMLElement) {
+    if (document.activeElement === contentDiv) node.focus({ preventScroll: true });
+  }
+
+  // B173. :w returns to reading. :wq and :q share the tab close button's history.
+  async function runFileCommand(command: FileCommand) {
+    const path = currentFilePath;
+    const editor = view;
+    const currentEditor = () => editor && editor === view && editable && !$tool && !decision
+      && currentFilePath === path && $relativeFilePath === path && $current?.path === relative(path);
+    if (!currentEditor() || targetImage || palette) return;
+    if ($busy) {
+      addToast("진행 중인 작업이 끝난 뒤 다시 시도하세요.", "info");
+      return;
+    }
+    if (command === "write" || command === "writeQuit") {
+      const result = await saveContent(true, path);
+      if (!currentEditor() || result === "save_failed") return;
+      if (result === "sync_failed") {
+        addToast("글을 저장했지만 이미지 동기화에 실패했습니다.");
+        return;
+      }
+      if (isContentChanged) {
+        addToast("저장 중 새로 입력한 내용이 있어 편집을 계속합니다.", "info");
+        return;
+      }
+      // The saved status or closed tab confirms the command. A stack of
+      // success toasts would cover the next dialog on a small window.
+      if (command === "write") {
+        editable = false;
+        return focusDocument();
+      }
+    } else if (command === "discard" && isContentChanged) {
+      const before = changeGen;
+      if (!await discardPendingImages() || !currentEditor() || before !== changeGen) return;
+      isContentChanged = false;
+    }
+    // Let the command line close and propagate the latest dirty flag to the tab strip.
+    await tick();
+    if (currentEditor()) await topBar.closeDocument(path);
+  }
+
   // B172. The same command as Mod-f in the editor, including the current selection.
   export function findInDocument() {
     if (view && editable && !decision && !palette && !targetImage) openSearchPanel(view);
@@ -605,6 +689,8 @@
   // --- File operations ---
 
   async function getFileContent(filePath: string) {
+    previewCursor = undefined;
+    startKey = undefined;
     // B95. Reload even when a file with the same path changed outside INN.
     clearPreviews();
     const seq = ++loadSeq;
@@ -865,6 +951,7 @@
     if (decision && "resolve" in decision) decision.resolve(false);
     stopAutoSave();
     if (view) { view.destroy(); view = null; }
+    vimRuntime?.clearWorkspace();
     unregisterAction("save");
     unregisterAction("characters");
     unregisterAction("exit-edit");
@@ -902,7 +989,7 @@
 {/if}
 
 <!-- B49/B79. Keep document actions together on the right of the tab strip. -->
-<TopBar {saveMetadata} confirmClose={() => confirmLeave(true)}>
+<TopBar bind:this={topBar} {saveMetadata} {focusDocument} confirmClose={() => confirmLeave(true)}>
   {#if $current && $current.fields.length}
     <button class="editor-icon" aria-label="글 속성" aria-pressed={$properties}
       on:click={toggleProperties}><Settings2 size={15}/></button>
@@ -930,7 +1017,7 @@
 {/if}
 <div class="document-body" hidden={!!$tool}>
 <div class="document-pane relative flex flex-1 min-w-0 min-h-0" class:has-map={!!$current}>
-<div id="inn-document" bind:this={contentDiv}
+<div id="inn-document" tabindex="-1" bind:this={contentDiv}
   class="{editable ? 'overflow-hidden' : 'overflow-y-auto'} h-full w-full content-root"
   class:code-wrap={codeWrap}>
   {#if editable}
@@ -944,7 +1031,13 @@
         <dt>편집 시작</dt><dd><kbd>더블 클릭</kbd></dd>
         <dt>저장</dt><dd><kbd>Ctrl</kbd><kbd>S</kbd></dd>
         <dt>이름 변경</dt><dd><kbd>F2</kbd></dd>
-        <dt>편집 종료</dt><dd><kbd>Esc</kbd></dd>
+        {#if $vimEnabled}
+          <dt>입력 / 일반 모드</dt><dd><kbd>i</kbd> / <kbd>Esc</kbd></dd>
+          <dt>저장 후 읽기</dt><dd><kbd>:w</kbd></dd>
+          <dt>저장 후 탭 닫기</dt><dd><kbd>:wq</kbd></dd>
+        {:else}
+          <dt>편집 종료</dt><dd><kbd>Esc</kbd></dd>
+        {/if}
       </dl>
     </div>
   {:else if !$current}
@@ -955,11 +1048,19 @@
       tabindex="0"
       role="button"
       class="preview-body"
+      use:focusLoadedPreview
       on:dblclick={handlePreviewDblClick}
       on:keydown={(event) => {
-        if (event.key === "Enter" && !event.isComposing) {
+        if (event.isComposing) return;
+        if (event.key === "Enter") {
           event.preventDefault();
           editFromStart();
+        } else if ($vimEnabled && !event.ctrlKey && !event.altKey && !event.metaKey) {
+          const key = imeCommand(event) ?? event.key;
+          if (key === "i" || key === ":") {
+            event.preventDefault();
+            editFromStart(key);
+          }
         }
       }}
     >

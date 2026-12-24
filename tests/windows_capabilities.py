@@ -194,8 +194,11 @@ def check(ui, folder, port, legacy_port, remote, legacy):
     ui.button("터미널").click()
     term = ui.page.get_by_role("tabpanel", name="터미널")
     expect(term.locator(".xterm-rows")).to_contain_text("INN-test-terminal")
-    ui.button("터미널 탭 닫기").click()
+    # B175. Close the active PTY from its own input, leaving the draft editor intact.
+    term.locator("textarea.xterm-helper-textarea").press("Control+w")
     expect(term.locator(".terminal-container")).to_have_count(0)
+    expect(code).to_be_focused()
+    expect(code).to_contain_text("unsaved switch")
     assert remote.terminal_closed.wait(timeout=2)
     remote.terminal_closed.clear()
     ui.button("터미널").click()
