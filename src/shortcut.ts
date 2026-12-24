@@ -28,7 +28,6 @@ export const BUILTIN_DEFAULTS: Record<string, BuiltinDef> = {
 // --- Reserved shortcuts (browser/system defaults — never intercepted) ---
 
 const RESERVED_SHORTCUTS = new Set([
-  "Ctrl+f", "Meta+f",           // find (CodeMirror handles)
   "Ctrl+h", "Meta+h",           // replace (CodeMirror handles)
   "Ctrl+c", "Meta+c",           // copy
   "Ctrl+v", "Meta+v",           // paste
@@ -246,7 +245,7 @@ export function buildShortcutMap(
 /**
  * Global keydown handler — call from App.svelte's <svelte:window on:keydown>.
  */
-export function handleShortcutEvent(event: KeyboardEvent): void {
+export function handleShortcutEvent(event: KeyboardEvent, find: () => void): void {
   // Skip during shortcut recording mode
   if (get(isRecordingShortcut)) return;
 
@@ -259,6 +258,14 @@ export function handleShortcutEvent(event: KeyboardEvent): void {
   const hasModifier = event.ctrlKey || event.metaKey || event.altKey;
 
   const evtStr = eventToString(event);
+
+  // B172. CodeMirror gets first refusal. Keep Find reserved from plugin bindings.
+  if (evtStr === "Ctrl+f" || evtStr === "Meta+f") {
+    if (event.isComposing) return;
+    event.preventDefault();
+    find();
+    return;
+  }
 
   // Reserved shortcuts — always pass through to browser/system
   if (RESERVED_SHORTCUTS.has(evtStr)) return;

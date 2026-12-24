@@ -208,7 +208,8 @@ class Editor:
         self.connected(name)
 
     def find(self, text):
-        self.button("검색 보기").click()
+        # B172. Run the same shortcut on local, folder and SSH connections.
+        self.page.keyboard.press("Control+f")
         search = self.field("본문 검색")
         expect(search).to_be_focused()
         search.fill(text)
@@ -226,6 +227,90 @@ class Editor:
         mouse.move(source["x"] + 15, source["y"] + 6, steps=3)
         mouse.move(target["x"] + 24, target["y"] + (target["height"] / 2 if dst else target["height"] - 10), steps=6)
         mouse.up()
+
+
+def check_find_scope(ui, folder):
+    # B172. Only submitting a workspace query should read other articles.
+    page = ui.page
+    original = (folder / "innk/content/entry.md").read_bytes()
+    page.evaluate("""() => {
+        const fetch = window.fetch;
+        window.queries = [];
+        window.fetch = (resource, init) => {
+            const url = new URL(resource instanceof Request ? resource.url : resource, location.href);
+            if (url.hostname === 'ipc.localhost' && url.pathname === '/workspace_search')
+                window.queries.push(JSON.parse(init.body).query);
+            return fetch(resource, init);
+        };
+        window.restoreSearch = () => { window.fetch = fetch; };
+    }""")
+    box = ui.field("본문 검색")
+    panel = page.get_by_role("search", name="현재 글 검색")
+    find = panel.get_by_role("textbox", name="찾기")
+    preview = page.locator(".preview-body")
+    code = page.locator(".cm-content")
+    # No open document and a collapsed sidebar. The match only occurs in the title.
+    ui.button("탐색기").click()
+    page.keyboard.press("Control+f")
+    expect(box).to_be_focused()
+    box.fill("한글")
+    assert page.evaluate("window.queries") == []
+    box.press("Enter")
+    expect(page.locator(".result-line")).to_have_count(1)
+    page.locator(".result-line").click()
+    expect(preview.locator(".highlight-line")).to_contain_text("title: 한글")
+    for toggle in [False, True]:
+        if toggle:
+            ui.button("검색 보기").click()
+            expect(box).not_to_be_visible()
+        preview.press("Control+f")
+        expect(box).to_be_focused()
+        assert box.evaluate("e => e.value.slice(e.selectionStart, e.selectionEnd)") == "한글"
+        expect(panel).to_have_count(0)
+
+    # Keep the workspace results even when Ctrl+F is pressed outside CodeMirror.
+    preview.get_by_text("본문 확인", exact=True).dblclick()
+    expect(code).to_be_focused()
+    box.press("Control+f")
+    expect(find).to_be_focused()
+    find.fill("본문 확인")
+    expect(panel.get_by_role("status")).to_have_text("1 / 1")
+    expect(box).to_have_value("한글")
+    find.press("Escape")
+    expect(code).to_be_focused()
+    code.press("Control+End")
+    page.keyboard.insert_text("임시 문장")
+    code.press("Shift+Home")
+    code.press("Control+f")
+    expect(find).to_have_value("임시 문장")
+    find.press("Escape")
+    code.press("Escape")
+    ui.button("저장 안 함").click()
+    expect(preview).to_be_visible()
+    assert (folder / "innk/content/entry.md").read_bytes() == original
+
+    # The compact sidebar can reopen the same results without a second request.
+    viewport = page.evaluate("() => ({width: innerWidth, height: innerHeight})")
+    page.set_viewport_size({"width": 620, "height": 480})
+    expect(box).not_to_be_visible()
+    preview.press("Enter")
+    expect(code).to_be_focused()
+    ui.button("검색 보기").click()
+    expect(box).to_be_focused()
+    box.press("Control+f")
+    expect(box).not_to_be_visible()
+    expect(find).to_be_focused()
+    find.press("Escape")
+    code.press("Escape")
+    expect(preview).to_be_visible()
+    preview.press("Control+f")
+    expect(box).to_be_focused()
+    expect(page.locator(".result-line mark")).to_have_text("한글")
+    assert page.evaluate("window.queries") == ["한글"]
+    page.evaluate("window.restoreSearch()")
+    box.press("Escape")
+    page.set_viewport_size(viewport)
+    expect(ui.tree).to_be_visible()
 
 
 def check_theme(ui):
@@ -594,6 +679,7 @@ def check_editor(ui, folder, port):
     # B46. A collapsed folder survives OR filtering and vanishes under AND.
     ui.connected("innk")
     ui.check_site("http://127.0.0.1:8082/")
+    check_find_scope(ui, folder)
     check_theme(ui)
     check_find_and_images(ui, folder)
     check_code_fences(ui, folder)
@@ -902,7 +988,7 @@ def main():
             with editor(pw, folder) as ui:
                 ui.connected("기술 노트")
                 ui.find("일반 문서")
-    print("B43, B45–B52, B77 Windows OK - connections, sidebar, folder activation, find/replace, inline images, code fences, moves, URLs, tabs, saves and theme")
+    print("B43, B45-B52, B77, B172 Windows OK - connections, sidebar, folder activation, find scope, find/replace, inline images, code fences, moves, URLs, tabs, saves and theme")
 
 
 if __name__ == "__main__":

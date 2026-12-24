@@ -31,6 +31,7 @@
   let hasCode = false;
   let codeWrap = false;
   let content: MainContent;
+  let sidebar: Sidebar;
   const workspace = opened ? provideSession(opened) : null;
   const tree = workspace?.tree;
   const activeTool = workspace?.tabs.active;
@@ -66,6 +67,16 @@
   }
 
   buildShortcutMap(opened?.shortcuts ?? {}, []);
+
+  // B172. Use the document mode even when focus has moved to the sidebar.
+  function find() {
+    if ($isEditingFileName) return;
+    treeContextMenu.set(null);
+    if ($isEditingContent) {
+      sidebar.closeOverlay();
+      content.findInDocument();
+    } else sidebar.openSearch();
+  }
 
   // Register global rename action
   if (tree) registerAction("rename", () => {
@@ -130,14 +141,14 @@
 </script>
 
 <svelte:window on:keydown={(event) => {
-  if (opened && !$activeTool && !managing && !$frontDialog && !event.defaultPrevented) handleShortcutEvent(event);
+  if (opened && !$activeTool && !managing && !$frontDialog && !event.defaultPrevented) handleShortcutEvent(event, find);
 }} />
 
 <!-- B65. showModal() blocks the background. An explicit inert here would also
      disable a nested save prompt when changing connections from Settings. -->
 <div class="flex flex-col h-screen">
   <div class="flex flex-1 min-h-0">
-    <Sidebar leaveWorkspace={change} {menu} site={opened?.site} />
+    <Sidebar bind:this={sidebar} leaveWorkspace={change} {menu} site={opened?.site} />
     <div class="flex-grow flex flex-col bg-maincontent min-w-0">
       {#if opened}
         <MainContent bind:this={content} {codeWrap} bind:hasCode />

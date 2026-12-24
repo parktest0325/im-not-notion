@@ -23,7 +23,14 @@
     let searchBox: HTMLInputElement;
     let browserPanel: HTMLDivElement;
     let previousSearchView = false;
-    $: if (searchView && visible) tick().then(() => searchBox?.focus());
+    $: if (searchView && visible) tick().then(focusSearch);
+
+    // B172. Focusing a saved query does not start another workspace search.
+    export function focusSearch() {
+        if (!searchView || !visible) return;
+        searchBox?.focus();
+        searchBox?.select();
+    }
 
     const { tree, site, current, busy, tabs } = session();
     const { directoryStructure, refreshList, canChange, loading, changes } = tree;
@@ -491,7 +498,7 @@
         {#if isSearching}
             <div class="search-status">검색 중…</div>
         {:else if !hasSearched}
-            <div class="search-status">검색어를 입력하고 Enter를 누르세요.</div>
+            <div class="search-status">제목이나 본문 일부를 입력하고 Enter를 누르세요.</div>
         {:else if searchResults.length === 0}
             <div class="search-status">검색 결과가 없습니다.</div>
         {:else}

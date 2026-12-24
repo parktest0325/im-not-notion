@@ -27,7 +27,7 @@
   // CodeMirror
   import { EditorView, keymap } from "@codemirror/view";
   import { ChangeSet, EditorState, Text, Transaction, countColumn, Compartment, type SelectionRange } from "@codemirror/state";
-  import { searchPanelOpen } from "@codemirror/search";
+  import { openSearchPanel, searchPanelOpen } from "@codemirror/search";
   import { markdown } from "@codemirror/lang-markdown";
   import { yamlFrontmatter } from "@codemirror/lang-yaml";
   import { syntaxTree } from "@codemirror/language";
@@ -589,6 +589,11 @@
 
   // --- Shortcuts ---
 
+  // B172. The same command as Mod-f in the editor, including the current selection.
+  export function findInDocument() {
+    if (view && editable && !decision && !palette && !targetImage) openSearchPanel(view);
+  }
+
   onMount(() => {
     registerAction("characters", () => { if (view?.hasFocus) openPalette(); });
     registerAction("save", requestSave);
@@ -935,6 +940,7 @@
       <div class="empty-logo"><LogoSVG /></div>
       <p>왼쪽 탐색기에서 글을 선택하거나 새 글을 만드세요.</p>
       <dl class="empty-hints">
+        <dt>전체 글 검색</dt><dd><kbd>Ctrl</kbd><kbd>F</kbd></dd>
         <dt>편집 시작</dt><dd><kbd>더블 클릭</kbd></dd>
         <dt>저장</dt><dd><kbd>Ctrl</kbd><kbd>S</kbd></dd>
         <dt>이름 변경</dt><dd><kbd>F2</kbd></dd>

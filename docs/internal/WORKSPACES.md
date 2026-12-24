@@ -61,6 +61,12 @@
 
 [Windows 앱 검사](../../tests/windows_editor.py)의 `check_theme`과 `check_editor`로 테마 자동 전환과 직접 선택, 다시 실행한 뒤의 설정, 좁은 창의 탐색기, 검색 결과, 편집 중인 본문과 저장 상태를 확인한다. [사용 가이드](../guide/WORKSPACES.md#편집기-테마와-화면)에서 두 테마의 실제 화면을 볼 수 있다.
 
+## B172 · 편집 상태에 따른 찾기
+
+[App.find](../../src/App.svelte)는 [handleShortcutEvent](../../src/shortcut.ts)가 전달한 찾기 명령을 편집 상태에 따라 처리한다. 편집기에 포커스가 있으면 CodeMirror의 기본 검색 명령이 먼저 처리한다. 편집 중 사이드바에 포커스가 있으면 [findInDocument](../../src/content/MainContent.svelte)가 같은 편집기에 `openSearchPanel`을 호출한다.
+
+읽기 화면에서는 [Sidebar.openSearch](../../src/sidebar/Sidebar.svelte)가 검색 탭을 열고 [focusSearch](../../src/sidebar/FileControlSection.svelte)가 검색어를 선택한다. 이때 기존 결과와 태그를 유지한다. [check_find_scope](../../tests/windows_editor.py)는 제목만 일치하는 글과 저장 전 선택 영역을 찾고 `workspace_search` 호출 횟수를 확인한다.
+
 ## CMS-18 · B51 현재 글 찾기와 바꾸기
 
 [markdownExtensions](../../src/content/markdownEditor.ts)의 `createFindPanel`은 CodeMirror 패널과 [FindPanel](../../src/content/FindPanel.svelte)을 연결한다. `openReplacePanel`은 활성 편집기의 입력칸을 펼친다. `change`가 `SearchQuery`와 선택 위치를 전달하면 `refresh`는 바뀐 문서나 검색 조건에서 일치 항목을 계산한다. 이동, 선택, 바꾸기는 CodeMirror 명령을 사용하며 별도의 파일 읽기나 서버 검색을 요청하지 않는다. 1,000건을 넘으면 개수 표시와 전체 선택만 제한한다. 패널을 닫으면 키보드 리스너와 컴포넌트를 해제한다.

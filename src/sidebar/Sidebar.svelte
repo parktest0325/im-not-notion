@@ -17,6 +17,7 @@
   let expanded = true;
   let overlay = false;
   let searchView = false;
+  let controls: FileControlSection;
   $: visible = narrow ? overlay : expanded;
 
   onMount(() => {
@@ -33,6 +34,16 @@
     if (narrow) overlay = next;
     else expanded = next;
     searchView = search;
+  }
+
+  // B172. Repeating Find should select the existing query, never collapse it.
+  export function openSearch() {
+    if (visible && searchView) controls.focusSearch();
+    else selectView(true);
+  }
+
+  export function closeOverlay() {
+    overlay = false;
   }
 
   $: themeLabel = { system: "시스템", light: "밝게", dark: "어둡게" }[$currentTheme];
@@ -71,7 +82,7 @@
     <ConnectionMenu {menu} change={leaveWorkspace} />
   </div>
   {#if site}
-    <FileControlSection bind:searchView {visible} on:open={() => overlay = false} />
+    <FileControlSection bind:this={controls} bind:searchView {visible} on:open={closeOverlay} />
   {/if}
 </aside>
 
