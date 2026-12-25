@@ -2,7 +2,7 @@
   // B49, B50. Connection, save state and caret position belong to the active session.
   import { Smile, Check, Circle, ChevronsLeftRight, FileCode2, Keyboard, Unplug, WrapText } from "lucide-svelte";
   import { vimDialog, vimEnabled, vimMode } from "../content/vimSettings";
-  import { isConnected, activeServerName, lastSavedAt } from "../stores";
+  import { isConnected, activeServerName, isEditingContent, lastSavedAt } from "../stores";
 
   import { selection } from "../sidebar/treeSelection";
   import { resolvedMap } from "../shortcut";
@@ -46,7 +46,7 @@
     title={"Vim 모드 설정 · " + ($vimEnabled ? "사용 중" : "꺼짐")}
     on:mousedown|preventDefault on:click={() => $vimDialog = true}>
     <Keyboard size={15}/>
-    <span>{hasDocument && cursor && $vimEnabled && $vimMode ? $vimMode : "Vim"}</span>
+    <span>{hasDocument && cursor && $vimEnabled ? ($isEditingContent ? $vimMode : "READ") : "Vim"}</span>
   </button>
   {#if hasDocument}
     <span class="item saved" role="status">
@@ -59,6 +59,8 @@
     </span>
     {#if cursor}
       <span class="item position">줄 {cursor.line}, 열 {cursor.column}</span>
+    {/if}
+    {#if cursor && $isEditingContent}
       <!-- B60. No permanent controls in the document header. -->
       <button class="wrap" aria-label="이모지와 특수문자" aria-haspopup="dialog"
         title={"이모지와 특수문자" + (shortcut ? " (" + shortcut + ")" : "")}

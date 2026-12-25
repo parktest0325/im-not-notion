@@ -22,7 +22,8 @@
   import ConfirmModal from "../component/ConfirmModal.svelte";
   import LogoSVG from "../resource/LogoSVG.svelte";
   import { registerAction, unregisterAction } from "../shortcut";
-  import { imeCommand, loadVim, vimEnabled, vimRuntime } from "./vimSettings";
+  import { loadVim, vimEnabled, vimRuntime } from "./vimSettings";
+  import { vimReader, type ReaderCommand } from "./vimReader";
   import type { FileCommand } from "./vimEditor";
 
   import { markdownExtensions, innHighlight, resolveFenceLanguage } from "./markdownEditor";
@@ -61,7 +62,6 @@
 
   // Search highlight
   let highlightLine: number = 0;
-  let highlightEl: HTMLDivElement | null = null;
 
   // B65. One decision, bound to the current document until save or discard succeeds.
   let currentFilePath = "";
@@ -77,7 +77,9 @@
   const vimKeys = new Compartment();
   let topBar: TopBar;
   let previewCursor: number | undefined;
-  let startKey: "i" | ":" | undefined;
+  let reader: ReturnType<typeof vimReader> | undefined;
+  let startKey: ReaderCommand | undefined;
+  let startOffset: number | undefined;
 
   // B173. Keep the existing editor, pending diff and undo stack across mode switches.
   function vimBindings(enabled: boolean) {
@@ -105,7 +107,7 @@
     // B52. Select the destination before the first layout, even far down the article.
     const doc = Text.of(fileContent.split("\n"));
     pending = ChangeSet.empty(doc.length);
-    const anchor = startKey && previewCursor !== undefined ? Math.min(previewCursor, doc.length)
+    const anchor = startOffset !== undefined ? Math.min(startOffset, doc.length)
       : targetLine < 0 ? bodyStart(fileContent) : doc.line(Math.min(targetLine + 1, doc.lines)).from;
     const state = EditorState.create({
       doc,
@@ -169,10 +171,22 @@
   //       and would cause infinite re-runs when createEditorView sets `view`.
 
   // B49. Keep the editor keyboard-accessible even without a separate edit button.
-  function editFromStart(key?: "i" | ":") {
+  function editFromStart() {
     if (!$current) return;
-    startKey = key;
     targetLine = -1;
+    highlightLine = 0;
+    editable = true;
+  }
+
+  // B177. Preserve the reading position across the preview → editor transition.
+  function editFromCursor(anchor: number, element: HTMLElement, key?: ReaderCommand) {
+    if (!$current || editable || $tool || decision) return;
+    startOffset = anchor;
+    startKey = key;
+    const viewport = contentDiv.getBoundingClientRect();
+    const row = element.getBoundingClientRect();
+    targetLine = row.top < viewport.bottom && row.bottom > viewport.top ? Number(element.dataset.line) : -1;
+    targetYFraction = (row.top - viewport.top) / viewport.height;
     highlightLine = 0;
     editable = true;
   }
@@ -224,11 +238,14 @@
       view?.focus();
       if (view && startKey && $vimEnabled) vimRuntime?.firstKey(view, startKey);
       startKey = undefined;
+      startOffset = undefined;
       startAutoSave();
     });
   }
 
   function exitEditMode() {
+    startKey = undefined;
+    startOffset = undefined;
     palette = null;
     targetImage = null;
     $properties = false;
@@ -255,6 +272,9 @@
           const lineTop = lineEl.getBoundingClientRect().top - containerRect.top;
           contentDiv.scrollTop += lineTop - targetYFraction * containerRect.height;
         }
+        // B177. A long source row can span more than a screen, or have its
+        // own horizontal scrollbar. Make the actual glyph visible after :w.
+        reader?.reveal();
       }
       stopAutoSave();
     });
@@ -483,7 +503,7 @@
   }
 
   // B52. Group by the same source boundaries that control the editor decorations.
-  type PreviewCodeBlock = { kind: "code"; lang: string; lines: { text: string; i: number }[] };
+  type PreviewCodeBlock = { kind: "code"; lang: string; lines: { text: string; i: number; emptyFence?: boolean }[] };
   type PreviewTextBlock = { kind: "text"; lines: { segments: LineSegment[]; i: number; text: string; align?: string }[] };
   type PreviewBlock = PreviewCodeBlock | PreviewTextBlock;
 
@@ -506,8 +526,8 @@
       addText(start);
       const lang = closed ? /^[ \t]*(?:`{3,}|~{3,})[ \t]*([\w+#-]*)/.exec(lines[start])?.[1] ?? "" : "";
       const first = closed ? start + 1 : start;
-      const inner = lines.slice(first, closed ? end : end + 1).map((text, index) => ({ text, i: first + index }));
-      if (!inner.length) inner.push({ text: "", i: start });
+      const inner: PreviewCodeBlock["lines"] = lines.slice(first, closed ? end : end + 1).map((text, index) => ({ text, i: first + index }));
+      if (!inner.length) inner.push({ text: "", i: start, emptyFence: true });
       blocks.push({ kind: "code", lines: inner, lang });
       next = end + 1;
     }
@@ -601,8 +621,11 @@
 
   function scrollToHighlight() {
     tick().then(() => {
+      const highlightEl = contentDiv?.querySelector<HTMLElement>(".highlight-line");
       if (highlightEl) {
+        reader?.line(highlightLine);
         highlightEl.scrollIntoView({ block: "center", behavior: "smooth" });
+        if (reader && document.activeElement?.matches(".result-line, .result-file")) focusDocument();
       }
     });
   }
@@ -631,8 +654,43 @@
     else (contentDiv.querySelector<HTMLElement>(".preview-body") ?? contentDiv).focus({ preventScroll: true });
   }
 
-  function focusLoadedPreview(node: HTMLElement) {
+  // B177. The action lives only as long as this file's reading surface. Keep
+  // search inputs and dialogs focused if loading a remote file finishes late.
+  type PreviewOptions = { enabled: boolean; text: string; hlVersion: number; codeWrap: boolean };
+  function focusLoadedPreview(node: HTMLElement, options: PreviewOptions) {
+    let source: string | undefined;
+    function destroy() {
+      reader?.destroy();
+      if (reader && !editable) cursorPosition.set(null);
+      reader = undefined;
+      source = undefined;
+    }
+    function update(next: PreviewOptions) {
+      if (!next.enabled) return destroy();
+      if (source === next.text) {
+        reader?.refresh();
+        return;
+      }
+      destroy();
+      source = next.text;
+      reader = vimReader(node, contentDiv, source, ({ anchor, line, column }) => {
+        previewCursor = anchor;
+        cursorPosition.set({ line, column });
+      }, editFromCursor);
+      reader.seek(previewCursor ?? bodyStart(source));
+      const focused = document.activeElement;
+      if (!$tool && !decision && (focused === document.body ||
+          focused?.matches(".node-name[aria-current], .tab, .result-line, .result-file"))) {
+        node.focus({ preventScroll: true });
+      }
+    }
+    update(options);
     if (document.activeElement === contentDiv) node.focus({ preventScroll: true });
+    return {
+      // Read the new syntax spans and row numbers after Svelte patches them.
+      update(next: PreviewOptions) { tick().then(() => { if (node.isConnected) update(next); }); },
+      destroy,
+    };
   }
 
   // B173. :w returns to reading. :wq and :q share the tab close button's history.
@@ -691,6 +749,7 @@
   async function getFileContent(filePath: string) {
     previewCursor = undefined;
     startKey = undefined;
+    startOffset = undefined;
     // B95. Reload even when a file with the same path changed outside INN.
     clearPreviews();
     const seq = ++loadSeq;
@@ -772,6 +831,9 @@
           // A later undo of body edits must never silently undo a saved lock or visibility change.
           view.dispatch({ changes: propertyChange(view.state.doc.toString(), fileContent),
             annotations: Transaction.addToHistory.of(false) });
+        } else if (metadata !== undefined && previewCursor !== undefined) {
+          // B177. Map the reading cursor through a header-only toolbar save.
+          previewCursor = sent.mapPos(previewCursor, 1);
         }
         syncEditorContent();
         isContentChanged = false;
@@ -1048,19 +1110,13 @@
       tabindex="0"
       role="button"
       class="preview-body"
-      use:focusLoadedPreview
+      class:vim-reading={$vimEnabled}
+      use:focusLoadedPreview={{ enabled: $vimEnabled, text: fileContent, hlVersion, codeWrap }}
       on:dblclick={handlePreviewDblClick}
       on:keydown={(event) => {
-        if (event.isComposing) return;
-        if (event.key === "Enter") {
+        if (!$vimEnabled && !event.isComposing && event.key === "Enter") {
           event.preventDefault();
           editFromStart();
-        } else if ($vimEnabled && !event.ctrlKey && !event.altKey && !event.metaKey) {
-          const key = imeCommand(event) ?? event.key;
-          if (key === "i" || key === ":") {
-            event.preventDefault();
-            editFromStart(key);
-          }
         }
       }}
     >
@@ -1070,12 +1126,8 @@
           <div class="preview-code-frame">
             <div class="preview-code-block" class:wrap={codeWrap}>
               {#each block.lines as pl, idx}
-                {@const toks = tokenLines[idx] ?? [{ text: pl.text, cls: null }]}
-                {#if highlightLine === pl.i + 1}
-                  <div data-line={pl.i} data-number={pl.i + 1} class="highlight-line" bind:this={highlightEl}>{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}</div>
-                {:else}
-                  <div data-line={pl.i} data-number={pl.i + 1}>{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}</div>
-                {/if}
+                {@const toks = pl.text ? tokenLines[idx] ?? [{ text: pl.text, cls: null }] : []}
+                <div data-line={pl.i} data-number={pl.i + 1} class:highlight-line={highlightLine === pl.i + 1} data-empty-fence={pl.emptyFence || undefined}>{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}</div>
               {/each}
             </div>
           </div>
@@ -1083,12 +1135,8 @@
           {@const mdLines = markdownTokens(block.lines.map((l) => l.text).join("\n"), block.lines[0].i === 0)}
           {#each block.lines as pl, idx}
             {@const hasImg = pl.segments.some((s) => s.type === "img")}
-            {@const toks = mdLines[idx] ?? []}
-            {#if highlightLine === pl.i + 1}
-              <div data-line={pl.i} data-number={pl.i + 1} data-align={pl.align} class="highlight-line" bind:this={highlightEl}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<span class="inline-picture"><img class="preview-img" use:loadPreview={{ token: seg, path: currentFilePath }} data-raw={seg.raw} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} /></span>{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
-            {:else}
-              <div data-line={pl.i} data-number={pl.i + 1} data-align={pl.align}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<span class="inline-picture"><img class="preview-img" use:loadPreview={{ token: seg, path: currentFilePath }} data-raw={seg.raw} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} /></span>{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
-            {/if}
+            {@const toks = pl.text ? mdLines[idx] ?? [] : []}
+            <div data-line={pl.i} data-number={pl.i + 1} class:highlight-line={highlightLine === pl.i + 1} data-align={pl.align}>{#if hasImg}{#each pl.segments as seg}{#if seg.type === "img"}<span class="inline-picture"><img class="preview-img" use:loadPreview={{ token: seg, path: currentFilePath }} data-raw={seg.raw} alt={seg.alt} loading="lazy" on:error={onPreviewImgError} /></span>{:else}{seg.text}{/if}{/each}{:else}{#each toks as t}{#if t.cls}<span class={t.cls}>{t.text}</span>{:else}{t.text}{/if}{:else}{' '}{/each}{/if}</div>
           {/each}
         {/if}
       {/each}
@@ -1162,6 +1210,32 @@
     user-select:none;
     pointer-events:none;
   }
+  /* B177. Paint above the glyph without changing text, wrapping or selection. */
+  .preview-body.vim-reading:focus { outline:none; }
+  .preview-body.vim-reading { tab-size:4; }
+  .preview-body [data-number]:global([data-vim-cursor])::after {
+    content:"";
+    position:absolute;
+    left:var(--read-x);
+    top:var(--read-y);
+    width:max(var(--read-w), .5ch);
+    height:max(var(--read-h), 1em);
+    pointer-events:none;
+    box-shadow:inset 0 0 0 1px var(--reverse-primary-color);
+  }
+  .preview-body:focus [data-number]:global([data-vim-cursor="text"])::after {
+    background:white;
+    mix-blend-mode:difference;
+    box-shadow:none;
+  }
+  .preview-body:focus [data-number]:global([data-vim-cursor="image"])::after {
+    box-shadow:inset 0 0 0 2px var(--accent-color);
+  }
+  .preview-body:focus [data-number]:global([data-vim-cursor]):not(.highlight-line) { background:var(--line-focus); }
+  .preview-body:focus .preview-code-block [data-number]:global([data-vim-cursor]):not(.highlight-line) {
+    background:linear-gradient(to right, var(--content-bg-color) var(--editor-indent), var(--editor-code-focus) var(--editor-indent));
+  }
+  .preview-body:focus [data-number]:global([data-vim-cursor])::before { color:var(--reverse-primary-color); }
   /* B171. Reserve half a source line at each edge without adding a numbered row. */
   .preview-code-frame {
     position:relative;

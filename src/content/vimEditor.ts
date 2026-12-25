@@ -8,6 +8,7 @@ import { get } from "svelte/store";
 import { addToast } from "../stores";
 import { eventToString, handleShortcutEvent, resolvedMap } from "../shortcut";
 import { defaultOwner, imeCommand, vimMode, vimSettings } from "./vimSettings";
+import type { ReaderCommand } from "./vimReader";
 
 export type FileCommand = "write" | "writeQuit" | "quit" | "discard";
 type Execute = (command: FileCommand) => void;
@@ -157,7 +158,7 @@ export function vimExtensions(execute: Execute): Extension {
   ];
 }
 
-export function firstKey(view: EditorView, key: "i" | ":") {
+export function firstKey(view: EditorView, key: ReaderCommand) {
   const cm = getCM(view);
   if (cm) Vim.handleKey(cm, key, "user");
 }

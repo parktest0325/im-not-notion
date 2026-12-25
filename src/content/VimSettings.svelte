@@ -57,12 +57,14 @@
 <Popup title="Vim 모드 설정" width="556px" closePopup={close} {busy}>
   <Keyboard slot="leading" size={17}/>
   <label class="enable">
-    <span>글 편집에서 Vim 사용<small>이 기기의 모든 연결에 적용됩니다.</small></span>
+    <span>글 읽기와 편집에서 Vim 사용<small>이 기기의 모든 연결에 적용됩니다.</small></span>
     <input type="checkbox" aria-label="Vim 모드 사용" bind:checked={enabled} disabled={busy} data-initial-focus/>
   </label>
   {#if enabled}
     <div class="tips">
-      <span><kbd>i</kbd> 입력</span><span><kbd>Esc</kbd> 일반 모드</span>
+      <span><kbd>h j k l</kbd> 이동</span>
+      <span><kbd>i</kbd> 앞에 입력</span><span><kbd>a</kbd> 뒤에 입력</span>
+      <span><kbd>Esc</kbd> 일반 모드</span>
       <span><kbd>:42</kbd> 42행 이동</span>
       <span><kbd>:w</kbd> 저장 후 읽기</span><span><kbd>:wq</kbd> 저장 후 탭 닫기</span>
     </div>
