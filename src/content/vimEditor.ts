@@ -7,8 +7,10 @@ import { Vim, getCM, vim } from "@replit/codemirror-vim";
 import { get } from "svelte/store";
 import { addToast } from "../stores";
 import { eventToString, handleShortcutEvent, resolvedMap } from "../shortcut";
-import { defaultOwner, imeCommand, vimMode, vimSettings } from "./vimSettings";
+import { controlV, defaultOwner, imeCommand, vimMode, vimSettings } from "./vimSettings";
 import type { ReaderCommand } from "./vimReader";
+import { applyEdit, pasteRegister, resumeVisual, selectionKey } from "./vimEditorSelection";
+export { yank, pasteRegister } from "./vimEditorSelection";
 
 export type FileCommand = "write" | "writeQuit" | "quit" | "discard";
 type Execute = (command: FileCommand) => void;
@@ -72,8 +74,14 @@ function routeKey(view: EditorView, event: KeyboardEvent) {
   }
   if (!(event.ctrlKey || event.metaKey || event.altKey)) {
     const key = imeCommand(event);
-    const cm = key && getCM(view);
+    const cm = getCM(view);
     const state = cm && cm.state.vim;
+    const literal = key ?? event.key;
+    if (state && !state.insertMode && !state.expectLiteralNext && selectionKey(view, literal, state)) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      return;
+    }
     if (key && cm && state && !state.insertMode && !state.expectLiteralNext) {
       event.stopImmediatePropagation();
       event.preventDefault();
@@ -82,9 +90,17 @@ function routeKey(view: EditorView, event: KeyboardEvent) {
     return;
   }
   if (event.getModifierState("AltGraph")) return;
-  const id = eventToString(event);
-  const owner = get(vimSettings).keys[id] ?? defaultOwner(id, get(resolvedMap));
-  if (owner !== "inn") return;
+  const id = controlV(event) ? "Ctrl+v" : eventToString(event);
+  const state = getCM(view)?.state.vim;
+  const insert = !!state?.insertMode;
+  const owner = get(vimSettings).keys[id] ?? defaultOwner(id, get(resolvedMap), insert);
+  if (owner !== "inn") {
+    if (id === "Ctrl+v" && state && !insert && !state.expectLiteralNext && selectionKey(view, "<C-v>", state)) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+    }
+    return;
+  }
   event.stopImmediatePropagation();
   if (runScopeHandlers(view, event, "editor")) event.preventDefault();
   else handleShortcutEvent(event, () => openSearchPanel(view));
@@ -160,7 +176,27 @@ export function vimExtensions(execute: Execute): Extension {
 
 export function firstKey(view: EditorView, key: ReaderCommand) {
   const cm = getCM(view);
-  if (cm) Vim.handleKey(cm, key, "user");
+  if (!cm) return;
+  if (typeof key === "string") {
+    Vim.handleKey(cm, key, "user");
+    return;
+  }
+  // B178. The preview hands over either a command, a complete edit or the
+  // original two ends of the selection when the user presses Enter.
+  if ("plan" in key) return applyEdit(view, key.plan);
+  if ("selection" in key) return resumeVisual(view, key.selection);
+  const { count } = key;
+  if (key.emptyFence) {
+    // The preview's empty row represents two adjacent delimiters. Create the
+    // first content line and paste in one undo step without touching either.
+    const from = view.state.selection.main.head;
+    const insert = "\n" + pasteRegister().text.repeat(count);
+    view.dispatch({ changes: { from, insert }, selection: { anchor: from + insert.length - 1 },
+      userEvent: "input.paste", scrollIntoView: true });
+    return;
+  }
+  if (count > 1) for (const digit of String(count)) Vim.handleKey(cm, digit, "user");
+  Vim.handleKey(cm, key.key, "user");
 }
 
 // Registers, macros and search history can be shared by tabs in one workspace.

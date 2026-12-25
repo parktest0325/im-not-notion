@@ -1236,6 +1236,14 @@
     background:linear-gradient(to right, var(--content-bg-color) var(--editor-indent), var(--editor-code-focus) var(--editor-indent));
   }
   .preview-body:focus [data-number]:global([data-vim-cursor])::before { color:var(--reverse-primary-color); }
+  /* B178. Visual line selection includes blank rows and keeps syntax colours. */
+  .preview-body [data-number]:global([data-vim-selected]) {
+    box-shadow:inset 0 0 0 100vmax var(--selection);
+  }
+  .preview-body [data-number]:global([data-vim-selected])::before { color:var(--accent-strong); }
+  .preview-body.vim-reading ::selection { background:var(--selection); }
+  .preview-body :global(::highlight(inn-vim-block)) { background:var(--selection); }
+  .preview-body :global(img[data-vim-block]) { outline:2px solid var(--accent-color); outline-offset:-2px; }
   /* B171. Reserve half a source line at each edge without adding a numbered row. */
   .preview-code-frame {
     position:relative;

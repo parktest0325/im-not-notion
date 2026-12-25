@@ -65,6 +65,9 @@
       <span><kbd>h j k l</kbd> 이동</span>
       <span><kbd>i</kbd> 앞에 입력</span><span><kbd>a</kbd> 뒤에 입력</span>
       <span><kbd>Esc</kbd> 일반 모드</span>
+      <span><kbd>v</kbd> 글자 선택</span><span><kbd>Shift+V</kbd> 줄 선택</span>
+      <span><kbd>Ctrl+V</kbd> {rows.find(row => row.id === "Ctrl+v")?.owner === "vim" ? "블록 선택" : "붙여넣기"}</span>
+      <span><kbd>y</kbd> 복사</span><span><kbd>p</kbd> 붙여넣기</span>
       <span><kbd>:42</kbd> 42행 이동</span>
       <span><kbd>:w</kbd> 저장 후 읽기</span><span><kbd>:wq</kbd> 저장 후 탭 닫기</span>
     </div>
@@ -104,7 +107,11 @@
         <p>일치하는 항목이 없습니다. 검색칸에서 키 조합을 직접 눌러 보세요.</p>
       {/each}
     </section>
-    <small>본문에 포커스가 있을 때만 적용됩니다. Vim이 처리하지 않는 키는 INN에 전달됩니다.</small>
+    {#if visible.length === 1 && visible[0].id === "Ctrl+v"}
+      <small>기본 설정에서는 읽기·일반 모드에서 블록을 선택하고, 입력 모드에서 붙여넣습니다.</small>
+    {:else}
+      <small>본문에 포커스가 있을 때만 적용됩니다. Vim이 처리하지 않는 키는 INN에 전달됩니다.</small>
+    {/if}
   {:else}
     <p>켜면 본문 편집을 일반 모드로 시작합니다. 입력과 이동, 선택, 명령줄을 사용할 수 있고 단축키마다 INN과 Vim 중 어디에서 먼저 처리할지 고를 수 있습니다.</p>
   {/if}

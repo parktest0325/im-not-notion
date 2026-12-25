@@ -1,7 +1,7 @@
 <script lang="ts">
   // B49, B50. Connection, save state and caret position belong to the active session.
   import { Smile, Check, Circle, ChevronsLeftRight, FileCode2, Keyboard, Unplug, WrapText } from "lucide-svelte";
-  import { vimDialog, vimEnabled, vimMode } from "../content/vimSettings";
+  import { vimDialog, vimEnabled, vimMode, vimReading } from "../content/vimSettings";
   import { isConnected, activeServerName, isEditingContent, lastSavedAt } from "../stores";
 
   import { selection } from "../sidebar/treeSelection";
@@ -46,11 +46,13 @@
     title={"Vim 모드 설정 · " + ($vimEnabled ? "사용 중" : "꺼짐")}
     on:mousedown|preventDefault on:click={() => $vimDialog = true}>
     <Keyboard size={15}/>
-    <span>{hasDocument && cursor && $vimEnabled ? ($isEditingContent ? $vimMode : "READ") : "Vim"}</span>
+    <span>{hasDocument && cursor && $vimEnabled ? ($isEditingContent ? $vimMode : $vimReading.mode) : "Vim"}</span>
   </button>
   {#if hasDocument}
     <span class="item saved" role="status">
-      {#if dirty}
+      {#if $vimEnabled && !$isEditingContent && $vimReading.detail}
+        <span class="read-feedback">{$vimReading.detail}</span>
+      {:else if dirty}
         <Circle size={10} fill="currentColor"/>변경 사항 있음
       {:else}
         <Check size={14}/><span>저장됨</span>

@@ -11,6 +11,8 @@ export interface VimSettings {
 const storageKey = "inn-vim";
 export const vimDialog = writable(false);
 export const vimMode = writable("");
+// B178. Preview selection and yank feedback never put a document into edit mode.
+export const vimReading = writable({ mode: "READ", detail: "" });
 
 // The same normalized names as shortcut.ts are used for recording and dispatch.
 export function validChord(id: string) {
@@ -57,15 +59,19 @@ export async function loadVim() {
 // B173. A Windows IME may report the first physical keystroke as Process.
 // Only use this in command mode, before composition or a literal character.
 export function imeCommand(event: KeyboardEvent) {
-  if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
-      (event.key !== "Process" && event.key !== "Unidentified")) return;
+  if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+  // B178. Some WebView2 key events report Shift+V with a lowercase key.
+  if (event.shiftKey && /^[a-z]$/.test(event.key) && !event.getModifierState?.("CapsLock")) {
+    return event.key.toUpperCase();
+  }
+  if (event.key !== "Process" && event.key !== "Unidentified") return;
   if (event.code === "Semicolon" && event.shiftKey) return ":";
   if (/^Key[A-Z]$/.test(event.code)) {
     return event.shiftKey ? event.code.slice(-1) : event.code.slice(-1).toLowerCase();
   }
 }
 
-// B174. INN first for the editor shortcuts that existed before Vim was enabled.
+// B174, B178. Keep standard editing shortcuts and resolve Ctrl+V by mode.
 const commands = new Map<string, string>([
   ["s", "글 저장"], ["f", "현재 글 찾기"], ["h", "바꾸기"], ["g", "다음 일치 항목"],
   ["b", "굵게"], ["i", "기울임"], ["u", "밑줄"], ["m", "인라인 코드"],
@@ -88,8 +94,17 @@ function defaultCommand(id: string) {
   return commands.get(key);
 }
 
-export function defaultOwner(id: string, bindings: ReadonlyMap<string, string>): KeyOwner {
+export function defaultOwner(id: string, bindings: ReadonlyMap<string, string>, insert = false): KeyOwner {
+  // B178. Ctrl+V selects a rectangle in Vim command modes. Keep native paste
+  // (including uploaded images) in Insert and respect configured bindings.
+  if (id === "Ctrl+v" && !insert && !bindings.has(id)) return "vim";
   return defaultCommand(id) || bindings.has(id) ? "inn" : "vim";
+}
+
+export function controlV(event: KeyboardEvent) {
+  return event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey &&
+    (event.key.toLowerCase() === "v" ||
+      (event.code === "KeyV" && (event.key === "Process" || event.key === "Unidentified")));
 }
 
 export function keyLabel(id: string) {
