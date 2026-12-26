@@ -16,7 +16,7 @@ def reading(ui, line, column):
     expect(page.locator(".preview-body")).to_be_focused()
     expect(page.locator(".cm-content, .edit-badge")).to_have_count(0)
     expect(ui.button("이모지와 특수문자")).to_have_count(0)
-    expect(ui.button("Vim 모드 설정")).to_have_text("READ")
+    expect(ui.page.locator("#vim-state")).to_have_text("READ")
     expect(page.locator(".statusbar .position")).to_have_text(f"줄 {line}, 열 {column}")
     expect(page.locator("[data-vim-cursor]")).to_have_attribute("data-number", str(line))
     page.wait_for_function("""() => {
@@ -34,7 +34,7 @@ def reading(ui, line, column):
 def write(ui, text):
     page = ui.page
     expect(page.locator(".cm-content")).to_be_focused()
-    expect(ui.button("Vim 모드 설정")).to_have_text("INSERT")
+    expect(ui.page.locator("#vim-state")).to_have_text("INSERT")
     page.keyboard.insert_text(text)
     page.keyboard.press("Escape")
     ex(ui, "w")
@@ -121,7 +121,7 @@ def check_body(ui, path, output):
     keys("jw")
     reading(ui, 12, 7)
     press("Enter")
-    expect(ui.button("Vim 모드 설정")).to_have_text("NORMAL")
+    expect(ui.page.locator("#vim-state")).to_have_text("NORMAL")
     expect(page.locator(".statusbar .position")).to_have_text("줄 12, 열 7")
     ex(ui, "w")
     reading(ui, 12, 7)

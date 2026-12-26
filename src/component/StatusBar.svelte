@@ -1,8 +1,8 @@
 <script lang="ts">
   // B49, B50. Connection, save state and caret position belong to the active session.
-  import { Smile, Check, Circle, ChevronsLeftRight, FileCode2, Keyboard, Unplug, WrapText } from "lucide-svelte";
-  import { vimDialog, vimEnabled, vimMode, vimReading } from "../content/vimSettings";
-  import { isConnected, activeServerName, isEditingContent, lastSavedAt } from "../stores";
+  import { Smile, Check, Circle, ChevronsLeftRight, FileCode2, Settings, Unplug, WrapText } from "lucide-svelte";
+  import { applyVimSettings, vimApplying, vimDialog, vimEnabled, vimMode, vimReading, vimSettings } from "../content/vimSettings";
+  import { addToast, isConnected, activeServerName, isEditingContent, lastSavedAt } from "../stores";
 
   import { selection } from "../sidebar/treeSelection";
   import { resolvedMap } from "../shortcut";
@@ -19,6 +19,20 @@
   export let hasCode: boolean;
   export let codeWrap: boolean;
   export let cursor: { line: number; column: number } | null;
+
+  // B179. The switch is global. The mode belongs to the active article only.
+  $: mode = $vimEnabled && hasDocument && cursor ? ($isEditingContent ? $vimMode : $vimReading.mode) : "";
+  $: feedback = $vimEnabled && !$isEditingContent ? $vimReading.detail : "";
+  $: saved = dirty ? "변경 사항 있음" : "저장됨";
+  $: stamp = !dirty && $lastSavedAt ? fmtTime($lastSavedAt) : "";
+  $: saveStatus = feedback || (stamp ? saved + " · " + stamp : saved);
+  async function toggleVim() {
+    try {
+      await applyVimSettings({ ...$vimSettings, enabled: !$vimEnabled });
+    } catch {
+      addToast("편집 모드를 바꿀 수 없습니다. 이전 설정을 유지합니다.");
+    }
+  }
 
   function fmtTime(d: Date): string {
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -38,25 +52,37 @@
       {site.agent ? "inn-agent" : "SFTP"}
     </span>
   {/if}
+  <!-- B179. Mouse activation leaves the keyboard in the document. The
+       switch and settings remain separately reachable with Tab. -->
+  <div class="vim-controls" class:enabled={$vimEnabled}>
+    <button type="button" class="wrap vim-switch" role="switch" aria-label="Vim 모드 전환"
+      aria-checked={$vimEnabled} aria-busy={$vimApplying} aria-disabled={$vimApplying}
+      aria-describedby={mode ? "vim-state" : undefined}
+      title={$vimEnabled ? "Vim 모드 끄기" : "Vim 모드 켜기"}
+      on:mousedown|preventDefault on:click={toggleVim}>
+      <span class="vim-label">
+        <span class="track" aria-hidden="true"></span>
+        {$vimEnabled ? "VIM" : "일반 모드"}
+      </span>
+      <span id="vim-state" aria-live="polite">{mode}</span>
+    </button>
+    <button type="button" class="wrap vim-settings" aria-label="Vim 모드 설정" aria-haspopup="dialog"
+      title="Vim 모드 설정 · 단축키 우선순위" disabled={$vimApplying}
+      on:mousedown|preventDefault on:click={() => $vimDialog = true}>
+      <Settings size={13} aria-hidden="true"/>
+    </button>
+  </div>
   {#if $selection?.size}
-    <span class="item" role="status">{$selection.size}개 항목 선택됨</span>
+    <span class="item selected" role="status"><span>{$selection.size}개 항목 선택됨</span></span>
   {/if}
-  <!-- B173. Keep the opt-in switch available before opening a document. -->
-  <button class="wrap vim" class:enabled={$vimEnabled} aria-label="Vim 모드 설정" aria-haspopup="dialog"
-    title={"Vim 모드 설정 · " + ($vimEnabled ? "사용 중" : "꺼짐")}
-    on:mousedown|preventDefault on:click={() => $vimDialog = true}>
-    <Keyboard size={15}/>
-    <span>{hasDocument && cursor && $vimEnabled ? ($isEditingContent ? $vimMode : $vimReading.mode) : "Vim"}</span>
-  </button>
   {#if hasDocument}
-    <span class="item saved" role="status">
-      {#if $vimEnabled && !$isEditingContent && $vimReading.detail}
-        <span class="read-feedback">{$vimReading.detail}</span>
-      {:else if dirty}
-        <Circle size={10} fill="currentColor"/>변경 사항 있음
+    <span class="item saved" class:feedback={!!feedback} role="status" title={saveStatus} aria-label={saveStatus}>
+      {#if feedback}
+        <span class="read-feedback">{feedback}</span>
       {:else}
-        <Check size={14}/><span>저장됨</span>
-        {#if $lastSavedAt}<span class="stamp">{fmtTime($lastSavedAt)}</span>{/if}
+        {#if dirty}<Circle size={10} fill="currentColor"/>{:else}<Check size={14}/>{/if}
+        <span class="save-label">{saved}</span>
+        {#if stamp}<span class="stamp">{stamp}</span>{/if}
       {/if}
     </span>
     {#if cursor}
@@ -102,7 +128,7 @@
     white-space:nowrap;
     flex:none;
   }
-  .connection { flex:0 1 auto; min-width:0; margin-right:auto; border-right:1px solid var(--border-color); }
+  .connection { flex:0 1 auto; min-width:33px; border-right:1px solid var(--border-color); }
   .connection :global(svg) { color:var(--error-color); }
   .connection.online :global(svg) { color:var(--success-color); }
   .connection span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -120,11 +146,49 @@
     border-radius:0;
   }
   .wrap:hover { background:var(--button-hover-bg-color); }
-  .vim { gap:5px; font:12px var(--font-mono); }
-  .vim.enabled { background:var(--accent-tint); color:var(--accent-strong); font-weight:600; }
-  .vim.enabled:hover { box-shadow:inset 0 -2px var(--accent-color); }
+  .vim-controls {
+    display:flex; height:100%; margin-right:auto; flex:none; white-space:nowrap;
+    border-right:1px solid var(--border-color);
+  }
+  .vim-switch { padding:0; font:12px var(--font-ui); }
+  .vim-label, #vim-state {
+    display:inline-flex; height:100%; align-items:center; justify-content:center; gap:6px; padding:0 8px;
+  }
+  #vim-state:empty { display:none; }
+  #vim-state { min-width:8ch; font:600 12px var(--font-mono); letter-spacing:.3px; }
+  .vim-switch[aria-checked=true], .enabled .vim-settings { color:var(--accent-strong); background:var(--accent-tint); }
+  .enabled .vim-label {
+    font:700 12px var(--font-mono); letter-spacing:.8px;
+    color:var(--btn-confirm-text); background:var(--btn-confirm-bg);
+  }
+  .enabled .vim-switch:hover .vim-label { background:var(--btn-confirm-hover-bg); }
+  .enabled .vim-switch:hover #vim-state, .enabled .vim-settings:hover { box-shadow:inset 0 -2px var(--accent-color); }
+  .vim-switch[aria-busy=true] { cursor:progress; }
+  .vim-settings { color:var(--muted-fg); }
+  .track {
+    width:22px; height:12px; box-sizing:border-box; border:1px solid currentColor; border-radius:8px;
+    display:flex; align-items:center; padding:0 1px;
+  }
+  .track::before { content:""; width:8px; height:8px; background:currentColor; border-radius:50%; }
+  .enabled .track::before { transform:translateX(10px); }
+  @media (prefers-reduced-motion:no-preference) { .track::before { transition:transform 120ms; } }
+  .feedback, .selected { flex:0 1 auto; min-width:0; }
+  .read-feedback, .selected span { overflow:hidden; text-overflow:ellipsis; }
+  .saved :global(svg) { flex:none; }
   .wrap[aria-pressed=true] { color:var(--accent-strong); background:var(--accent-tint); }
-  .wrap:focus-visible { outline-color:currentColor; }
-  @media (max-width:690px) { .stamp, .encoding { display:none; } }
-  @media (max-width:560px) { .language, .vim :global(svg) { display:none; } }
+  .wrap:focus-visible { outline:1px solid currentColor; outline-offset:-2px; }
+  @media (max-width:800px) { .stamp, .encoding { display:none; } }
+  @media (max-width:680px) { .language { display:none; } }
+  @media (max-width:550px) {
+    .connection, .item, .wrap:not(.vim-switch), .vim-label, #vim-state { padding-inline:5px; }
+    .save-label { display:none; }
+    .saved:not(.feedback) { justify-content:center; width:24px; }
+  }
+  @media (max-width:440px) { .transport { display:none; } }
+  @media (max-width:380px) {
+    .statusbar { padding-right:0; }
+    .connection { min-width:24px; gap:3px; }
+    .connection, .item, .wrap:not(.vim-switch), .vim-label, #vim-state { padding-inline:3px; }
+    .position, #vim-state { font-size:11px; letter-spacing:0; }
+  }
 </style>

@@ -1,5 +1,5 @@
 // B173. Keyboard preferences follow the local editor, not the connected server.
-import { derived, writable } from "svelte/store";
+import { derived, get, writable } from "svelte/store";
 import { BUILTIN_DEFAULTS } from "../shortcut";
 
 export type KeyOwner = "inn" | "vim";
@@ -44,10 +44,21 @@ function initialSettings() {
 
 export const vimSettings = writable(initialSettings());
 export const vimEnabled = derived(vimSettings, value => value.enabled);
+export const vimApplying = writable(false);
 
-export function saveSettings(value: VimSettings) {
-  localStorage.setItem(storageKey, JSON.stringify(value));
-  vimSettings.set(value);
+// B179. Share one commit path between the status switch and the preferences
+// dialog. A cold import or storage failure must leave the current keymap intact.
+export async function applyVimSettings(value: VimSettings) {
+  if (get(vimApplying)) return false;
+  vimApplying.set(true);
+  try {
+    if (value.enabled) await loadVim();
+    localStorage.setItem(storageKey, JSON.stringify(value));
+    vimSettings.set(value);
+    return true;
+  } finally {
+    vimApplying.set(false);
+  }
 }
 
 // Keep startup and ordinary editing free of the engine unless Vim is enabled.

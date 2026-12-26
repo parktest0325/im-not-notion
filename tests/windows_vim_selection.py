@@ -89,7 +89,7 @@ def send(page, keys):
 def assert_edit(ui, expected, case):
     page = ui.page
     expect(page.locator(".cm-content")).to_be_focused()
-    expect(ui.button("Vim 모드 설정")).to_have_text("NORMAL")
+    expect(ui.page.locator("#vim-state")).to_have_text("NORMAL")
     actual = page.locator(".cm-content .cm-line").all_text_contents()[5:]
     assert actual == expected, (case, expected, actual)
 
@@ -117,11 +117,11 @@ def handoff(ui, folder):
         operation = "y" if "y" in case else "d"
         before, after = case.split(operation, 1)
         send(page, "6G" + before)
-        mode = ui.button("Vim 모드 설정").inner_text()
+        mode = page.locator("#vim-state").inner_text()
         assert mode.startswith("VISUAL")
         page.keyboard.press("Enter")
         expect(page.locator(".cm-content")).to_be_focused()
-        expect(ui.button("Vim 모드 설정")).to_have_text(mode)
+        expect(ui.page.locator("#vim-state")).to_have_text(mode)
         send(page, operation + after)
         assert_edit(ui, result, "handoff " + case)
         send(page, "u")
@@ -135,7 +135,7 @@ def code_sample(ui, output):
     ui.item("latency.md").click()
     reading(ui, 6, 1)
     send(page, "12G24l<C-v>2<Right>3<Down>")
-    expect(ui.button("Vim 모드 설정")).to_have_text("VISUAL BLOCK")
+    expect(ui.page.locator("#vim-state")).to_have_text("VISUAL BLOCK")
     expect(page.locator(".read-feedback")).to_have_text("4줄 × 3열")
     assert page.evaluate("[...CSS.highlights.get('inn-vim-block')].map(r => r.toString())") == [
         "112", "164", "102", "129"]
@@ -187,7 +187,7 @@ def replace_register(ui):
 
 def preview_modes(ui, path):
     page = ui.page
-    mode = ui.button("Vim 모드 설정")
+    mode = page.locator("#vim-state")
     original = path.read_bytes(), path.stat().st_mtime_ns
     ui.item(path.name).click()
     reading(ui, 6, 1)
@@ -227,7 +227,7 @@ def priority(ui):
         ui.button("적용").click()
         expect(preview).to_be_focused()
         page.keyboard.press("Control+v")
-        expect(ui.button("Vim 모드 설정")).to_have_text("READ" if choice == "INN" else "VISUAL BLOCK")
+        expect(ui.page.locator("#vim-state")).to_have_text("READ" if choice == "INN" else "VISUAL BLOCK")
         page.keyboard.press("Escape")
 
 

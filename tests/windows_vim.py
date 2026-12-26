@@ -61,11 +61,11 @@ def check_vim(ui, path, output):
     # B173. Modal editing, native and Vim search, IME, Ex and both save paths.
     page = ui.page
     press = page.keyboard.press
-    mode = ui.button("Vim 모드 설정")
+    mode = page.locator("#vim-state")
     preview = page.locator(".preview-body")
     code = page.locator(".cm-content")
     position = page.locator(".statusbar .position")
-    mode.click()
+    ui.button("Vim 모드 설정").click()
     ui.field("Vim 모드 사용").check()
     expect(ui.button("Ctrl+W · INN")).to_have_attribute("aria-pressed", "true")
     capture(page, output, "settings")
@@ -78,7 +78,7 @@ def check_vim(ui, path, output):
     for key in ("w", "v", "e"):
         press(key)
     expect(mode).to_have_text("VISUAL")
-    mode.click()
+    ui.button("Vim 모드 설정").click()
     ui.button("취소").click()
     expect(code).to_be_focused()
     assert page.evaluate("getSelection().toString()") == "beta"
@@ -129,7 +129,7 @@ def check_vim(ui, path, output):
     # Frequent saves must not cover the next dialog's controls on a small window.
     viewport = page.viewport_size
     page.set_viewport_size(dict(width=490, height=598))
-    mode.click()
+    ui.button("Vim 모드 설정").click()
     expect(page.locator(".toast-success")).to_have_count(0)
     ui.button("취소").click()
     page.set_viewport_size(viewport)
@@ -146,7 +146,7 @@ def check_shortcuts(ui, path, output):
     # B174, B175. Existing controls still own their keys. Dirty tabs have one decision.
     page = ui.page
     press = page.keyboard.press
-    mode = ui.button("Vim 모드 설정")
+    mode = page.locator("#vim-state")
     code = page.locator(".cm-content")
     unsaved = page.get_by_role("dialog", name="저장하지 않은 변경 사항")
     for key, field in (("Control+f", "찾기"), ("Control+h", "바꿀 내용")):
@@ -343,20 +343,22 @@ def check_priorities(ui):
     press = page.keyboard.press
     ui.item("move.md").click()
     page.locator(".preview-body").press("Enter")
-    mode = ui.button("Vim 모드 설정")
+    mode = page.locator("#vim-state")
     expect(mode).to_have_text("NORMAL")
     press("j")
     press("l")
     position = page.locator(".statusbar .position")
     expect(position).to_have_text("줄 7, 열 2")
-    mode.click()
+    ui.button("Vim 모드 설정").click()
     ui.field("Vim 모드 사용").uncheck()
     ui.button("적용").click()
-    expect(mode).to_have_text("Vim")
+    # B179. Only the switch label is visible while Vim is off.
+    expect(page.get_by_role("switch", name="Vim 모드 전환")).to_have_text("일반 모드")
+    expect(mode).to_have_text("")
     expect(position).to_have_text("줄 7, 열 2")
     press("End")
     page.keyboard.insert_text(" word")
-    mode.click()
+    ui.button("Vim 모드 설정").click()
     ui.field("Vim 모드 사용").check()
     for combo, label in [("Control+w", "Ctrl+W · Vim"), ("Control+f", "Ctrl+F · Vim"),
                          ("Control+Shift+k", "Ctrl+Shift+K · INN")]:
@@ -407,7 +409,7 @@ def check_restart(ui):
     expect(ui.button("Ctrl+W · Vim")).to_have_attribute("aria-pressed", "true")
     ui.button("기본값 복원").click()
     ui.button("적용").click()
-    expect(ui.button("Vim 모드 설정")).to_have_text("NORMAL")
+    expect(ui.page.locator("#vim-state")).to_have_text("NORMAL")
     page.keyboard.press("Control+f")
     expect(ui.field("찾기")).to_be_focused()
     page.keyboard.press("Escape")

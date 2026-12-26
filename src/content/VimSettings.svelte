@@ -4,14 +4,14 @@
   import Popup from "../component/Popup.svelte";
   import { eventToString, resolvedMap } from "../shortcut";
   import {
-    defaultOwner, keyChoices, keyLabel, loadVim, saveSettings, validChord, vimDialog,
-    vimSettings, type KeyOwner,
+    applyVimSettings, defaultOwner, keyChoices, keyLabel, validChord, vimApplying,
+    vimDialog, vimSettings, type KeyOwner,
   } from "./vimSettings";
 
   const mac = /Mac/.test(navigator.platform);
   let enabled = $vimSettings.enabled;
   let keys = { ...$vimSettings.keys };
-  let busy = false;
+  $: busy = $vimApplying;
   let error = "";
   let query = "";
   let recorded = "";
@@ -42,15 +42,12 @@
 
   async function apply() {
     if (busy) return;
-    busy = true;
     error = "";
     try {
-      if (enabled) await loadVim();
-      saveSettings({ enabled, keys });
-      close();
+      if (await applyVimSettings({ enabled, keys })) close();
     } catch {
       error = "Vim 설정을 적용할 수 없습니다. 이전 설정을 유지합니다.";
-    } finally { busy = false; }
+    }
   }
 </script>
 
@@ -58,7 +55,11 @@
   <Keyboard slot="leading" size={17}/>
   <label class="enable">
     <span>글 읽기와 편집에서 Vim 사용<small>이 기기의 모든 연결에 적용됩니다.</small></span>
-    <input type="checkbox" aria-label="Vim 모드 사용" bind:checked={enabled} disabled={busy} data-initial-focus/>
+    <!-- B179. The dialog previews its own choice until Apply. -->
+    <span class="choice-mode" class:enabled>
+      {enabled ? "VIM" : "일반 모드"}
+      <input type="checkbox" role="switch" aria-label="Vim 모드 사용" bind:checked={enabled} disabled={busy} data-initial-focus/>
+    </span>
   </label>
   {#if enabled}
     <div class="tips">
@@ -129,7 +130,19 @@
   .enable, .heading { justify-content:space-between; }
   .enable, h3 { font-size:13px; font-weight:600; }
   .enable { cursor:pointer; }
-  .enable input { width:16px; height:16px; accent-color:var(--accent-color); }
+  .choice-mode { display:flex; align-items:center; gap:8px; white-space:nowrap; color:var(--muted-fg); }
+  .choice-mode.enabled { color:var(--accent-strong); font:700 13px var(--font-mono); }
+  .enable input {
+    appearance:none; margin:0; padding:2px; width:30px; height:16px;
+    border:1px solid var(--muted-fg); border-radius:10px; background:transparent; cursor:pointer;
+  }
+  .enable input::before {
+    content:""; display:block; border-radius:50%; width:10px; height:10px; background:var(--muted-fg);
+  }
+  .enable input:checked { background:var(--btn-confirm-bg); border-color:var(--btn-confirm-bg); }
+  .enable input:checked::before { background:var(--btn-confirm-text); transform:translateX(14px); }
+  .enable input:focus-visible { outline:2px solid var(--accent-color); outline-offset:3px; }
+  @media (prefers-reduced-motion:no-preference) { .enable input::before { transition:transform 120ms; } }
   small, p { display:block; font-size:12px; font-weight:400; color:var(--muted-fg); }
   .tips {
     flex-wrap:wrap; gap:5px 14px; padding:9px 10px;
