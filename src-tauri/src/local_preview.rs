@@ -37,6 +37,8 @@ pub struct Site {
     explorer_sections: Vec<crate::types::config::cms_config::ExplorerSection>,
     #[serde(default)]
     explorer_root: Option<crate::types::config::cms_config::ExplorerRoot>,
+    #[serde(default)]
+    explorer_folders_only: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -57,6 +59,7 @@ impl Manifest {
             crate::types::config::cms_config::validate_layout(
                 &site.explorer_sections,
                 site.explorer_root.as_ref(),
+                site.explorer_folders_only,
             )?;
             ensure!(
                 !site.id.trim().is_empty() && !site.name.trim().is_empty() && ids.insert(&site.id),
@@ -91,6 +94,7 @@ impl Manifest {
                     port: Some(site.port),
                     explorer_sections: site.explorer_sections,
                     explorer_root: site.explorer_root,
+                    explorer_folders_only: site.explorer_folders_only,
                     ..LocalFolder::default()
                 }),
                 ..ServerEntry::default()

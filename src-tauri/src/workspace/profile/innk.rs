@@ -77,15 +77,48 @@ struct InnkEngine {
 
 impl InnkEngine {
     fn is_root(&self, path: &str) -> bool {
-        !path.is_empty() && self.sections.iter().any(|s| s.folder == path)
+        !path.is_empty()
+            && self.sections.iter().any(|s| {
+                s.folder == path
+                    || s.folder
+                        .strip_prefix(path)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            })
     }
 
-    // B156. An unregistered first component is an ordinary blog folder.
-    fn section<'a>(&self, path: &'a str) -> &'a str {
-        path.split_once('/')
-            .map(|(root, _)| root)
-            .filter(|root| self.is_root(root))
-            .unwrap_or("")
+    fn section(&self, path: &str) -> Option<&ContentSection> {
+        self.sections
+            .iter()
+            .find(|s| !s.folder.is_empty() && s.relative(path).is_some())
+            .or_else(|| self.sections.iter().find(|s| s.folder.is_empty()))
+    }
+
+    // B187. Resolve index.md relative to its configured root. Check for a
+    // reserved list URL or a more specific mount before creating a document.
+    fn route(&self, path: &str) -> Option<(&ContentSection, String)> {
+        let section = self.section(path)?;
+        let member = section.relative(path)?;
+        if section.id != "blog" && member == "index.md" {
+            return None;
+        }
+        let local = slug(member);
+        if local.is_empty()
+            || (section.folder.is_empty()
+                && (local == "guestbook"
+                    || self
+                        .sections
+                        .iter()
+                        .any(|s| s.url.trim_matches('/') == local)))
+        {
+            return None;
+        }
+        let (url, alias) = section.addresses(local);
+        for prefix in std::iter::once(&url).chain(alias.iter()) {
+            if !section.matches_url(&self.sections, prefix, local) {
+                return None;
+            }
+        }
+        Some((section, url))
     }
 }
 
@@ -113,7 +146,7 @@ impl BlogEngine for InnkEngine {
     fn fields(&self, path: &str) -> Vec<PostField> {
         use PostField::*;
         let mut fields = vec![Title, Date, Visibility, Protected, Tags, Description];
-        if self.section(path).is_empty() {
+        if self.section(path).is_some_and(|s| s.blog) {
             if !self.folder_navigation {
                 fields.push(Category);
             }
@@ -129,20 +162,13 @@ impl BlogEngine for InnkEngine {
 
     // B168. Registered section roots and their contents have their own ordering.
     fn menu_folder(&self, path: &str) -> bool {
-        self.folder_navigation && !self.is_root(path) && self.section(path).is_empty()
+        self.folder_navigation && !self.is_root(path) && self.section(path).is_some_and(|s| s.blog)
     }
 
     // B48. Keep this in sync with innk's posts::post_path and posts::parse.
     fn page_path(&self, path: &str, _text: &str) -> Option<String> {
-        let prefix = if self.section(path).is_empty() {
-            "blog/"
-        } else {
-            ""
-        };
-        Some(format!(
-            "{prefix}{}/",
-            crate::workspace::links::encode_path(slug(path))
-        ))
+        let (_, url) = self.route(path)?;
+        Some(crate::workspace::links::encode_path(&url[1..]))
     }
 
     fn draft(&self, _path: &str, title: &str) -> Result<String> {
@@ -159,22 +185,35 @@ impl BlogEngine for InnkEngine {
                 .any(|part| part.starts_with('_') || part.to_ascii_lowercase().ends_with(".assets")),
             "innk에서 글로 읽지 않는 경로입니다."
         );
-        if !folder {
+        if folder {
             ensure!(
-                !matches!(slug(path), "blog" | "guestbook") && !self.is_root(slug(path)),
-                "예약된 메뉴 주소입니다."
+                self.is_root(path) || self.section(path).is_some(),
+                "innk sections.folder에 속하지 않는 폴더입니다."
+            );
+        } else {
+            ensure!(
+                self.route(path).is_some(),
+                "예약된 메뉴 주소이거나 innk sections.folder에 속하지 않는 글입니다."
             );
         }
         Ok(())
     }
 
-    // foo.md and foo/index.md would publish the same URL.
-    fn alternative(&self, path: &str) -> Option<String> {
-        Some(if path.ends_with("/index.md") {
-            format!("{}.md", slug(path))
-        } else {
-            format!("{}/index.md", slug(path))
-        })
+    // B187. Cover index bundles and other stores sharing the same prefix.
+    fn alternatives(&self, path: &str) -> Vec<String> {
+        let Some((_, url)) = self.route(path) else {
+            return vec![];
+        };
+        ContentSection::candidates(&self.sections, &url)
+            .into_iter()
+            .filter_map(|(candidate, _)| {
+                (candidate != path
+                    && self
+                        .route(&candidate)
+                        .is_some_and(|(_, other)| other == url))
+                .then_some(candidate)
+            })
+            .collect()
     }
 
     fn validate_directory_change(&self, path: &str) -> Result<()> {

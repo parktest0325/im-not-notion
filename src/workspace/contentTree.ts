@@ -56,7 +56,7 @@ export function pathsWithParents(matches: SearchMatch[]) {
 
 export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   current: Writable<WorkspaceDocument | null>, busy: Writable<boolean>, dirty: Writable<boolean>,
-  explorer: ExplorerSection[] = [], explorerRoot?: ExplorerRoot) {
+  explorer: ExplorerSection[] = [], explorerRoot?: ExplorerRoot, foldersOnly = false) {
   const directoryStructure = writable<FileSystemNode[]>([]);
   const expanded = writable(new Set<string>());
   const loading = writable(false);
@@ -68,13 +68,15 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   // properties or the engine's rules for moving between public collections.
   const published = site.capabilities.content_sections ?? [];
   const publicRoots = new Set(published.map(item => item.folder));
-  const inBlog = (path: string) => !publicRoots.has(relative(path).split("/", 1)[0]);
+  const blogRoots = new Set(published.filter(item => item.blog ?? item.id === "blog").map(item => item.folder));
   // B186. Use the same ordered list as the settings editor. Public roots
   // still govern the engine's URL and move rules, even as ordinary folders.
   const rootName = site.content_dir || "Markdown";
   const views = hasSectionIndex ? explorer
-    : folderSections({ content_dir: site.content_dir, content_sections: published }, explorer, explorerRoot);
-  const grouped = views.length > 1 || (hasSectionIndex && views.some(item => item.folder.includes("/")));
+    : folderSections({ content_dir: site.content_dir, content_sections: published }, explorer, explorerRoot, foldersOnly);
+  // B187. Even one named directory must be loaded lazily at its real path.
+  const grouped = views.length > 1 || views.some(item => hasSectionIndex
+    ? item.folder.includes("/") : item.folder !== ROOT_VIEW);
   const labels = new Map(views.map(item => [item.folder === ROOT_VIEW ? "" : item.folder, item.label]));
   const owner = (folders: Set<string>, path: string) => {
     for (let p = "/" + relative(path); p !== "/"; p = parentPath(p)) {
@@ -82,6 +84,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     }
     return "";
   };
+  const inBlog = (path: string) => !published.length || blogRoots.has(owner(publicRoots, path));
   const viewRoots = new Set(labels.keys());
   const ancestors = new Set<string>();
   for (const folder of viewRoots) {
@@ -90,7 +93,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   const sectionOf = (path: string) => owner(viewRoots, path)
     || (hasSectionIndex ? relative(path).split("/", 1)[0] : "");
   const label = (folder: string) => labels.get(folder) ?? (folder || rootName);
-  const createLabel = (folder: string) => grouped && folder ? "새 " + label(folder) : "새 글";
+  const createLabel = (folder: string) => grouped && folder && !blogRoots.has(folder) ? "새 " + label(folder) : "새 글";
   function protectRoots(sources: string[]) {
     if (sources.some(path => views.some(({folder}) => folder !== ROOT_VIEW && below("/" + folder, path))))
       throw new Error("이 폴더에는 탐색기 섹션이 있습니다. 사이트 설정에서 섹션을 먼저 제거하세요.");
@@ -118,7 +121,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
       return result;
     }
     const rest = split(nodes, "/");
-    if (!hasSectionIndex) folders.set("", rest);
+    if (!hasSectionIndex && viewRoots.has("")) folders.set("", rest);
     const order = hasSectionIndex
       ? hugoSections(nodes.map(node => node.name), views).map(item => item.folder)
       : labels.keys();
@@ -414,7 +417,9 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   }
 
   async function search(query: string, tags: string[], matchAll: boolean): Promise<SearchMatch[]> {
-    return (await api.search(query, tags, matchAll)).map(m => ({ ...m, file_path: "/" + m.file_path }));
+    const matches = await api.search(query, tags, matchAll);
+    return matches.filter(m => hasSectionIndex || viewRoots.has(sectionOf("/" + m.file_path)))
+      .map(m => ({ ...m, file_path: "/" + m.file_path }));
   }
 
   // B69/B83. A document opened via search can be in a folder that has never been listed.

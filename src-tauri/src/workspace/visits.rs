@@ -43,11 +43,18 @@ impl Workspace {
             .context(invalid)?;
         ensure!(!raw.to_ascii_lowercase().contains("%2f"), invalid);
         let decoded = super::links::decode_path(raw)?;
-        let (section, rest) = decoded.split_once('/').context(invalid)?;
-        let stem = if section == "blog" { rest } else { &decoded };
-        let canonical = format!("{}/", super::links::encode_path(&decoded));
+        // B187. Decode to a section-relative slug, never to an arbitrary
+        // filesystem path. Every candidate must still round-trip below.
+        let sections = self
+            .info
+            .capabilities
+            .content_sections
+            .as_deref()
+            .context(invalid)?;
+        let url = format!("/{decoded}/");
         let mut files = vec![];
-        for path in [format!("{stem}.md"), format!("{stem}/index.md")] {
+        for (path, current) in super::ContentSection::candidates(sections, &url) {
+            let canonical = super::links::encode_path(&current[1..]);
             if self.check_visit_post(&path).is_ok()
                 && self.engine.page_path(&path, "").as_deref() == Some(&canonical)
             {

@@ -7,8 +7,19 @@
   export let directory: string;
   export let registered: boolean;
   export let disabled = false;
-  // Do not lock a newly typed "." before duplicate validation can run.
-  const residual = registered ? undefined : rows.find(item => item.folder === ROOT_VIEW);
+  // B187. The residual view is optional, never a physical "." path.
+  let residual = registered ? undefined : rows.find(item => item.folder === ROOT_VIEW);
+  let previous = residual;
+  function toggleRoot() {
+    if (residual) {
+      previous = residual;
+      rows = rows.filter(row => row !== residual);
+      residual = undefined;
+    } else {
+      residual = previous ?? { folder: ROOT_VIEW, label: "기본 폴더" };
+      rows = [...rows, residual];
+    }
+  }
 
   function move(index: number, by: number) {
     const next = rows.slice();
@@ -47,12 +58,17 @@
   {#if registered}
     <p>등록한 경로만 표시합니다. 하위 경로를 따로 등록하면 상위 섹션에서 빠집니다.</p>
   {:else}
-    <p>기본 폴더에 나머지 글이 표시됩니다. 이름과 순서를 바꿀 수 있습니다.</p>
+    <label class="root-option">
+      <input type="checkbox" {disabled} checked={!!residual} on:change={toggleRoot} />
+      나머지 글을 기본 폴더에 표시
+    </label>
   {/if}
 </section>
 
 <style>
   .groups { display:grid; gap:6px; border-block:1px solid var(--border-color); padding-block:10px; }
+  .root-option { display:flex; gap:6px; align-items:center; font-size:12px; cursor:pointer; }
+  .root-option input { width:14px; height:14px; margin:0; }
   .heading, button { display:flex; align-items:center; }
   .heading { justify-content:space-between; font-size:13px; }
   .row { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) repeat(3,24px); gap:4px; }

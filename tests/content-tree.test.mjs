@@ -68,7 +68,7 @@ test("B185 open tabs keep saved titles and positions through moves, not closes",
   setTabs([]);
 });
 
-function fixture(capabilities = {}, sections = [], root) {
+function fixture(capabilities = {}, sections = [], root, foldersOnly = false) {
   const calls = [];
   const files = new Map([["", ["notes", "post.md"]], ["notes", ["part"]], ["notes/part", ["test.md"]]]);
   const api = {
@@ -87,7 +87,7 @@ function fixture(capabilities = {}, sections = [], root) {
   const current = writable({path:"post.md", revision:"first", text:"", hidden:false});
   const busy = writable(false);
   const dirty = writable(false);
-  const tree = createContentTree({capabilities, remote:false}, api, current, busy, dirty, sections, root);
+  const tree = createContentTree({capabilities, remote:false}, api, current, busy, dirty, sections, root, foldersOnly);
   return {tree, api, current, busy, dirty, calls};
 }
 
@@ -482,7 +482,8 @@ test("B186 the settings and the tree import the same initial layout only once", 
   assert.deepEqual(stored, { sections: [archive], root: {label:"기록",position:1} });
   assert.deepEqual(folderSections({content_sections}, stored.sections, stored.root), explicit);
   assert.deepEqual(folderSections({content_sections}, [], {label:"글", position:2}), [root]);
-  assert.throws(() => splitLayout([archive], false), /기본 글 폴더/);
+  assert.deepEqual(splitLayout([archive], false), {sections:[archive], root:undefined});
+  assert.throws(() => splitLayout([], false), /하나 이상/);
   const paths = ["blog","projects"];
   const old = hugoSections(paths, [archive]);
   assert.deepEqual(old.map(r => r.folder), [...paths, "archive"]);
@@ -521,6 +522,34 @@ test("B186 removing a public section from the view keeps the folder, path and en
   assert.equal(single.sectionOf("/notes/part/test.md"), "");
   assert.equal(single.label(""),"전부");
   single.dispose();
+});
+
+test("B187 named roots have no synthetic dot and a single selected folder is still loaded", async () => {
+  const content_sections = [
+    {id:"blog", label:"일지", folder:"notes", url:"/blog/", blog:true},
+    {id:"works", label:"작품", folder:"portfolio", url:"/work/", blog:false},
+    {id:"archive", label:"보관", folder:"archive", url:"/blog/archive/", blog:true},
+  ];
+  const initial = folderSections({content_dir:"content",content_sections});
+  assert.deepEqual(initial.map(x => x.folder), ["notes","portfolio","archive"]);
+  const personal = [{folder:"notes/part", label:"일부"}];
+  assert.deepEqual(folderSections({content_sections}, personal, undefined, true), personal);
+  const {tree,calls} = fixture({content_sections},personal,undefined,true);
+  await tree.refreshList();
+  assert.equal(tree.grouped, true);
+  assert.deepEqual(get(tree.directoryStructure).map(n => n.name), ["notes/part"]);
+  await tree.showSection("notes/part");
+  assert.deepEqual(calls, [["list",""],["list","notes"],["list","notes/part"]]);
+  assert.equal(get(tree.directoryStructure)[0].children[0].name,"test.md");
+  assert.equal(tree.inBlog("/notes/part/test.md"),true);
+  assert.equal(tree.inBlog("/archive/web/test.md"),true);
+  assert.equal(tree.inBlog("/portfolio/test.md"),false);
+  assert.equal(tree.inBlog("/notes-other/test.md"),false);
+  assert.equal((await tree.search("abc", [], false)).length,1);
+  tree.dispose();
+  const other = fixture({content_sections},[initial[1]],undefined,true).tree;
+  assert.deepEqual(await other.search("abc",[],false),[]);
+  other.dispose();
 });
 
 test("B180 nested explorer sections have real paths and never alter publication or duplicate rows", async () => {

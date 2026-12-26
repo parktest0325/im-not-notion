@@ -1019,12 +1019,18 @@ fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::
                 ContentSection {
                     id: "blog".into(),
                     label: "블로그".into(),
-                    folder: String::new()
+                    folder: String::new(),
+                    url: "/blog/".into(),
+                    blog: true,
+                    paths: vec![],
                 },
                 ContentSection {
                     id: "projects".into(),
                     label: "프로젝트".into(),
-                    folder: "projects".into()
+                    folder: "projects".into(),
+                    url: "/projects/".into(),
+                    blog: false,
+                    paths: vec![],
                 },
             ]),
             plugins: true,
@@ -1309,6 +1315,107 @@ fn b94_project_assets() -> anyhow::Result<()> {
     assert!(moved.text.contains(id));
     assert!(dir.join(link.replace("v3", "v4")).is_file());
     assert_eq!(fs::read(dir.join("demo.v2.assets/existing.png"))?, IMG);
+    Ok(())
+}
+
+// B187. Source roots, navigation and addresses are independent. Both types
+// of archive must resolve to the correct file without a second network lookup.
+#[test]
+fn b187_separate_named_roots_blog_archive_and_wayback() -> anyhow::Result<()> {
+    use im_not_notion::workspace::PostField;
+    let (root, _) = site();
+    let cfg = root.path().join("config.toml");
+    let open = || Workspace::open(Store::local(root.path())?, Innk, None);
+    fs::write(
+        &cfg,
+        r#"
+content_dir="articles"
+base_url="https://example.org/"
+sections=[
+ {id="blog",label="Notes",folder="blog",url="/blog/",paths=[
+   {folder="archive/log",url="/blog/log/",alias="/blog/archive/log/"},
+   {folder="archive/tool",url="/blog/archive/tool/",alias="/blog/tool/"}
+ ]},
+ {id="cards",label="Work",folder="portfolio/active",url="/all/work/",layout="cards"},
+ {id="archive",label="Wayback",folder="archive",url="/blog/archive/",layout="blog",menu=false}
+]
+"#,
+    )?;
+    let ws = open()?;
+    for (path, url, blog) in [
+        ("blog/index.md", "/blog/index/", true),
+        ("blog/project/p.md", "/blog/project/p/", true),
+        ("blog/archive/log/log1.md", "/blog/log/log1/", true),
+        (
+            "blog/archive/tool/b/index.md",
+            "/blog/archive/tool/b/",
+            true,
+        ),
+        ("archive/web/log1/index.md", "/blog/archive/web/log1/", true),
+        ("blog/archive/loose.md", "/blog/archive/loose/", true),
+        ("portfolio/active/test.md", "/all/work/test/", false),
+    ] {
+        let post = ws.create(path, "Test")?;
+        assert_eq!(post.page_url, Some(format!("https://example.org{url}")));
+        assert_eq!(post.fields.contains(&PostField::Series), blog);
+        assert!(ws.visit_candidates(url)?.contains(&path.to_string()));
+    }
+    assert_eq!(
+        ws.visit_candidates("/blog/archive/log/log1/")?,
+        ws.visit_candidates("/blog/log/log1/")?
+    );
+    assert_eq!(
+        ws.visit_candidates("/blog/tool/b/")?,
+        ws.visit_candidates("/blog/archive/tool/b/")?
+    );
+    for file in [
+        "loose.md",
+        "blog/log/log1.md",
+        "archive/log/log1.md",
+        "blog/index/index.md",
+        "blog/archive/web/log1.md",
+        "archive/loose/index.md",
+        "blog/archive.md",
+        "portfolio/x.md",
+    ] {
+        assert!(ws.create(file, "Reserved").is_err(), "{file}");
+    }
+    let post = ws.read("blog/project/p.md")?;
+    let img = ws.attach(&post.path, &post.revision, IMG)?;
+    let moved = ws.move_post(&post.path, &post.revision, "blog/archive/log/z.md")?;
+    assert_eq!(
+        moved.page_url.as_deref(),
+        Some("https://example.org/blog/log/z/")
+    );
+    assert!(img.starts_with("p.assets/"));
+    assert_eq!(
+        fs::read(
+            root.path()
+                .join("articles/blog/archive/log/z.assets")
+                .join(img.trim_start_matches("p.assets/"))
+        )?,
+        IMG
+    );
+    assert!(ws
+        .move_post(&moved.path, &moved.revision, "archive/web/z.md")
+        .is_err());
+    assert!(ws.move_directory("portfolio", "renamed").is_err());
+    for fields in [
+        "folder='../bad'",
+        "folder='test.assets'",
+        "url='/guestbook/'",
+        "url='//evil/'",
+        "url='/a//'",
+        "folder='docs',paths=[{folder='x',url='/ex/',alias='/outside/'}]",
+        "menu='off'",
+        "paths=[{folder='..',url='/ex/x/'}]",
+    ] {
+        fs::write(
+            &cfg,
+            format!("content_dir='articles'\nsections=[{{id='ex',label='X',{fields}}}]"),
+        )?;
+        assert!(open().is_err(), "{fields}");
+    }
     Ok(())
 }
 

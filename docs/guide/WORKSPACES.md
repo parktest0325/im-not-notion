@@ -70,17 +70,18 @@
 
 **연결 관리 → 해당 연결 수정 → 사이트 → 탐색기 섹션**에서 현재 표시하는 모든 섹션을 편집합니다. 화살표로 순서를 바꾸고 **섹션 추가**로 폴더를 나눈 뒤 **저장 후 연결**을 누르세요. 경로는 글 폴더 기준입니다. 예를 들어 `content/archive`이면 `archive`만 입력합니다.
 
-아래 예시는 innk의 글 폴더가 `content`이고 프로젝트 글이 `content/projects`에 있는 경우입니다.
+다음은 innk에서 `content/blog/`, `content/projects/`, `content/archive/`로 글을 나눈 예입니다.
 
 | 폴더 경로 | 표시 이름 | 표시할 글 |
 | --- | --- | --- |
-| `.` | 블로그 | 별도 섹션에 속하지 않은 글과 폴더 |
+| `blog` | 블로그 | `blog/archive`에 모은 예전 글을 포함한 일반 글 |
 | `projects` | 프로젝트 | `content/projects` 아래의 글 |
 | `archive` | 아카이브 | 아래에서 분리한 Git 폴더를 제외한 보관 글 |
 | `archive/git` | 소스 코드 | [Git 보관](PLUGINS.md#wayback-4)으로 생성한 글과 그 폴더의 문서 |
-| `notes/rust` | Rust | 해당 폴더와 하위 글 |
+| `blog/notes/rust` | Rust | 해당 폴더의 글을 블로그에서 분리해 표시 |
 
-- **innk와 로컬 폴더**에서 `.`은 기본 글 폴더입니다. 이름과 표시 순서는 바꿀 수 있습니다. `projects` 행을 지우면 **블로그** 아래에 실제 `projects` 폴더가 나타납니다. 처음에는 innk의 공개 메뉴에서 이름과 순서를 가져옵니다. 저장한 후에는 INN 구성을 따릅니다.
+- **innk와 로컬 폴더**는 **나머지 글을 기본 폴더에 표시**를 끄면 등록한 경로만 보여 줍니다. 켜면 나머지 글이 `.`에 모입니다. 별도 섹션에서 빼도 실제 글은 남습니다. `.`의 이름과 순서도 바꿀 수 있습니다. 처음에는 innk 설정에 있는 폴더와 이름을 가져옵니다. 저장한 뒤에는 INN 구성을 따릅니다.
+- [B187 전용 폴더와 주소 설정](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b187.md)은 `blog/archive`와 `archive`를 구분합니다. `menu = false`인 보관함도 INN에는 표시할 수 있습니다. [실제 화면 검사](../../tests/windows_section_paths.py)
 - **SSH Hugo**는 기존 `content_path` 또는 `content_paths`의 경로와 추가한 섹션을 한 목록에 표시합니다. `content/blog`가 글 폴더라면 `blog`, `content/projects`라면 `projects`를 등록합니다. 등록한 경로만 보이며 숨김 폴더는 별도로 처리됩니다. 새 사이트에도 첫 글 폴더를 지정하세요.
 - 등록한 경로 중 가장 구체적인 한 곳에만 글이 표시됩니다. 휴지통은 표시 설정만 제거합니다. SSH에서 같은 사이트 설정 파일을 쓰는 연결은 설정을 공유합니다. 로컬 설정은 연결별로 저장합니다.
 - 섹션 폴더나 그 상위 폴더를 옮기거나 지우려면 먼저 연결 관리에서 섹션을 제거합니다. 실제 파일을 이동하면 원래 엔진 규칙에 따라 URL이 달라질 수 있습니다.
@@ -124,7 +125,7 @@
 ### 두 서버가 포함된 Windows 패키지
 
 1. [테스트 패키지](https://git.dongkim.dev/blog/innk/-/blob/master/tools/local_preview/template/README.md)의 `start.cmd`를 실행합니다. 서버가 준비되면 처음에는 innk가 열립니다. 왼쪽 위 연결 메뉴에서 Hugo로 전환할 수 있습니다.
-2. Hugo의 `blog/welcome.md`와 innk의 `welcome.md`를 편집해 보세요. [Hugo 글](http://127.0.0.1:1313/blog/welcome/)과 [innk 글](http://127.0.0.1:8082/blog/welcome/)은 독립적으로 갱신됩니다. 새 글을 공개하려면 Hugo의 **초안**을 해제하거나 innk의 **공개 범위**를 **공개**로 지정하세요.
+2. Hugo와 innk에서 각각 `blog/welcome.md`를 편집해 보세요. [Hugo 글](http://127.0.0.1:1313/blog/welcome/)과 [innk 글](http://127.0.0.1:8082/blog/welcome/)은 독립적으로 갱신됩니다. 새 글을 공개하려면 Hugo의 **초안**을 해제하거나 innk의 **공개 범위**를 **공개**로 지정하세요.
 3. `stop.cmd`는 두 테스트 서버만 종료합니다. 글, 이미지와 데이터베이스는 보존됩니다. 편집기만 다시 열 때는 `INN.local.exe`를 실행하세요.
 
 일반 앱의 목록은 `~/.inn_config.json`에 있습니다. 패키지는 `INN.local.exe` 옆의 `INN.local.client.json`에 동일한 형식으로 저장합니다. `INN.local.json`은 서버 실행과 최초 등록에 사용합니다. 실행 파일 이름을 유지하세요. 패키지에서 실제 SSH 서버를 추가해 편집하면 해당 원격 파일이 바뀝니다. 접속 정보가 든 클라이언트 설정은 공유하지 마세요.
@@ -158,7 +159,7 @@ sections = [
 2. 서버를 재시작하고 INN에서 다시 연결합니다. 탐색기 구성을 이미 저장했다면 `research`를 표시 이름 **연구 기록**으로 추가합니다. 옆의 새 문서 아이콘을 누르면 경로가 `research/`로 채워집니다. 실제 폴더가 없는 경우 첫 글을 만들 때 생깁니다.
 3. `research/rust.md`에 작성하고 공개하면 **사이트 보기**로 `/research/rust/`를 열 수 있습니다. 제목과 날짜를 나열하려면 `list`, 공개 본문과 태그도 표시하려면 `cards`를 선택합니다.
 
-`blog`는 등록한 최상위 폴더 밖의 글을 모읍니다. `os/research/rust.md`는 `/blog/os/research/rust/`로 열립니다. 영역 안에서 글과 첨부를 함께 이동할 수 있습니다. 영역 간 이동과 영역 루트의 이름 변경·삭제는 막습니다.
+위처럼 `blog`에 `folder`를 생략하면 등록한 다른 폴더 밖의 글을 모읍니다. `folder = "blog"`를 지정한 사이트에서는 일반 글을 `content/blog/` 안에 두세요. 전용 폴더 안의 `blog/os/research/rust.md`는 `/blog/os/research/rust/`로 열립니다. 영역 안에서 글과 첨부를 함께 이동할 수 있습니다. 영역 간 이동과 영역 루트의 이름 변경·삭제는 막습니다.
 
 `sections`는 전체 목록입니다. 생략 시 블로그와 프로젝트, 빈 배열은 블로그만 표시합니다. `blog`를 빼면 맨 앞에 자동으로 추가합니다. `projects`를 빼면 그 안의 공개 글은 블로그와 RSS에 포함될 수 있습니다. 이름만 바꾸려면 `label`을 바꾸고 `id`는 유지하세요.
 

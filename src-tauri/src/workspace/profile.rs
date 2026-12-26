@@ -178,14 +178,144 @@ pub enum ImageSyntax {
     Fragment,
 }
 
-// B156. Only expose the ordered menu and relative roots to the editor.
-// The empty folder owns any content outside the named roots.
+// B156, B187. Public routing is independent of INN's explorer settings.
+// Only a legacy site has an empty catch-all folder.
 #[typeshare]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ContentSection {
     pub id: String,
     pub label: String,
     pub folder: String,
+    pub url: String,
+    pub blog: bool,
+    #[serde(skip)]
+    #[typeshare(skip)]
+    pub paths: Vec<SectionPath>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SectionPath {
+    pub folder: String,
+    pub url: String,
+    pub alias: Option<String>,
+}
+
+impl ContentSection {
+    // B187. An explicit path owns its old and new prefixes. Two ordinary
+    // blog roots can share a prefix if their complete article URLs differ.
+    fn best_route<'a>(sections: &'a [Self], url: &str) -> Option<(&'a Self, &'a str, &'a str)> {
+        sections
+            .iter()
+            .flat_map(|s| {
+                std::iter::once((s, "", s.url.as_str())).chain(s.paths.iter().flat_map(move |p| {
+                    std::iter::once(&p.url)
+                        .chain(p.alias.iter())
+                        .map(move |u| (s, p.folder.as_str(), u.as_str()))
+                }))
+            })
+            .filter(|(_, _, prefix)| url.starts_with(prefix))
+            .max_by_key(|(_, _, prefix)| prefix.len())
+    }
+
+    fn matches_url(&self, sections: &[Self], url: &str, local: &str) -> bool {
+        let Some((owner, folder, prefix)) = Self::best_route(sections, url) else {
+            return false;
+        };
+        if folder.is_empty() {
+            return url != prefix
+                && (owner.id == self.id || (owner.blog && self.blog))
+                && url
+                    .strip_prefix(&self.url)
+                    .and_then(|s| s.strip_suffix('/'))
+                    == Some(local);
+        }
+        if owner.id != self.id {
+            return false;
+        }
+        let Some(tail) = local.strip_prefix(folder) else {
+            return false;
+        };
+        let suffix = &url[prefix.len()..];
+        if tail.is_empty() {
+            suffix.is_empty()
+        } else {
+            tail.strip_prefix('/')
+                .is_some_and(|s| suffix.strip_suffix('/') == Some(s))
+        }
+    }
+
+    // Used only on creation, movement and a click in visitor statistics.
+    // Callers revalidate each source with the engine before using it.
+    pub(super) fn candidates(sections: &[Self], url: &str) -> Vec<(String, String)> {
+        let Some((owner, folder, prefix)) = Self::best_route(sections, url) else {
+            return vec![];
+        };
+        let mut files = vec![];
+        for s in sections {
+            let local = if folder.is_empty() {
+                let Some(local) = url.strip_prefix(&s.url).and_then(|p| p.strip_suffix('/')) else {
+                    continue;
+                };
+                local.to_owned()
+            } else if s.id == owner.id {
+                let suffix = url[prefix.len()..].trim_end_matches('/');
+                if suffix.is_empty() {
+                    folder.to_owned()
+                } else {
+                    format!("{folder}/{suffix}")
+                }
+            } else {
+                continue;
+            };
+            if local.is_empty() || !s.matches_url(sections, url, &local) {
+                continue;
+            }
+            let (current, alias) = s.addresses(&local);
+            if current != url && alias.as_deref() != Some(url) {
+                continue;
+            }
+            let stem = if s.folder.is_empty() {
+                local
+            } else {
+                format!("{}/{local}", s.folder)
+            };
+            files.push((format!("{stem}.md"), current.clone()));
+            files.push((format!("{stem}/index.md"), current));
+        }
+        files
+    }
+
+    pub(super) fn addresses(&self, local: &str) -> (String, Option<String>) {
+        for p in &self.paths {
+            if let Some(tail) = local.strip_prefix(&p.folder) {
+                if !tail.is_empty() && !tail.starts_with('/') {
+                    continue;
+                }
+                let make = |prefix: &str| {
+                    if tail.is_empty() {
+                        prefix.to_owned()
+                    } else {
+                        format!("{}{}/", prefix, &tail[1..])
+                    }
+                };
+                return (make(&p.url), p.alias.as_deref().map(make));
+            }
+        }
+        (format!("{}{local}/", self.url), None)
+    }
+
+    fn relative<'a>(&self, path: &'a str) -> Option<&'a str> {
+        if self.folder.is_empty() {
+            return Some(path);
+        }
+        let tail = path.strip_prefix(&self.folder)?;
+        if tail.is_empty() {
+            Some("")
+        } else {
+            tail.strip_prefix('/')
+        }
+    }
 }
 
 // CMS-21. Capabilities are resolved once, never accepted from a command payload.
@@ -251,8 +381,8 @@ pub(super) trait BlogEngine: Send + Sync {
     fn validate_path(&self, _path: &str, _folder: bool) -> Result<()> {
         Ok(())
     }
-    fn alternative(&self, _path: &str) -> Option<String> {
-        None
+    fn alternatives(&self, _path: &str) -> Vec<String> {
+        Vec::new()
     }
     fn validate_directory_change(&self, _path: &str) -> Result<()> {
         Ok(())

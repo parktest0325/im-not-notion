@@ -104,6 +104,7 @@ fn update_entries(mut config: AppConfig, mut servers: Vec<ServerEntry>) -> Resul
             crate::types::config::cms_config::validate_layout(
                 &folder.explorer_sections,
                 folder.explorer_root.as_ref(),
+                folder.explorer_folders_only,
             )?;
             ensure!(folder.port != Some(0), "미리보기 포트를 확인하세요.");
             entry.ssh_config = Default::default();

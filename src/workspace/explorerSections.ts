@@ -9,7 +9,9 @@ export type ExplorerSource = {
   content_sections?: ContentSection[];
 };
 
-export function folderSections(source: ExplorerSource, saved: ExplorerSection[] = [], root?: ExplorerRoot): ExplorerSection[] {
+export function folderSections(source: ExplorerSource, saved: ExplorerSection[] = [], root?: ExplorerRoot, foldersOnly = false): ExplorerSection[] {
+  // B187. An explicit folder-only layout may intentionally omit public sections.
+  if (foldersOnly) return saved.slice();
   if (root) {
     const rows = saved.slice();
     // An older client may have removed folders since the last layout save.
@@ -18,7 +20,7 @@ export function folderSections(source: ExplorerSource, saved: ExplorerSection[] 
   }
   const labels = new Map<string, string>();
   for (const item of source.content_sections ?? []) labels.set(item.folder || ROOT_VIEW, item.label);
-  if (!labels.has(ROOT_VIEW)) labels.set(ROOT_VIEW, source.content_dir || "Markdown");
+  if (!labels.size) labels.set(ROOT_VIEW, source.content_dir || "Markdown");
   for (const item of saved) labels.set(item.folder, item.label);
   return [...labels].map(([folder, label]) => ({ folder, label }));
 }
@@ -28,7 +30,8 @@ export function splitLayout(rows: ExplorerSection[], registered: boolean) {
   const sections = rows.map(({folder, label}) => ({folder: folder.trim(), label: label.trim()}));
   if (registered) return { sections, root: undefined };
   const position = sections.findIndex(row => row.folder === ROOT_VIEW);
-  if (position < 0) throw new Error("기본 글 폴더를 확인하세요.");
+  if (!sections.length) throw new Error("표시할 글 폴더를 하나 이상 등록하세요.");
+  if (position < 0) return { sections, root: undefined };
   const [{label}] = sections.splice(position, 1);
   return { sections, root: { label, position } };
 }

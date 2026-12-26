@@ -39,15 +39,17 @@ pub async fn inspect_explorer(
 pub fn validate_explorer(
     sections: Vec<crate::types::config::cms_config::ExplorerSection>,
     root: Option<crate::types::config::cms_config::ExplorerRoot>,
+    folders_only: Option<bool>,
     hugo_hidden: Option<String>,
 ) -> Result<(), InvokeError> {
     use crate::types::config::cms_config::{validate_layout, CmsConfig};
     let Some(hidden) = hugo_hidden else {
-        return validate_layout(&sections, root.as_ref()).into_invoke_err();
+        return validate_layout(&sections, root.as_ref(), folders_only).into_invoke_err();
     };
     let mut cms = CmsConfig {
         explorer_sections: sections,
         explorer_root: root,
+        explorer_folders_only: folders_only,
         ..Default::default()
     };
     cms.hugo_config.hidden_path = hidden.trim().to_owned();

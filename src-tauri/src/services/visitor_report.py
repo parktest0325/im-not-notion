@@ -83,7 +83,7 @@ def resolve_post(folder, request):
                 return path.relative_to(folder).as_posix()
 
 
-def post_names(folder, records, roots):
+def post_names(folder, records, routes):
     """Fill legacy post IDs on one page from bounded local headers."""
     pending = {row["post_id"]: row for row in records}
     if not pending or not folder.is_dir():
@@ -102,11 +102,21 @@ def post_names(folder, records, roots):
         elif raw.startswith("'") and raw.endswith("'"):
             raw = raw[1:-1].replace("''", "'")
         post["title"] = raw[:300]
+        # B187. The main blog's index.md remains a real article when its
+        # files move to a dedicated directory. Resolve nested routes first.
         relative = path.relative_to(folder)
-        part = relative.parent if path.name == "index.md" and len(relative.parts) > 1 else relative.with_suffix("")
-        route = part.as_posix()
-        prefix = "" if len(part.parts) > 1 and part.parts[0] in roots else "blog/"
-        post["path"] = "/" + prefix + encode_path(route) + "/"
+        for directory, prefix, paths in routes:
+            if directory and not relative.as_posix().startswith(directory + "/"):
+                continue
+            member = relative.relative_to(directory) if directory else relative
+            part = member.parent if member.name == "index.md" and len(member.parts) > 1 else member.with_suffix("")
+            slug = part.as_posix() + "/"
+            for subpath, target in paths:
+                if slug.startswith(subpath + "/"):
+                    prefix, slug = target, slug[len(subpath) + 1:]
+                    break
+            post["path"] = prefix + encode_path(slug)
+            break
         if not pending:
             return
 
@@ -399,7 +409,10 @@ def report(args):
         db.execute("BEGIN")
         read_report(db, q, out, args.get("map_country"))
     if q["group"] == "posts":
-        post_names(inside(root, args["content"]), out["rows"], set(args.get("roots", ())))
+        routes = args.get("routes")
+        if routes is None:
+            routes = [(s, "/" + s + "/", []) for s in args.get("roots", ())] + [("", "/blog/", [])]
+        post_names(inside(root, args["content"]), out["rows"], sorted(routes, key=lambda r: -len(r[0])))
     return out
 
 

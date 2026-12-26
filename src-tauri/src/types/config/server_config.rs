@@ -64,6 +64,12 @@ impl ServerConfig {
         } else if let Some(object) = cms.as_object_mut() {
             object.remove("explorer_root");
         }
+        // B187. Clearing this flag restores the default views for older clients.
+        if self.cms_config.explorer_folders_only == Some(true) {
+            cms["explorer_folders_only"] = serde_json::Value::Bool(true);
+        } else if let Some(object) = cms.as_object_mut() {
+            object.remove("explorer_folders_only");
+        }
         let (name, fields) = match self.cms_config.engine {
             SiteEngine::Innk => (
                 "innk_config",
@@ -162,8 +168,22 @@ mod tests {
         assert_eq!(data["cms_config"]["explorer_sections"], json!([]));
         assert_eq!(data["cms_config"]["explorer_root"]["label"], "기록");
         config.cms_config.explorer_root = None;
+        // B187. An explicit list without a residual row is authoritative.
+        config.cms_config.explorer_folders_only = Some(true);
+        assert!(config.cms_config.validate_explorer().is_err());
+        config.cms_config.explorer_sections = copy.cms_config.explorer_sections;
+        config.cms_config.validate_explorer()?;
+        let named = config.encode(Some(&saved))?;
+        let decoded: Value = serde_json::from_str(&named)?;
+        assert!(decoded["cms_config"].get("explorer_root").is_none());
+        assert_eq!(decoded["cms_config"]["explorer_folders_only"], true);
+        assert_eq!(decoded["cms_config"]["innk_config"]["extra"], true);
+        config.cms_config.explorer_folders_only = None;
         config.cms_config.engine = SiteEngine::Hugo;
-        let switched: Value = serde_json::from_str(&config.encode(Some(&single))?)?;
+        let switched: Value = serde_json::from_str(&config.encode(Some(&named))?)?;
+        assert!(switched["cms_config"]
+            .get("explorer_folders_only")
+            .is_none());
         assert!(switched["cms_config"].get("explorer_root").is_none());
         Ok(())
     }

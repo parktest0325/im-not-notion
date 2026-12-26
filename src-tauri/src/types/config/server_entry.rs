@@ -19,6 +19,8 @@ pub struct LocalFolder {
     pub explorer_sections: Vec<super::cms_config::ExplorerSection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub explorer_root: Option<super::cms_config::ExplorerRoot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explorer_folders_only: Option<bool>,
 }
 
 // Existing entries without a local folder retain their SSH settings.

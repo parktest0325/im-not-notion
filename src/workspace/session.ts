@@ -22,7 +22,7 @@ export function provideSession(opened: OpenedWorkspace) {
   onDestroy(current.subscribe(doc => { if (doc) setTabTitle("/" + doc.path, doc.title); }));
   // B186. Overlapping Hugo roots are scanned once but remain separate views.
   const rows = registered_paths ? hugoSections(registered_paths, explorer_sections) : explorer_sections;
-  const tree = createContentTree(site, api, current, busy, dirty, rows, explorer_root);
+  const tree = createContentTree(site, api, current, busy, dirty, rows, explorer_root, opened.explorer_folders_only);
   onDestroy(() => tree.dispose());
   const tabs = createToolTabs();
   onDestroy(relativeFilePath.subscribe(path => { if (path) tabs.select(null); }));

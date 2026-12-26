@@ -16,7 +16,7 @@
   const { tools, site } = session();
   // B156. The same section names appear in the editor and activity history.
   const pages: Record<string, string> = { "/": "홈", "/guestbook/": "방명록" };
-  for (const section of site.capabilities.content_sections ?? []) pages["/" + section.id + "/"] = section.label;
+  for (const section of site.capabilities.content_sections ?? []) pages[section.url] = section.label;
   const groups = [
     { group: Group.Events, label: "방문 기록" },
     { group: Group.Addresses, label: "IP별" },

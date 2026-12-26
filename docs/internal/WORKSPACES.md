@@ -406,6 +406,13 @@ Windows MSVC 빌드에서 [Cargo 설정](../../.cargo/config.toml)이 libssh2의
 
 [워크스페이스 검사](../../src-tauri/tests/workspace.rs), [탐색기 검사](../../tests/content-tree.test.mjs), [실제 서버와 렌더링](../../src-tauri/tests/render_sites.rs), [Windows 로컬·SSH](../../tests/windows_sections.py), [사이트 보기와 활동 기록](../../tests/windows_activity.py)에서 검증합니다.
 
+### B187 전용 폴더와 이전 주소
+
+- [sections::read](../../src-tauri/src/workspace/profile/innk/sections.rs)가 `folder`, `url`, `layout`과 `paths`를 확인합니다. `menu`는 공개 메뉴에만 쓰며 에디터의 섹션 필터로 사용하지 않습니다. WebView에는 상대 폴더, ID, 표시명, 현재 URL, 블로그 글 여부를 전달합니다.
+- [InnkEngine::route](../../src-tauri/src/workspace/profile/innk.rs)는 가장 먼저 물리 루트를 분리합니다. `blog/index.md`는 `/blog/index/`, `blog/a/index.md`는 `/blog/a/`입니다. [ContentSection::matches_url과 candidates](../../src-tauri/src/workspace/profile.rs)는 명시한 주소와 별칭을 먼저 적용하고, 여러 블로그 폴더가 URL 접두사를 공유하면 두 경로를 모두 확인합니다. [글 생성과 이동](../../src-tauri/src/workspace/mod.rs)은 게시 주소 충돌을 막고, [방문 기록](../../src-tauri/src/workspace/visits.rs)은 후보와 글 ID로 현재 파일을 찾습니다.
+- [folderSections](../../src/workspace/explorerSections.ts)는 `explorer_folders_only = true`일 때 저장된 행만 씁니다. `explorer_root`가 있으면 `.` 행을 삽입하고, 둘 다 없으면 기존 추가 행을 병합합니다. [createContentTree](../../src/workspace/contentTree.ts)는 한 개의 경로만 등록해도 실제 폴더를 지연 조회합니다. 검색에서도 표시한 경로를 적용합니다.
+- [로컬과 SSH 설정·재접속](../../tests/windows_section_paths.py) · [이전 통계 주소](../../tests/test_visits.py) · [서버 설정 예시](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b187.md)
+
 ## B168 블로그 폴더 순서
 
 [Workspace::editor_entries](../../src-tauri/src/workspace/mod.rs)는 [InnkEngine::menu_folder](../../src-tauri/src/workspace/profile/innk.rs)가 선택한 형제 폴더가 두 개 이상일 때만 순서를 요청합니다. 별도 콘텐츠 영역, 일반 파일, 검색용 `Workspace::list`에는 적용하지 않습니다. [정렬 함수](../../inn-agent/src/folder.rs)는 로컬, SFTP와 SSH 도우미가 공유합니다. `weight == 0`, `weight`, 소문자 표시 이름, 실제 이름 순의 키는 innk의 형제 정렬과 같습니다.

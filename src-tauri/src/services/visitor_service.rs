@@ -180,17 +180,23 @@ pub fn report(
     }
     let settings = workspace.visit_settings()?;
     // B156. Only the legacy cumulative report reconstructs paths from local Markdown.
-    let roots: Vec<_> = workspace
+    let routes: Vec<_> = workspace
         .info
         .capabilities
         .content_sections
         .iter()
         .flatten()
-        .map(|section| &section.folder)
-        .filter(|root| !root.is_empty())
+        .map(|section| {
+            let paths = section
+                .paths
+                .iter()
+                .map(|p| (&p.folder, &p.url))
+                .collect::<Vec<_>>();
+            (&section.folder, &section.url, paths)
+        })
         .collect();
     let payload = json!({
-        "content": workspace.info.content_dir, "config": settings, "query": query, "roots": roots,
+        "content": workspace.info.content_dir, "config": settings, "query": query, "routes": routes,
         "map_country":map_country,
     });
     let raw = super::site_query::query(workspace, REPORT, payload)

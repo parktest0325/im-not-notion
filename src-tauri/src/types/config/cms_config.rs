@@ -25,7 +25,15 @@ fn valid_label(label: &str) -> bool {
 pub fn validate_layout(
     sections: &[ExplorerSection],
     root: Option<&ExplorerRoot>,
+    folders_only: Option<bool>,
 ) -> anyhow::Result<()> {
+    // B187. Distinguish an explicit selection from a legacy list of additions.
+    if folders_only == Some(true) {
+        anyhow::ensure!(
+            root.is_none() && !sections.is_empty(),
+            "기본 폴더 없이 표시할 섹션을 하나 이상 지정하세요."
+        );
+    }
     if let Some(root) = root {
         anyhow::ensure!(
             valid_label(&root.label),
@@ -176,17 +184,23 @@ pub struct CmsConfig {
     pub explorer_sections: Vec<ExplorerSection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub explorer_root: Option<ExplorerRoot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explorer_folders_only: Option<bool>,
     pub hugo_config: HugoConfig,
     pub innk_config: InnkConfig,
 }
 
 impl CmsConfig {
     pub fn validate_explorer(&self) -> anyhow::Result<()> {
-        validate_layout(&self.explorer_sections, self.explorer_root.as_ref())?;
+        validate_layout(
+            &self.explorer_sections,
+            self.explorer_root.as_ref(),
+            self.explorer_folders_only,
+        )?;
         if self.engine == SiteEngine::Hugo {
             // B186. A registered Hugo root would enumerate the hidden tree.
             anyhow::ensure!(
-                self.explorer_root.is_none(),
+                self.explorer_root.is_none() && self.explorer_folders_only != Some(true),
                 "SSH Hugo는 글 폴더 아래의 섹션 경로를 입력하세요."
             );
             let hidden = self
@@ -261,9 +275,9 @@ mod tests {
             label: "블로그".into(),
             position: 1,
         };
-        assert!(validate_layout(&[row("notes/git")], Some(&root)).is_ok());
+        assert!(validate_layout(&[row("notes/git")], Some(&root), None).is_ok());
         root.label = " ".into();
-        assert!(validate_layout(&[], Some(&root)).is_err());
+        assert!(validate_layout(&[], Some(&root), None).is_err());
         for path in [".", "./", "./notes", "a/./b", "a/.", "..", ".private"] {
             assert!(validate_sections(&[row(path)]).is_err());
         }

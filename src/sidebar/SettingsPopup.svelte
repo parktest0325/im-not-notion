@@ -205,6 +205,7 @@
     const registered = !local && cms.engine === SiteEngine.Hugo;
     const saved = structuredClone((local ?? cms).explorer_sections ?? []);
     const base = (local ?? cms).explorer_root;
+    const foldersOnly = (local ?? cms).explorer_folders_only;
     if (registered) {
       layout = { key, directory: "content", registered,
         rows: hugoSections(cms.hugo_config.content_paths, saved) };
@@ -219,8 +220,8 @@
       return;
     }
     // B186. Once saved, no read of the remote TOML is needed to show the layout.
-    if (base) {
-      layout.rows = folderSections({ content_dir: "" }, saved, base);
+    if (base || foldersOnly) {
+      layout.rows = folderSections({ content_dir: "" }, saved, base, foldersOnly);
       return;
     }
     current.ready = (async () => {
@@ -251,8 +252,9 @@
     if (current.registered && !sections.length && cms.hugo_config.base_path.trim()) {
       throw new Error("표시할 글 폴더를 하나 이상 등록하세요.");
     }
+    const foldersOnly = !current.registered && !root ? true : undefined;
     await invoke("validate_explorer", {
-      sections, root, hugoHidden: current.registered ? cms.hugo_config.hidden_path : null,
+      sections, root, foldersOnly, hugoHidden: current.registered ? cms.hugo_config.hidden_path : null,
     });
     if (current.registered) {
       const hugo = cms.hugo_config;
@@ -262,6 +264,7 @@
     const target = entry.local ?? cms;
     target.explorer_sections = sections;
     target.explorer_root = root;
+    target.explorer_folders_only = foldersOnly;
   }
 
   async function saveServer() {

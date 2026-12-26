@@ -51,6 +51,8 @@ pub struct OpenedWorkspace {
     pub explorer_sections: Vec<ExplorerSection>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub explorer_root: Option<ExplorerRoot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub explorer_folders_only: Option<bool>,
     // B186. Retain every legacy view even when SFTP enumerates just its parent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub registered_paths: Vec<String>,
@@ -139,10 +141,15 @@ pub fn open_server(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
         workspace.info.server_id = Some(server_id.into());
         workspace.info.capabilities.server_restart =
             super::server_service::launcher(&workspace).is_some();
-        validate_layout(&local.explorer_sections, local.explorer_root.as_ref())?;
+        validate_layout(
+            &local.explorer_sections,
+            local.explorer_root.as_ref(),
+            local.explorer_folders_only,
+        )?;
         let opened = OpenedWorkspace {
             explorer_sections: local.explorer_sections.clone(),
             explorer_root: local.explorer_root.clone(),
+            explorer_folders_only: local.explorer_folders_only,
             registered_paths: Vec::new(),
             site: workspace.info.clone(),
             root: root.to_string_lossy().into_owned(),
@@ -191,6 +198,7 @@ fn open_remote(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
     let opened = OpenedWorkspace {
         explorer_sections: site.explorer_sections,
         explorer_root: site.explorer_root,
+        explorer_folders_only: site.explorer_folders_only,
         registered_paths,
         site: workspace.info.clone(),
         root,

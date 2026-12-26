@@ -69,8 +69,8 @@ class VisitReports(unittest.TestCase):
         (self.root / "content/entry.md").write_text(
             f'---\nid: "{ENTRY}"\ntitle: "이동한 글"\n---\nprivate-body', encoding="utf8")
 
-    def report(self, group="events", database=DATABASE, automatic=True, roots=(), map_country=None, **filters):
-        request = dict(root=str(self.root), content="content", roots=roots,
+    def report(self, group="events", database=DATABASE, automatic=True, roots=(), map_country=None, routes=None, **filters):
+        request = dict(root=str(self.root), content="content", roots=roots, routes=routes,
                        map_country=map_country,
                        config=dict(database=database, enabled=True, details=True, map_auto=automatic, geo=True),
                        query=dict({"group": group, "days": 0, "page": 0}, **filters))
@@ -523,6 +523,20 @@ class VisitReports(unittest.TestCase):
         (root / "entry.md").rename(root / "research/first/index.md")
         self.assertEqual(self.report("posts", roots=["research"])["rows"][0]["path"], "/research/first/")
         self.assertEqual(self.report("posts", roots=["res"])["rows"][0]["path"], "/blog/research/first/")
+
+    def test_b187_stored_id_uses_the_root_before_index_and_alias_resolution(self):
+        sample(self.root, legacy=True)
+        root = self.root / "content"
+        (root / "blog/archive/log/item").mkdir(parents=True)
+        routes = [["blog", "/blog/", [["archive/log", "/blog/log/"]]],
+                  ["archive", "/blog/archive/", []]]
+        source = root / "entry.md"
+        for name, url in [("blog/index.md", "/blog/index/"),
+                          ("blog/archive/log/item/index.md", "/blog/log/item/"),
+                          ("blog/archive/log/index.md", "/blog/log/"),
+                          ("blog/archive/log.md", "/blog/log/")]:
+            source = source.rename(root / name)
+            self.assertEqual(self.report("posts", routes=routes)["rows"][0]["path"], url)
 
     def test_b74_legacy_statistics_and_missing_db(self):
         self.assertFalse(self.report()["available"])

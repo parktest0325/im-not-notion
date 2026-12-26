@@ -26,6 +26,7 @@ export interface LocalFolder {
 	shortcuts?: Record<string, string[]>;
 	explorer_sections?: ExplorerSection[];
 	explorer_root?: ExplorerRoot;
+	explorer_folders_only?: boolean;
 }
 
 export interface ServerEntry {
@@ -61,6 +62,7 @@ export interface CmsConfig {
 	restart_service: string;
 	explorer_sections?: ExplorerSection[];
 	explorer_root?: ExplorerRoot;
+	explorer_folders_only?: boolean;
 	hugo_config: HugoConfig;
 	innk_config: InnkConfig;
 }
@@ -88,6 +90,8 @@ export interface ContentSection {
 	id: string;
 	label: string;
 	folder: string;
+	url: string;
+	blog: boolean;
 }
 
 export interface DownloadItem {
@@ -191,6 +195,7 @@ export interface OpenedWorkspace {
 	plugin_local_path: string;
 	explorer_sections: ExplorerSection[];
 	explorer_root?: ExplorerRoot;
+	explorer_folders_only?: boolean;
 	registered_paths?: string[];
 }
 

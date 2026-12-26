@@ -377,7 +377,7 @@ impl Workspace {
         if let Some(hidden) = &self.info.capabilities.hidden_dir {
             self.store.vacant(&self.full(&join(hidden, path)))?;
         }
-        if let Some(other) = self.engine.alternative(path) {
+        for other in self.engine.alternatives(path) {
             self.store.vacant(&self.full(&other))?;
         }
         Ok(())
