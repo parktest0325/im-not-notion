@@ -78,7 +78,7 @@ PC에서 Python 3을 실행할 수 있어야 합니다. 두 엔진을 모두 시
 | deploy-theme | Python 3, 해당 엔진, Git 주소를 쓸 때만 Git |
 | remark42-setup | docker, curl |
 | goatcounter-setup | docker, curl |
-| wayback | Python 3, monolith |
+| [wayback](#wayback-4) | Python 3, 웹 수집용 monolith, Git 보관용 Git과 OpenSSH |
 
 ---
 
@@ -346,12 +346,23 @@ innk는 `글이름.assets/`, `index.md` 옆 파일과 `images/`를 검사합니�
 
 ---
 
-## 10. wayback — 공개 URL 보관
+## Wayback 4
 
-3.0.0부터 Hugo와 innk 양쪽에서 수동으로 실행합니다. 실행할 PC 또는 SSH 서버에 Python 3과 [monolith](https://github.com/Y2Z/monolith)가 필요합니다. 사이트 폴더, 그 상위의 `bin`, 사용자 `.local/bin`·`.cargo/bin` 또는 PATH에 준비하세요. 테스트 버전은 2.12.0입니다.
+**플러그인 → wayback → 설치**를 누르세요. 설치본이 오래됐다면 원본 폴더를 읽고 차이를 확인한 다음 업데이트하세요. 글을 아카이브로 모아 보려면 [탐색기 섹션](WORKSPACES.md#탐색기-섹션)에 `archive`를 추가합니다.
 
-1. **Archive URL**에 공개 주소와 선택 항목인 제목, 카테고리, 태그를 입력하세요. 로그인 정보 없이 요청합니다. 스타일과 이미지를 포함한 12 MiB 이하의 HTML을 저장합니다. 스크립트, 프레임, 비디오와 오디오는 제외합니다.
-2. Hugo는 `archive/<분류>/<이름>.md`와 정적 폴더의 `snapshot/<분류>/<이름>/index.html`을 만듭니다. **정적 보관본은 공개됩니다.** innk는 같은 폴더의 `index.md`와 `snapshot.html`을 만듭니다. 비공개로 시작하며 글에서 내려받을 수 있습니다. 직접 링크도 제한하려면 보호 속성을 켜세요.
-3. **Manage Archives**에서 글과 HTML 쌍을 선택하고 삭제를 확인하세요. 다른 첨부와 일반 글은 유지합니다.
+### 웹페이지와 이미지
 
-[서버 처리와 검증](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b73.md) · [Windows 보관과 관리 테스트](../../tests/windows_wayback.py)
+1. **Archive URL**에 공개 주소와 선택 항목인 제목, 카테고리, 태그를 입력하세요. 로그인 없이 스타일과 이미지를 포함한 12 MiB 이하의 HTML을 저장합니다. 스크립트, 프레임, 비디오와 오디오는 제외합니다. Python 3과 [monolith](https://github.com/Y2Z/monolith)가 필요합니다. 테스트 버전은 2.12.0입니다.
+2. 기본 실행 위치는 현재 연결한 사이트입니다. SSH 서버의 외부 연결이 제한되면 **이 PC에서 수집**을 켜세요. PC에 monolith를 설치하고 PC 원본과 서버 설치본을 일치시켜야 합니다. 지원 경로는 사용자 `.local/bin`, `.cargo/bin`, INN 설정 옆 `bin` 또는 PATH입니다. 서버에 준비할 때는 사이트 루트나 그 위의 `bin`도 사용할 수 있습니다.
+3. 글에 원문과 보관본 링크가 생깁니다. innk의 기본 위치는 `content/archive/<분류>/<이름>/`입니다. `index.md`, `snapshot.html`과 `images/`가 함께 만들어집니다. **비공개도 직접 링크로 열립니다.** 링크를 알아도 읽을 수 없게 하려면 보호 속성을 켜세요. Hugo는 글 폴더의 `archive/<분류>/<이름>.md`와 정적 폴더의 `snapshot/<분류>/<이름>/`을 사용합니다. **Hugo의 정적 보관본과 이미지는 공개됩니다.**
+4. **Manage Archives**에서 글과 HTML 쌍을 선택하고 삭제를 확인하세요. 수집한 원본 이미지는 함께 삭제하고 편집한 이미지와 직접 추가한 첨부는 유지합니다. 탐색기에서 innk 글 자체를 삭제하면 전용 첨부 폴더도 제거됩니다.
+
+### Git 저장소
+
+1. **Git 보관 설정**에 보관용 SSH 주소를 한 번 저장합니다. 예를 들어 `git@git.example.org:group/archive.git`입니다. 저장할 때는 전송하지 않습니다. 원격에서는 서버 계정의 Git, 등록한 SSH 키와 확인된 호스트 키를 사용합니다. 원본을 읽고 보관용 저장소에 쓸 수 있어야 합니다.
+2. **Git 저장소 보관**에 원본 HTTPS·SSH 주소와 하위 폴더, 브랜치, 제목을 입력합니다. 예를 들어 `team/editor.git`은 `tools/editor`, `team/site.git`은 `sites/blog`로 지정할 수 있습니다. 경로를 비우면 원본의 그룹과 저장소 이름, 브랜치를 비우면 기본 브랜치를 사용합니다.
+3. 확인하면 선택한 브랜치의 파일과 커밋 이력을 하나의 저장소에 폴더별로 보냅니다. 태그, 다른 브랜치, 하위 모듈의 내용과 LFS 원본은 별도로 가져오지 않습니다. **대상의 공개 범위를 먼저 확인하세요.** 첫 성공 시 `archive/git`에 메모용 글을 만듭니다. innk는 비공개, Hugo는 초안으로 시작합니다.
+4. **Git 보관 관리 → 원본 → 지금 갱신** 또는 **모두 갱신**을 선택하세요. 변화가 없으면 push를 생략합니다. 원본의 삭제나 수정도 지정한 폴더 안에 반영합니다. 대상 폴더가 외부에서 바뀌었다면 전송을 중단합니다. 작성한 메모는 다시 쓰지 않습니다.
+5. **Git 보관 갱신**은 처음에 꺼져 있습니다. SSH에서 켜면 서버 시각 매일 03시 17분에 실행됩니다. 컨테이너라면 재시작 후에도 cron이 실행되는지 확인하세요. 첫 전송이 실패했을 때는 수동 갱신으로 재시도하세요. **일괄 갱신 중지**는 예약과 모두 갱신에서 해당 원본을 뺍니다. **등록 해제** 후에도 보관된 Git 폴더와 글은 남습니다. 글을 삭제해도 갱신 등록은 유지됩니다.
+
+[웹과 이미지](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b181.md) · [Git 동작과 설정 파일](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b182.md) · [PC에서 수집](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b183.md) · [웹 실행 검사](../../tests/windows_wayback.py) · [Git 실행 검사](../../tests/windows_git_archive.py)

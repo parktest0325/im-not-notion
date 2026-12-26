@@ -11,12 +11,12 @@ import type { WorkspaceDocument, OpenedWorkspace } from "../types/generated";
 const key = Symbol("workspace");
 
 // CMS-04. A tab, a save result, a pending upload and a tree all belong to one opened site.
-export function provideSession({ site, plugin_local_path }: OpenedWorkspace) {
+export function provideSession({ site, plugin_local_path, explorer_sections }: OpenedWorkspace) {
   const busy = writable(false);
   const dirty = writable(false);
   const api = workspaceApi(site);
   const current = writable<WorkspaceDocument | null>(null);
-  const tree = createContentTree(site, api, current, busy, dirty);
+  const tree = createContentTree(site, api, current, busy, dirty, explorer_sections);
   onDestroy(() => tree.dispose());
   const tabs = createToolTabs();
   onDestroy(relativeFilePath.subscribe(path => { if (path) tabs.select(null); }));

@@ -28,6 +28,61 @@ pub(crate) fn source_path(saved: String) -> Result<String> {
     Ok(saved)
 }
 
+// B183. A remote manifest alone never permits local code execution. Require a
+// matching folder on the PC, a user-selected manual action and an opt-in on both ends.
+pub(super) fn prepare(
+    site: &PluginSite,
+    remote: &PluginManifest,
+    mut input: Value,
+) -> Result<PluginResult> {
+    use crate::services::config_service::get_app_config;
+    use crate::types::{config::ClientConfig, plugin::Trigger};
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    let config = get_app_config()?;
+    let ssh = config
+        .get_active_ssh_config()
+        .context("SSH 연결을 확인하세요.")?;
+    let source = source_path(config.plugin_local_path)?;
+    ensure!(!source.is_empty(), "PC의 플러그인 원본 폴더를 선택하세요.");
+    let folder = Path::new(&source).join(&remote.name);
+    let manifest = check_folder(site, &remote.name, &folder)?;
+    let action = input["action_id"]
+        .as_str()
+        .context("수동 작업을 선택하세요.")?;
+    ensure!(manifest.local_manual && manifest.triggers.iter().any(|trigger|
+        matches!(trigger, Trigger::Manual {id: Some(id), prepare_on_pc: true, ..} if id == action)),
+        "이 PC의 원본이 해당 수집 작업을 지원하지 않습니다.");
+    let fingerprint = compute_local_hash(&folder)?;
+    ensure!(
+        super::discover_server_plugins(site, true)?
+            .iter()
+            .any(|(item, enabled, hash)| *enabled
+                && item.name == manifest.name
+                && *hash == fingerprint),
+        "PC와 서버 플러그인이 다릅니다. 원본 폴더를 읽고 설치본을 확인하세요."
+    );
+    let id = format!(
+        "pc-{:x}",
+        Sha256::digest(serde_json::to_vec(&(
+            &config.active_server,
+            ssh.host,
+            ssh.port,
+            ssh.username,
+            &site.context.site_id,
+        ))?)
+    );
+    let data = LocalPlugins::new(
+        &ClientConfig::get_config_path()?,
+        &folder.canonicalize()?,
+        site.context.engine,
+        &id,
+    )?;
+    input["phase"] = json!("prepare");
+    input["context"] = json!({"engine":site.context.engine,"site_id":id});
+    data.run_at(&folder, &manifest, input)
+}
+
 pub(super) struct LocalPlugins {
     folder: PathBuf,
 }
@@ -141,6 +196,11 @@ impl LocalPlugins {
             input["trigger"] == "manual",
             "로컬에서는 직접 실행만 가능합니다."
         );
+        self.run_at(&self.installs().join(&manifest.name), manifest, input)
+    }
+
+    // B183. Execute only the PC source explicitly selected for this site.
+    fn run_at(&self, dir: &Path, manifest: &PluginManifest, input: Value) -> Result<PluginResult> {
         let data = self.data().join(&manifest.name);
         fs::create_dir_all(&data)?;
         ensure!(
@@ -159,8 +219,11 @@ impl LocalPlugins {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         }
+        if let Some(bin) = self.folder.parent().and_then(Path::parent) {
+            command.env("INN_PLUGIN_BIN", bin.join("bin"));
+        }
         let mut child = command
-            .current_dir(self.installs().join(&manifest.name))
+            .current_dir(dir)
             .env("INN_PLUGIN_DATA", &data)
             .args(["-E", "-B", "-u", "-X", "utf8"])
             .arg(format!("./{}", manifest.entry))

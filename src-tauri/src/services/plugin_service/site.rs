@@ -245,7 +245,39 @@ pub(crate) fn parse_manifest(name: &str, source: &str) -> Result<PluginManifest>
     validate_plugin_entry(&manifest.entry)?;
     ensure!(!manifest.engines.is_empty(), "지원하는 엔진이 없습니다.");
     let mut ids = HashSet::new();
+    let mut manual = HashSet::new();
     for trigger in &mut manifest.triggers {
+        if let Trigger::Manual {
+            id,
+            input,
+            prepare_on_pc,
+            ..
+        } = trigger
+        {
+            if let Some(key) = id {
+                ensure!(
+                    valid_id(key) && manual.insert(key.clone()),
+                    "수동 작업 ID를 확인하세요."
+                );
+            }
+            ensure!(
+                !*prepare_on_pc || id.is_some() && manifest.local_manual,
+                "PC 수집에는 수동 작업 ID와 로컬 실행 지원이 필요합니다."
+            );
+            ensure!(
+                input.iter().all(|f| !matches!(
+                    f.name.as_str(),
+                    "action_id"
+                        | "prepare_on_pc"
+                        | "phase"
+                        | "prepared"
+                        | "context"
+                        | "trigger"
+                        | "type"
+                )),
+                "플러그인 입력에 예약된 이름이 있습니다."
+            );
+        }
         if let Trigger::Cron { id, label, .. } = trigger {
             ensure!(!label.trim().is_empty(), "예약 표시 이름이 비어 있습니다.");
             let key = id.get_or_insert_with(|| legacy_id(label));
@@ -273,6 +305,26 @@ mod tests {
     fn example() -> serde_json::Value {
         json!({"name":"test","entry":"main.py","version":"1","description":"test",
             "triggers":[{"type":"cron","content":{"label":"Backup Stats (daily 3AM)","schedule":"0 3 * * *"}}]})
+    }
+
+    #[test]
+    fn b183_manual_actions_require_unambiguous_ids_and_pc_opt_in() -> Result<()> {
+        let mut raw = example();
+        raw["triggers"] = json!([{"type":"manual","content":{
+            "label":"Collect","id":"collect","input":[],"prepare_on_pc":true
+        }}]);
+        assert!(parse_manifest("test", &raw.to_string()).is_err());
+        raw["local_manual"] = json!(true);
+        let _ = parse_manifest("test", &raw.to_string())?;
+        let action = raw["triggers"][0].clone();
+        raw["triggers"] = json!([action, action]);
+        assert!(parse_manifest("test", &raw.to_string()).is_err());
+        raw["triggers"] = json!([action]);
+        raw["triggers"][0]["content"]["input"] = json!([
+            {"name":"prepared","type":"text","label":"Data","default":""}
+        ]);
+        assert!(parse_manifest("test", &raw.to_string()).is_err());
+        Ok(())
     }
 
     #[test]

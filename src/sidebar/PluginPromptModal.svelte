@@ -13,9 +13,14 @@
   let selectedValues: Set<string> = new Set();
   let inputValue: string = "";
 
-  $: if (prompt) {
+  // B183. A Svelte update during typing must not restore the prompt default.
+  let initialized = "";
+  $: if (prompt && initialized !== prompt.id) {
+    initialized = prompt.id;
     selectedValues = new Set();
     inputValue = prompt.default_value ?? "";
+  } else if (!prompt) {
+    initialized = "";
   }
 
   function toggleSelect(value: string) {
@@ -60,7 +65,7 @@
   <Popup title={prompt.title || prompt.plugin} closePopup={cancel}>
     <p class="text-xs text-muted-2 mb-1">{prompt.plugin}</p>
     {#if prompt.message}
-      <p class="text-xs mb-3 whitespace-pre-line">{prompt.message}</p>
+      <p class="text-xs mb-3 whitespace-pre-line break-words">{prompt.message}</p>
     {/if}
 
     <div class="overflow-auto">
@@ -72,6 +77,7 @@
             <label class="flex items-start gap-2 px-2 py-1.5 rounded hover-surface cursor-pointer text-xs">
               <input
                 type={prompt.multiple ? "checkbox" : "radio"}
+                name={prompt.id}
                 checked={selectedValues.has(item.value)}
                 on:change={() => toggleSelect(item.value)}
                 class="mt-0.5"
@@ -79,7 +85,7 @@
               <div class="flex-1 min-w-0">
                 <div class="truncate">{item.label}</div>
                 {#if item.description}
-                  <div class="text-[10px] text-muted-2 truncate">{item.description}</div>
+                  <div class="text-[11px] text-muted-2 whitespace-pre-line break-words">{item.description}</div>
                 {/if}
               </div>
             </label>

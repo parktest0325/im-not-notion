@@ -6,6 +6,7 @@
   import ConfirmModal from "../component/ConfirmModal.svelte";
   import { ChevronLeft, Pencil, Trash2 } from "lucide-svelte";
   import HugoSetup from "./HugoSetup.svelte";
+  import ExplorerSections from "./ExplorerSections.svelte";
   import { createDefaultAppConfig, createDefaultServerEntry, type AppConfig, type ServerEntry } from "../types/setting";
   import Popup from "../component/Popup.svelte";
   import { vimDialog, vimEnabled } from "../content/vimSettings";
@@ -394,6 +395,7 @@
             <input type="number" min="1" max="65535" bind:value={editingServer.local.port} placeholder="선택 사항 · 예) 8082" />
           </label>
           <p class="text-xs leading-relaxed">두 항목 모두 비워도 됩니다. 설정 파일 경로는 선택한 폴더 기준입니다. 포트를 지정하면 실행 중인 로컬 사이트를 브라우저에서 열 수 있습니다.</p>
+          <ExplorerSections bind:sections={editingServer.local.explorer_sections}/>
         </div>
       {:else if editTab === "site"}
         <div class="space-y-3">
@@ -438,6 +440,7 @@
             />
           </div>
           {/if}
+          <ExplorerSections bind:sections={config.cms_config.explorer_sections}/>
           <!-- B70. Both engines use the same optional service setting. -->
           <label class="flex flex-col gap-1">
             사용자 서비스 이름

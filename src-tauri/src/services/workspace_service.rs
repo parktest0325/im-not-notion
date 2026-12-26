@@ -2,7 +2,7 @@
 use super::{config_service, ssh_service::workspace_session};
 use crate::local_preview::resolve_folder;
 use crate::types::config::{
-    cms_config::{InnkConfig, SiteEngine},
+    cms_config::{validate_sections, ExplorerSection, InnkConfig, SiteEngine},
     AppConfig,
 };
 use anyhow::{ensure, Context, Result};
@@ -47,6 +47,8 @@ pub struct OpenedWorkspace {
     pub root: String,
     pub shortcuts: HashMap<String, Vec<String>>,
     pub plugin_local_path: String,
+    // B180. This is an explorer view and never a public section definition.
+    pub explorer_sections: Vec<ExplorerSection>,
 }
 
 // B46. Retain the single-round-trip search for existing Hugo servers. Some
@@ -93,7 +95,9 @@ pub fn open_server(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
         workspace.info.server_id = Some(server_id.into());
         workspace.info.capabilities.server_restart =
             super::server_service::launcher(&workspace).is_some();
+        validate_sections(&local.explorer_sections)?;
         let opened = OpenedWorkspace {
+            explorer_sections: local.explorer_sections.clone(),
             site: workspace.info.clone(),
             root: root.to_string_lossy().into_owned(),
             shortcuts: local.shortcuts.clone(),
@@ -114,6 +118,7 @@ pub fn open_server(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
 fn open_remote(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
     let active = config_service::connect_saved_server(server_id)?;
     let site = active.cms_config;
+    site.validate_explorer()?;
     let (mut workspace, root) = match site.engine {
         SiteEngine::Innk => (
             open_innk(&site.innk_config, site.use_agent)?,
@@ -137,6 +142,7 @@ fn open_remote(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
     workspace.info.capabilities.cron =
         workspace.info.capabilities.plugins && super::plugin_service::cron_available();
     let opened = OpenedWorkspace {
+        explorer_sections: site.explorer_sections,
         site: workspace.info.clone(),
         root,
         shortcuts: active.shortcuts,

@@ -52,6 +52,12 @@ impl ServerConfig {
         if !self.cms_config.restart_service.is_empty() || cms.get("restart_service").is_some() {
             cms["restart_service"] = Value::String(self.cms_config.restart_service.clone());
         }
+        // B180. The empty list explicitly clears a previously saved set of labels.
+        let sections = &self.cms_config.explorer_sections;
+        self.cms_config.validate_explorer()?;
+        if !sections.is_empty() || cms.get("explorer_sections").is_some() {
+            cms["explorer_sections"] = serde_json::to_value(sections)?;
+        }
         let (name, fields) = match self.cms_config.engine {
             SiteEngine::Innk => (
                 "innk_config",
@@ -104,6 +110,24 @@ impl ServerConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn b180_section_changes_preserve_site_preferences() -> Result<()> {
+        let old = r#"{"other":1,"cms_config":{"hugo_config":{"hidden_path":"hidden","content_paths":["posts"]},"explorer_sections":[{"folder":"archive","label":"보관함"}]}}"#;
+        let mut config: ServerConfig = serde_json::from_str(old)?;
+        assert_eq!(config.cms_config.explorer_sections[0].folder, "archive");
+        config.cms_config.explorer_sections[0].folder = "hidden/docs".into();
+        assert!(config.encode(Some(old)).is_err());
+        config.cms_config.explorer_sections.clear();
+        let saved: Value = serde_json::from_str(&config.encode(Some(old))?)?;
+        assert_eq!(saved["cms_config"]["explorer_sections"], json!([]));
+        assert_eq!(
+            saved["cms_config"]["hugo_config"]["content_paths"],
+            json!(["posts"])
+        );
+        assert_eq!(saved["other"], 1);
+        Ok(())
+    }
 
     #[test]
     fn site_save_updates_only_the_selected_binding_and_shortcuts() {

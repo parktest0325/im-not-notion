@@ -41,7 +41,9 @@ innk 글에서는 탭 오른쪽의 [공개 범위](https://git.dongkim.dev/blog/
 
 [자물쇠](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b79.md)를 눌러 보호를 켜거나 끕니다. [우클릭](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b83.md)으로 서버의 **공용 비밀번호**나 이 글의 **개인 비밀번호**를 고릅니다. **글 속성**에서도 개인 비밀번호를 바꿀 수 있습니다. 목록과 검색에서 청록색 연필은 초안, 보라색 자물쇠는 공용 잠금, 분홍색 자물쇠는 개인 잠금입니다. 아이콘에 마우스를 올리거나 Tab으로 이동하면 설명이 나타납니다. 지원서를 보낼 때는 [innk 로컬 관리의 보호 글 공유](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b82.md)를 사용하세요.
 
-[플러그인](./docs/guide/PLUGINS.md)은 로컬과 SSH의 Hugo·innk에서 사용할 수 있습니다. **플러그인 → 설치**로 각 사이트에 설치한 뒤 **Verify Image Links**, **Backup Now**, [**Deploy Theme**](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b72.md), [**Wayback**](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b73.md) 중 원하는 작업을 누르세요. Wayback에는 monolith가 필요합니다. 로컬에서는 PC의 Python 3으로 직접 실행합니다. innk 백업에는 Python 3.11 이상 또는 `tomli`가 필요합니다. 파일 훅과 서버 cron 예약은 SSH에서만 사용합니다. 예약에는 `crontab`, `flock`과 Python 3.8 이상이 필요합니다.
+[탐색기 섹션](./docs/guide/WORKSPACES.md#탐색기-섹션)은 **연결 관리 → 수정 → 사이트**에서 설정합니다. 글 폴더 아래의 `archive`나 `archive/git`을 표시 이름과 함께 추가하면 같은 블로그 안에서 따로 관리할 수 있습니다. 공개 URL은 유지됩니다.
+
+[플러그인](./docs/guide/PLUGINS.md)은 로컬과 SSH의 Hugo·innk에서 사용할 수 있습니다. **플러그인 → 설치**로 각 사이트에 설치한 뒤 **Verify Image Links**, **Backup Now**, [**Deploy Theme**](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b72.md), [**Wayback**](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b73.md) 중 원하는 작업을 누르세요. Wayback의 웹 수집에는 monolith, Git 보관에는 Git과 SSH가 필요합니다. [Wayback 4 사용법](./docs/guide/PLUGINS.md#wayback-4)에서 한 저장소 안에 폴더별로 원본을 모으는 방법을 확인하세요. 로컬에서는 PC의 Python 3으로 직접 실행합니다. innk 백업에는 Python 3.11 이상 또는 `tomli`가 필요합니다. 파일 훅과 서버 cron 예약은 SSH에서만 사용합니다. 예약에는 `crontab`, `flock`과 Python 3.8 이상이 필요합니다.
 
 큰 글을 SSH로 자주 수정한다면 [inn-agent](./inn-agent/README.md)를 블로그 실행 폴더에 두고 **연결 관리 → 사이트 → inn-agent로 변경분 저장 및 검색**을 켜세요. 상태바에 `inn-agent`가 나타나면 같은 글을 다시 열 때 SHA-256을 확인하고 저장할 때 변경 구간만 보냅니다. 기본값은 일반 SFTP입니다.
 

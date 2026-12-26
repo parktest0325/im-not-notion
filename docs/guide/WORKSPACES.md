@@ -58,6 +58,20 @@
 
 ![연결 방식과 접속 정보 입력](../static/guide-server.png)
 
+### 탐색기 섹션
+
+**연결 관리 → 해당 연결 수정 → 사이트 → 섹션 추가**에서 글 폴더 안의 상대 경로와 표시 이름을 입력하고 **저장 후 연결**을 누르세요. 경로가 `content/archive`이면 `archive`만 씁니다. 로컬 Hugo·innk, Markdown 폴더와 SSH에서 사용할 수 있습니다.
+
+| 폴더 경로 | 표시 이름 | 표시할 글 |
+| --- | --- | --- |
+| `archive` | 아카이브 | 아래에서 분리한 Git 폴더를 제외한 보관 글 |
+| `archive/git` | 소스 코드 | [Git 보관](PLUGINS.md#wayback-4)으로 생성한 글과 그 폴더의 문서 |
+| `notes/rust` | Rust | 해당 폴더와 하위 글 |
+
+- 등록한 경로 중 가장 구체적인 한 곳에만 글이 표시됩니다. 화살표는 추가 섹션의 순서, 휴지통은 표시 설정에만 적용됩니다. 연결마다 다른 설정이 가능합니다. SSH에서 같은 사이트 설정 파일을 쓰는 연결은 공유합니다.
+- 섹션 폴더나 그 상위 폴더를 옮기거나 지우려면 먼저 연결 관리에서 섹션을 제거합니다. 실제 파일을 이동하면 원래 엔진 규칙에 따라 URL이 달라질 수 있습니다.
+- [B180 저장 위치와 예시](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b180.md) · [기존 공개 영역 B156](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b156.md) · [Windows 동작 검사](../../tests/windows_archives.py)
+
 ### 같은 계정에서 블로그 전환
 
 같은 SSH 계정으로 Hugo와 innk를 관리할 수 있습니다. **연결 추가**를 두 번 열고 접속 정보는 동일하게 입력합니다. 구분하기 쉬운 이름을 정하고 **사이트 설정 폴더**에는 SSH 홈 아래에 이미 있는 폴더를 입력합니다.

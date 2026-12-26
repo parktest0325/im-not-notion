@@ -15,7 +15,7 @@ const { createContentTree, pathsWithParents, filterTree, childPath, relocate } =
   await vite.ssrLoadModule("/src/workspace/contentTree.ts");
 const { relativeFilePath, selectedCursor, openTabs, renameOpenTabs, closeTabsUnder, pushClosedTab, popClosedTab, clearClosedTabs } = await vite.ssrLoadModule("/src/stores.ts");
 
-function fixture(capabilities = {}) {
+function fixture(capabilities = {}, sections = []) {
   const calls = [];
   const files = new Map([["", ["notes", "post.md"]], ["notes", ["part"]], ["notes/part", ["test.md"]]]);
   const api = {
@@ -34,7 +34,7 @@ function fixture(capabilities = {}) {
   const current = writable({path:"post.md", revision:"first", text:"", hidden:false});
   const busy = writable(false);
   const dirty = writable(false);
-  const tree = createContentTree({capabilities, remote:false}, api, current, busy, dirty);
+  const tree = createContentTree({capabilities, remote:false}, api, current, busy, dirty, sections);
   return {tree, api, current, busy, dirty, calls};
 }
 
@@ -411,6 +411,52 @@ test("B90 partial deletion closes only completed tabs and reports the failed pat
   assert.equal(get(relativeFilePath), "/post.md");
   assert.equal(get(busy), false);
   assert.equal(get(tree.progress), "");
+});
+
+test("B180 nested explorer sections have real paths and never alter publication or duplicate rows", async () => {
+  const {tree, calls} = fixture({content_sections:[
+    {id:"blog", folder:"", label:"글"}, {id:"projects", folder:"projects", label:"프로젝트"}
+  ]}, [{folder:"notes/part",label:"참고 자료"},{folder:"projects",label:"작품"}]);
+  await tree.refreshList();
+  const nodes = () => get(tree.directoryStructure);
+  assert.deepEqual(nodes().map(item => tree.label(item.name)), ["글", "작품", "참고 자료"]);
+  assert.equal(tree.sectionOf("/notes/part/test.md"), "notes/part");
+  assert.equal(tree.sectionOf("/notes/partial/file.md"), "");
+  assert.equal(tree.inBlog("/notes/part"), true);
+  assert.equal(tree.inBlog("/projects/test.md"), false);
+  await tree.showSection("");
+  await tree.refreshList(false, true, "");
+  assert.deepEqual(calls, [["list",""], ["list","notes"]]);
+  assert.equal(nodes()[0].children[0].children.length,0);
+  await tree.showSection("notes/part");
+  assert.deepEqual(calls.at(-1), ["list","notes/part"]);
+  assert.equal(nodes()[2].children[0].name, "test.md");
+  assert.equal(nodes()[0].children[0].children.length,0);
+  await assert.rejects(tree.batch(["/notes"]), /탐색기 섹션/);
+  await assert.rejects(tree.remove("/notes",true), /탐색기 섹션/);
+  await assert.rejects(tree.move("/notes", "/renamed"), /탐색기 섹션/);
+  await assert.rejects(tree.move("/notes/part/test.md","/projects/demo.md"), /같은 콘텐츠 영역/);
+  await tree.move("/notes/part/test.md","/test.md");
+  assert.deepEqual(calls.find(row=>row[0]==="move"),["move","notes/part/test.md","test.md",false,"second"]);
+  tree.dispose();
+});
+
+test("B180 Markdown and Hugo views use the same nested section mapping", async () => {
+  for (const capabilities of [{}, {section_index:"_index.md"}]) {
+    const {tree,api}=fixture(capabilities,[{folder:"notes/part",label:"모음"}]);
+    if (capabilities.section_index) {
+      const list=api.list;
+      api.list=async () => [{...(await list(""))[0], children:[{...(await list("notes"))[0],children:await list("notes/part")}]}];
+    }
+    await tree.refreshList();
+    await tree.showSection("notes/part");
+    const roots = get(tree.directoryStructure);
+    assert.equal(roots[1].name, "notes/part");
+    assert.deepEqual(roots[1].children.map(x => x.name), ["test.md"]);
+    assert.equal(tree.sectionOf("/notes/part/test.md"), "notes/part");
+    assert.equal(tree.label("notes/part"),"모음");
+    tree.dispose();
+  }
 });
 
 test("B156 configured roots retain their order, labels and real paths with lazy loads", async () => {

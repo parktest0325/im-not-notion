@@ -2,7 +2,7 @@ import { header, protection, publicationOf } from "./frontmatter";
 // B46/B47, CMS-13/14. One sidebar and one set of actions for each opened connection.
 import { get, writable, type Writable } from "svelte/store";
 import { addToast, isConnected, openTabs, closeTabsUnder, relativeFilePath, renameOpenTabs, selectedCursor } from "../stores";
-import { NodeType, PostLock, type FileSystemNode, type WorkspaceDocument, type WorkspaceInfo, type WorkspaceMatch } from "../types/generated";
+import { NodeType, PostLock, type ExplorerSection, type FileSystemNode, type WorkspaceDocument, type WorkspaceInfo, type WorkspaceMatch } from "../types/generated";
 import { describe, relative, type WorkspaceApi } from "./api";
 
 export type SearchMatch = WorkspaceMatch;
@@ -54,7 +54,8 @@ export function pathsWithParents(matches: SearchMatch[]) {
 }
 
 export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
-  current: Writable<WorkspaceDocument | null>, busy: Writable<boolean>, dirty: Writable<boolean>) {
+  current: Writable<WorkspaceDocument | null>, busy: Writable<boolean>, dirty: Writable<boolean>,
+  explorer: ExplorerSection[] = []) {
   const directoryStructure = writable<FileSystemNode[]>([]);
   const expanded = writable(new Set<string>());
   const loading = writable(false);
@@ -62,20 +63,72 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   // B54. Only the presentation of the result depends on the tree layout.
   const index = site.capabilities.section_index;
   const hasSectionIndex = !!index;
-  // B156. Let the engine describe the tree. The root with an empty folder
-  // receives all ordinary blog categories; other roots keep their real paths.
-  const menu = site.capabilities.content_sections ?? [];
-  const grouped = menu.length > 0;
-  const labels = new Map(menu.map(item => [item.folder, item.label]));
-  const sectionOf = (path: string) => {
-    const first = relative(path).split("/", 1)[0];
-    return hasSectionIndex || labels.has(first) ? first : "";
+  // B180. A view may split a nested folder without changing its URL, post
+  // properties or the engine's rules for moving between public collections.
+  const published = site.capabilities.content_sections ?? [];
+  const publicRoots = new Set(published.map(item => item.folder));
+  const inBlog = (path: string) => !publicRoots.has(relative(path).split("/", 1)[0]);
+  const grouped = published.length > 0 || explorer.length > 0;
+  const rootName = site.content_dir || "Markdown";
+  const labels = new Map(published.map(item => [item.folder, item.label]));
+  if (!labels.size && !hasSectionIndex) labels.set("", rootName);
+  for (const item of explorer) labels.set(item.folder, item.label);
+  const owner = (folders: Set<string>, path: string) => {
+    for (let p = "/" + relative(path); p !== "/"; p = parentPath(p)) {
+      if (folders.has(relative(p))) return relative(p);
+    }
+    return "";
   };
-  const label = (folder: string) => labels.get(folder) ?? (folder || site.content_dir || "Markdown");
+  const viewRoots = new Set(labels.keys());
+  const ancestors = new Set<string>();
+  for (const {folder} of explorer) {
+    for (let dir = parentPath("/" + folder); dir !== "/"; dir = parentPath(dir)) ancestors.add(dir);
+  }
+  const sectionOf = (path: string) => owner(viewRoots, path)
+    || (hasSectionIndex ? relative(path).split("/", 1)[0] : "");
+  const label = (folder: string) => labels.get(folder) ?? (folder || rootName);
   const createLabel = (folder: string) => grouped && folder ? "새 " + label(folder) : "새 글";
+  function protectRoots(sources: string[]) {
+    if (sources.some(path => explorer.some(({folder}) => below("/" + folder, path))))
+      throw new Error("이 폴더에는 탐색기 섹션이 있습니다. 사이트 설정에서 섹션을 먼저 제거하세요.");
+  }
   function checkMove(sources: string[], destination: string) {
-    if (grouped && sources.some(path => sectionOf(path) !== sectionOf(destination)))
+    protectRoots(sources);
+    if (sources.some(path => owner(publicRoots, path) !== owner(publicRoots, destination)))
       throw new Error("같은 콘텐츠 영역 안에서만 이동할 수 있습니다.");
+  }
+
+  // Keep each path exactly once. Reuse file objects so visibility changes are
+  // reflected immediately, and don't mutate an unfiltered directory cache.
+  function project(nodes: FileSystemNode[]) {
+    const folders = new Map<string, FileSystemNode[]>();
+    function split(nodes: FileSystemNode[], parent: string): FileSystemNode[] {
+      const result: FileSystemNode[] = [];
+      for (const node of nodes) {
+        if (node.type_ !== NodeType.Directory) { result.push(node); continue; }
+        const path = childPath(parent, node.name);
+        const name = relative(path);
+        const children = node.children.length && ancestors.has(path) ? split(node.children, path) : node.children;
+        if ((hasSectionIndex && parent === "/") || viewRoots.has(name)) folders.set(name, children);
+        else result.push(node.children === children ? node : { ...node, children });
+      }
+      return result;
+    }
+    const order = new Set<string>();
+    if (hasSectionIndex) {
+      for (const node of nodes) {
+        if (!viewRoots.has(node.name)) order.add(node.name);
+      }
+      split(nodes, "/");
+    } else {
+      for (const folder of labels.keys()) order.add(folder);
+      folders.set("", split(nodes, "/"));
+    }
+    for (const item of explorer) order.add(item.folder);
+    return Array.from(order, name => ({
+      name, type_: NodeType.Directory, is_hidden: false, is_draft: false,
+      children: folders.get(name) ?? [],
+    }));
   }
   const cursorFor = (path: string) => index && path.endsWith("/" + index)
     ? parentPath(path) : path;
@@ -89,7 +142,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   // B156. Retain expansion state across sections, but don't walk hidden
   // subtrees over SFTP when a save invalidates the directory cache.
   async function showSection(folder: string | null) {
-    if (!grouped || folder === visibleRoot) return;
+    if (!grouped || hasSectionIndex || folder === visibleRoot) return;
     visibleRoot = folder;
     if (folder === null) return;
     if (folder) expanded.update(set => set.add("/" + folder));
@@ -108,8 +161,10 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     for (const child of children) {
       if (child.type_ !== NodeType.Directory) continue;
       const path = childPath(dir, child.name);
-      if (dir === "/" && grouped && sectionOf(path) !== scope) continue;
-      if (all) get(expanded).add(path);
+      // Only descend through the active section's ancestors and its own open rows.
+      const ancestor = !!scope && below("/" + scope, path);
+      if (grouped && !ancestor && sectionOf(path) !== scope) continue;
+      if (all || ancestor) get(expanded).add(path);
       if (get(expanded).has(path)) {
         await load(path, version, all, scope);
         if (closed || version !== generation) return;
@@ -129,27 +184,12 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
         sectionFiles.clear();
         walk(data, "/", (node, path) => { if (node.type_ === NodeType.File) sectionFiles.add(path); });
         openTabs.update(tabs => tabs.filter(tab => sectionFiles.has(tab)));
-        directoryStructure.set(data);
+        directoryStructure.set(grouped ? project(data) : data);
       } else {
         if (reset) cache.clear();
         await load("/", version, all, scope);
         if (version !== generation) return;
-        const children = cache.get("/") ?? [];
-        const section = (name: string, nodes: FileSystemNode[]) => ({
-          name, type_: NodeType.Directory, is_hidden: false, is_draft: false, children: nodes,
-        });
-        if (grouped) {
-          const folders = new Map<string, FileSystemNode[]>();
-          const ordinary = children.filter(node => {
-            if (node.type_ !== NodeType.Directory || !labels.has(node.name)) return true;
-            folders.set(node.name, node.children);
-            return false;
-          });
-          folders.set("", ordinary);
-          directoryStructure.set(menu.map(({ folder }) => section(folder, folders.get(folder) ?? [])));
-        } else {
-          directoryStructure.set([section("", children)]);
-        }
+        directoryStructure.set(project(cache.get("/") ?? []));
         expanded.update(value => value);
       }
       isConnected.set(true);
@@ -220,7 +260,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   async function saveFolder(directory: string, revision: string, text: string) {
     await api.saveFolder(directory, revision, text);
     const path = "/" + directory;
-    if (closed || !site.capabilities.folder_navigation || sectionOf(path)) return;
+    if (closed || !site.capabilities.folder_navigation || !inBlog(path)) return;
     cache.delete(parentPath(path));
     await refreshList(false);
   }
@@ -260,10 +300,10 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   function isDirectory(path: string) {
     const parts = relative(path).split("/");
     let nodes = get(directoryStructure);
-    if (!hasSectionIndex) {
+    if (!hasSectionIndex || grouped) {
       const folder = sectionOf(path);
       nodes = nodes.find(item => item.name === folder)?.children ?? [];
-      if (folder) parts.shift();
+      if (folder) parts.splice(0, folder.split("/").length);
     }
     for (const [i, part] of parts.entries()) {
       const node = nodes.find(n => n.name === part);
@@ -300,6 +340,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     const moving = destination !== undefined;
     const sources = roots(paths);
     if (moving) checkMove(sources, destination);
+    else protectRoots(sources);
     if (moving && sources.some(src => below(destination, src)))
       throw new Error("선택한 폴더 안으로 이동할 수 없습니다.");
     if (moving && hasSectionIndex && destination === "/") throw new Error("이동할 섹션이나 하위 폴더를 지정하세요.");
@@ -368,6 +409,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   }
 
   async function remove(path: string, directory: boolean) {
+    protectRoots([path]);
     await write(async () => {
       await api.remove(relative(path), directory, await revisionFor(path, directory));
       expanded.update(set => new Set([...set].filter(dir => !below(dir, path))));
@@ -413,7 +455,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   }
 
   return { directoryStructure, expanded, loading, changes, refreshList, expand, selectNode, expandAll, reveal, canChange,
-    create, move, remove, batch, progress, search, dispose, hasSectionIndex, sectionOf, cursorFor, label, createLabel, grouped, showSection, saveFolder,
+    create, move, remove, batch, progress, search, dispose, hasSectionIndex, sectionOf, inBlog, cursorFor, label, createLabel, grouped, showSection, saveFolder,
     // B48. A legacy Hugo hide/show moves the backing file without changing its tab path.
     setHidden: (path: string, state: boolean) => write(async () => {
       await api.setHidden(relative(path), state);

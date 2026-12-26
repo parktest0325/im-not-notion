@@ -9,11 +9,17 @@ export interface SshConfig {
 	password: string;
 }
 
+export interface ExplorerSection {
+	folder: string;
+	label: string;
+}
+
 export interface LocalFolder {
 	root: string;
 	config?: string;
 	port?: number;
 	shortcuts?: Record<string, string[]>;
+	explorer_sections?: ExplorerSection[];
 }
 
 export interface ServerEntry {
@@ -47,6 +53,7 @@ export interface CmsConfig {
 	engine: SiteEngine;
 	use_agent: boolean;
 	restart_service: string;
+	explorer_sections?: ExplorerSection[];
 	hugo_config: HugoConfig;
 	innk_config: InnkConfig;
 }
@@ -172,10 +179,13 @@ export interface OpenedWorkspace {
 	root: string;
 	shortcuts: Record<string, string[]>;
 	plugin_local_path: string;
+	explorer_sections: ExplorerSection[];
 }
 
 export type Trigger = 
 	| { type: "manual", content: {
+	id?: string;
+	prepare_on_pc?: boolean;
 	label: string;
 	input: InputField[];
 	shortcut?: string;

@@ -1,6 +1,41 @@
 use serde::{Serialize, Deserialize, Deserializer};
 use typeshare::typeshare;
 
+// B180. Explorer labels are site preferences. Public URLs are always owned by the engine.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ExplorerSection {
+    pub folder: String,
+    pub label: String,
+}
+
+pub fn validate_sections(sections: &[ExplorerSection]) -> anyhow::Result<()> {
+    use anyhow::ensure;
+    let mut folders = std::collections::HashSet::new();
+    for ExplorerSection { folder, label } in sections {
+        ensure!(
+            !label.is_empty() && label.trim() == label && !label.chars().any(char::is_control),
+            "탐색기 섹션 이름을 확인하세요."
+        );
+        ensure!(
+            folder.split('/').all(|part| !part.is_empty()
+                && part.trim() == part
+                && !part.starts_with('.')
+                && !part.ends_with('.')
+                && !part.to_ascii_lowercase().ends_with(".assets")
+                && !part
+                    .chars()
+                    .any(|c| c.is_control() || "\\:*?\"<>|".contains(c))),
+            "콘텐츠 폴더 기준의 상대 경로를 입력하세요. 예) archive 또는 notes/rust"
+        );
+        ensure!(
+            folders.insert(folder.to_lowercase()),
+            "탐색기 섹션 경로가 중복되었습니다."
+        );
+    }
+    Ok(())
+}
+
 #[typeshare]
 #[derive(Serialize, Debug, Clone, Default)]
 pub struct HugoConfig {
@@ -114,11 +149,30 @@ pub struct CmsConfig {
     pub use_agent: bool,
     // B70. Optional systemd user unit, never a shell command.
     pub restart_service: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub explorer_sections: Vec<ExplorerSection>,
     pub hugo_config: HugoConfig,
     pub innk_config: InnkConfig,
 }
 
 impl CmsConfig {
+    pub fn validate_explorer(&self) -> anyhow::Result<()> {
+        validate_sections(&self.explorer_sections)?;
+        let hidden = self.hugo_config.hidden_path.trim_matches('/');
+        if self.engine == SiteEngine::Hugo && !hidden.is_empty() {
+            for item in &self.explorer_sections {
+                let path = &item.folder;
+                anyhow::ensure!(
+                    path != hidden
+                        && !path.starts_with(&format!("{hidden}/"))
+                        && !hidden.starts_with(&format!("{path}/")),
+                    "Hugo 숨김 경로와 탐색기 섹션이 겹칩니다."
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub fn hugo(&self) -> anyhow::Result<&HugoConfig> {
         anyhow::ensure!(self.engine == SiteEngine::Hugo && !self.hugo_config.base_path.is_empty(),
             "Hugo 사이트에 연결할 때만 사용할 수 있습니다.");
@@ -129,6 +183,29 @@ impl CmsConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn b180_explorer_paths_are_relative_and_unambiguous() {
+        let section = |folder: &str| ExplorerSection {
+            folder: folder.into(),
+            label: "연구".into(),
+        };
+        assert!(validate_sections(&[section("자료/2026"), section("자료")]).is_ok());
+        for folder in [
+            "",
+            "../outside",
+            "a/../b",
+            "a//b",
+            "/absolute",
+            "a/",
+            "C:\\files",
+            ".git",
+            "post.assets",
+        ] {
+            assert!(validate_sections(&[section(folder)]).is_err(), "{folder}");
+        }
+        assert!(validate_sections(&[section("Archive"), section("archive")]).is_err());
+    }
 
     // CMS-01. 예전 서버에 다시 접속해도 선택한 섹션과 숨김 폴더를 유지한다.
     #[test]

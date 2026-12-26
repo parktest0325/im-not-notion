@@ -13,7 +13,7 @@
   export let close: () => void;
   const { api, site, tree } = session();
   const name = directory.split("/").pop()!;
-  const blog = !tree.sectionOf("/" + directory);
+  const blog = tree.inBlog("/" + directory);
   let loading = false;
   let saving = false;
   let error = "";

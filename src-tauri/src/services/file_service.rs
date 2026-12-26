@@ -419,6 +419,7 @@ pub fn after_manual_save(workspace: &Workspace, document: &WorkspaceDocument) ->
         if let Err(e) = sync_images_on_save(&sftp, &hugo_config, workspace, document) {
             if e.is::<Conflict>() { return Err(e); }
             crate::emit_hook_actions(vec![crate::types::plugin::PluginResult {
+                prepared: None,
                 success: false,
                 message: Some(format!("Image sync failed: {}", e)),
                 error: None,

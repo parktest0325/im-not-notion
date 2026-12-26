@@ -631,7 +631,7 @@
     <ConfirmModal
         title={pendingDelete.items.length > 1 ? pendingDelete.items.length + "개 항목 삭제" : pendingDelete.directory ? "폴더 삭제" : "글 삭제"}
         target={pendingDelete.items.join("\n")}
-        message={pendingDelete.items.length > 1 ? "아래 항목과 하위 글, 전용 첨부 파일을 함께 삭제할까요?" : pendingDelete.directory ? "폴더 안의 모든 글과 첨부 파일을 함께 삭제할까요?" : "이 글과 전용 첨부 폴더를 삭제할까요?"}
+        message={pendingDelete.items.length > 1 ? "아래 항목과 하위 글, 전용 첨부 파일을 함께 삭제할까요?" : pendingDelete.directory ? "폴더 안의 모든 글과 첨부 파일을 함께 삭제할까요?" : "이 글과 전용 첨부 파일을 함께 삭제할까요? 글에 연결된 웹 보관본도 포함됩니다."}
         confirmLabel="삭제"
         danger
         on:confirm={confirmDelete}

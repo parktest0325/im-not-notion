@@ -10,7 +10,7 @@
   import PluginPromptModal from "./PluginPromptModal.svelte";
   import { addToast, triggerPluginShortcut } from "../stores";
   import { dispatchPluginActions } from "../pluginActions";
-  import type { PluginInfo, InputField, DownloadItem, PluginResult } from "../types/setting";
+  import type { PluginInfo, Trigger, DownloadItem, PluginResult } from "../types/setting";
   import type { PluginProgress, PluginPrompt } from "../types/generated";
   import { registerAction, unregisterAction, pluginShortcutDefs, buildShortcutMap } from "../shortcut";
   import { onMount, onDestroy } from "svelte";
@@ -37,7 +37,8 @@
   // Manual 플러그인 입력 팝업 상태
   let showInputPopup = false;
   let selectedPlugin: PluginInfo | null = null;
-  let selectedInputFields: InputField[] = [];
+  type Manual = Extract<Trigger, { type: "manual" }>["content"];
+  let selectedAction: Manual | undefined;
 
   // 결과 팝업 상태
   let showResultPopup = false;
@@ -115,7 +116,7 @@
       } else {
         for (const trigger of plugin.manifest.triggers) {
           if (trigger.type === "manual" && trigger.content.label === req.triggerLabel) {
-            openManualInput(plugin, trigger.content.input);
+            openManualInput(plugin, trigger.content);
             break;
           }
         }
@@ -302,15 +303,15 @@
 
   let fastPathRunning = false;
 
-  async function openManualInput(plugin: PluginInfo, inputFields: InputField[]) {
+  async function openManualInput(plugin: PluginInfo, action: Manual) {
     // Listeners live on this panel (onMount), so the fast-path is safe.
-    if (inputFields.length === 0) {
+    if (action.input.length === 0 && !(site.remote && action.prepare_on_pc)) {
       if (fastPathRunning) return; // 같은 트리거 연타로 동시 실행 방지
       fastPathRunning = true;
       progress = null;
       prompt = null;
       try {
-        const inputJson = JSON.stringify({ trigger: "manual" });
+        const inputJson = JSON.stringify({ trigger: "manual", action_id: action.id });
         const result: PluginResult = await pluginApi.run(plugin.manifest.name, inputJson);
         if (result.success) {
           addToast(result.message ?? "플러그인을 실행했습니다.", "success");
@@ -334,7 +335,7 @@
       return;
     }
     selectedPlugin = plugin;
-    selectedInputFields = inputFields;
+    selectedAction = action;
     showInputPopup = true;
   }
 
@@ -513,12 +514,12 @@
 
           <!-- Trigger별 컨트롤 (installed + enabled만) -->
           {#if p.installed && p.enabled}
-            <div class="mt-2 space-y-1">
+            <div class="trigger-list">
               {#each p.manifest.triggers as trigger}
                 {#if trigger.type === "manual"}
                   <button
                     class="text-xs px-2 py-1 rounded"
-                    on:click={() => openManualInput(p, trigger.content.input)}
+                    on:click={() => openManualInput(p, trigger.content)}
                   >{trigger.content.label}</button>
                 {:else if trigger.type === "cron"}
                   {@const key = trigger.content.id ?? trigger.content.label}
@@ -564,7 +565,11 @@
 <PluginInputPopup
   show={showInputPopup}
   plugin={selectedPlugin?.manifest ?? null}
-  inputFields={selectedInputFields}
+  inputFields={selectedAction?.input ?? []}
+  actionId={selectedAction?.id}
+  actionLabel={selectedAction?.label}
+  allowPrepare={!!selectedAction?.prepare_on_pc && site.remote}
+  source={selectedPlugin?.local ? localPath : ""}
   onClose={() => { showInputPopup = false; }}
   onComplete={() => { progress = null; prompt = null; }}
   onShowResult={handleShowResult}
@@ -622,6 +627,8 @@
     background-color: var(--button-active-bg-color);
   }
 
+  .trigger-list { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .trigger-list > div { flex-basis:100%; }
   .toggle-btn {
     position: relative;
     width: 32px;

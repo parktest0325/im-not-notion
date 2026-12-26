@@ -64,7 +64,8 @@ def inspect_without_detaching(ui, folder):
     ui.button("연결").click()
     ui.field("사이트 설정 폴더").fill("sites/missing")
     ui.button("사이트").click()
-    expect(ui.page.get_by_role("alert")).to_contain_text("사이트 설정 폴더")
+    # B180. Only the active site editor owns this validation message.
+    expect(ui.page.get_by_role("dialog").locator("p[role=alert]")).to_contain_text("사이트 설정 폴더")
     expect(ui.page.locator(".statusbar .connection.online")).to_have_text("원격 innk · innk")
     ui.page.locator(".popup-close").click()
     ui.connected("원격 innk")

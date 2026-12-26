@@ -1,6 +1,8 @@
 """B73. Archive with the local plugin, inspect the served data, then cancel and confirm removal."""
 import argparse
 import base64
+from html import unescape
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -41,6 +43,55 @@ def close_result(ui, title):
     ui.page.locator(".popup-content").filter(has=body).locator(".popup-close").click()
 
 
+def check_archive_access(port, post, archive, image, url):
+    """B181. Use only the disposable test copy. Verify real GET, POST, image and RSS responses."""
+    from tools.local_preview.sites import fetch
+
+    path = "/blog/archive/notes/testing-notes/"
+    original = post.read_bytes()
+    assert original.count(b'visibility: "private"') == 1
+    offline = base64.b64encode(archive.read_bytes())
+
+    def set_access(fields):
+        temp = post.with_name(".test-article.tmp")
+        temp.write_bytes(original.replace(b'visibility: "private"', fields))
+        temp.replace(post)
+
+    def listing(public):
+        for resource in ["/blog/", "/rss.xml"]:
+            text = unescape(fetch(port, resource).decode("utf8"))
+            assert (path in text) is public and ("Testing & Notes" in text) is public
+            assert offline.decode() not in text
+
+    def private_image(html):
+        body = unescape(html.decode("utf8"))
+        assert url in body and image.name in body and offline.decode() in body
+        path, = re.findall(r'<img src="(/images/[^"]+)"', body)
+        fetch(port, path, 404)
+        return path
+
+    try:
+        listing(False)
+        private_image(fetch(port, path))
+        set_access(b"visibility: public\nprotected: true")
+        for html in [fetch(port, path), fetch(port, path, 403, "incorrect")]:
+            assert offline not in html and url.encode() not in html and image.name.encode() not in html
+        private_image(fetch(port, path, 200, "P@ssw0rd"))
+        set_access(b"visibility: draft")
+        assert offline not in fetch(port, path, 404)
+        listing(False)
+        set_access(b"visibility: public")
+        public = unescape(fetch(port, path).decode("utf8"))
+        src, = re.findall(r'<img src="(/images/[^"]+)"', public)
+        assert fetch(port, src) == image.read_bytes()
+        listing(True)
+    finally:
+        post.write_bytes(original)
+    listing(False)
+    fetch(port, src, 404)
+    print("B181 OK - real archive article, permissions, password, image and feed")
+
+
 def exercise(ui, folder, engine, port, url):
     root = folder / engine.lower()
     ui.connected(engine)
@@ -65,7 +116,14 @@ def exercise(ui, folder, engine, port, url):
         for path in ["/blog/", "/rss.xml"]:
             with urlopen(f"http://127.0.0.1:{port}" + path, timeout=3) as response:
                 assert b"testing-notes" not in response.read()
+    # B181. A separate local image and the original link remain usable alongside the offline copy.
+    image, = (archive.parent / "images").glob("web-*.png")
+    article = post.read_text(encoding="utf8")
+    assert f"[원문]({url})" in article and image.name in article and "data:image/" not in article
+    assert base64.b64encode(image.read_bytes()) in archive.read_bytes()
     assert b"data:image/png" in archive.read_bytes() and b"#123456" in unquote_to_bytes(archive.read_bytes())
+    if engine == "innk":
+        check_archive_access(port, post, archive, image, url)
     for confirm in [False, True]:
         ui.button("Manage Archives").click()
         dialog = ui.page.get_by_role("dialog", name="보관본 관리")
@@ -78,7 +136,7 @@ def exercise(ui, folder, engine, port, url):
             close_result(ui, base)
         else:
             expect(ui.page.get_by_text("삭제를 취소했습니다.", exact=True).last).to_be_visible()
-        assert post.exists() == archive.exists() == (not confirm)
+        assert post.exists() == archive.exists() == image.exists() == (not confirm)
     ui.button("플러그인 탭 닫기").click()
     print("B73 OK", engine, "rendered snapshot, cancel and confirm in the desktop application")
 

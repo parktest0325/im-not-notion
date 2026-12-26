@@ -32,6 +32,9 @@ pub struct Site {
     pub port: u16,
     root: String,
     config: String,
+    // B180. Sample sections seed the ordinary local site preferences on first use.
+    #[serde(default)]
+    explorer_sections: Vec<crate::types::config::cms_config::ExplorerSection>,
 }
 
 #[derive(Deserialize)]
@@ -49,6 +52,7 @@ impl Manifest {
         ensure!(!manifest.sites.is_empty(), "등록된 테스트 서버가 없습니다.");
         let (mut ids, mut ports, mut roots) = (HashSet::new(), HashSet::new(), HashSet::new());
         for site in &manifest.sites {
+            crate::types::config::cms_config::validate_sections(&site.explorer_sections)?;
             ensure!(
                 !site.id.trim().is_empty() && !site.name.trim().is_empty() && ids.insert(&site.id),
                 "테스트 서버 이름과 고유 ID를 확인하세요."
@@ -80,6 +84,7 @@ impl Manifest {
                     root: site.root,
                     config: site.config,
                     port: Some(site.port),
+                    explorer_sections: site.explorer_sections,
                     ..LocalFolder::default()
                 }),
                 ..ServerEntry::default()
@@ -187,6 +192,31 @@ mod tests {
             .contains("visibility: draft"));
         assert!(hugo.read(post)?.text.contains("Hugo"));
         assert_eq!(fs::read_to_string(file)?, SITES);
+        Ok(())
+    }
+
+    #[test]
+    fn b180_sample_sections_seed_only_the_local_settings() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let file = temp.path().join("INN.local.json");
+        let sample = SITES.replace(
+            r#""config":"hugo.toml""#,
+            r#""config":"hugo.toml","explorer_sections":[{"folder":"archive","label":"아카이브"}]"#,
+        );
+        fs::write(&file, &sample)?;
+        let client = Manifest::load(&file)?.into_client();
+        assert_eq!(
+            client.servers[0].local.as_ref().unwrap().explorer_sections[0].label,
+            "아카이브"
+        );
+        assert!(client.servers[1]
+            .local
+            .as_ref()
+            .unwrap()
+            .explorer_sections
+            .is_empty());
+        fs::write(&file, sample.replace("archive", "../escape"))?;
+        assert!(Manifest::load(&file).is_err());
         Ok(())
     }
 

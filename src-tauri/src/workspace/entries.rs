@@ -132,6 +132,39 @@ impl Workspace {
         Ok(())
     }
 
+    // B181. Match innk's snapshot contract without downloading the entire HTML over SFTP.
+    // A similarly named file without both the article link and the marker is not ours.
+    fn is_snapshot(&self, path: &str, text: Option<&str>) -> Result<bool> {
+        use std::io::Read;
+        const SIGNATURE: &[u8] = b"<!-- INN Wayback v3 -->";
+        if self.info.profile != WorkspaceProfile::Innk || split(path).1 != "snapshot.html" {
+            return Ok(false);
+        }
+        let page;
+        let markdown = match text {
+            Some(content) => content,
+            None => {
+                page = self
+                    .store
+                    .read(&self.full(&join(split(path).0, "index.md")))?;
+                &page
+            }
+        };
+        if !markdown.contains("](./snapshot.html)") {
+            return Ok(false);
+        }
+        let full = self.full(path);
+        if self.store.kind(&full)? != Some(Kind::File) {
+            return Ok(false);
+        }
+        let mut bytes = Vec::with_capacity(SIGNATURE.len());
+        self.store
+            .header_reader(&full)?
+            .take(SIGNATURE.len() as u64)
+            .read_to_end(&mut bytes)?;
+        Ok(bytes == SIGNATURE)
+    }
+
     // Work out the entire deletion first, including private article attachments. Unknown
     // files must survive even if someone kept other data inside their Markdown folder.
     fn deletion_plan(&self, root: &str, attachments: bool) -> Result<Vec<(String, Kind)>> {
@@ -171,8 +204,9 @@ impl Workspace {
                     self.engine.path(&path, false)?;
                 } else {
                     ensure!(
-                        (images || bundle)
-                            && attachment_name(&name, self.info.profile == WorkspaceProfile::Innk),
+                        ((images || bundle)
+                            && attachment_name(&name, self.info.profile == WorkspaceProfile::Innk))
+                            || (bundle && !images && self.is_snapshot(&path, None)?),
                         "글이나 첨부 이미지 외의 파일이 있어 삭제하지 않았습니다. {path}"
                     );
                 }
@@ -189,7 +223,7 @@ impl Workspace {
             self.check_directory(path)?;
             self.deletion_plan(path, false)?
         } else {
-            let (source, _) = self.check_revision(path, revision.unwrap_or_default())?;
+            let (source, markdown) = self.check_revision(path, revision.unwrap_or_default())?;
             let mut plan = vec![];
             // B88. An innk bundle owns its images/ folder just as a single file owns .assets.
             if matches!(self.images, ImageLayout::Adjacent)
@@ -198,6 +232,12 @@ impl Workspace {
                 let folder = join(split(path).0, &assets(path));
                 if self.store.kind(&self.full(&folder))?.is_some() {
                     plan = self.deletion_plan(&folder, true)?;
+                }
+            }
+            if split(path).1 == "index.md" {
+                let page = join(split(path).0, "snapshot.html");
+                if self.is_snapshot(&page, Some(&markdown))? {
+                    plan.push((self.full(&page), Kind::File));
                 }
             }
             plan.insert(0, (source, Kind::File));

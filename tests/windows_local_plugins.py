@@ -73,7 +73,8 @@ def open_plugins(ui, name):
     ui.button("플러그인").click()
     expect(ui.page.locator(".plugin-card")).to_have_count(2)
     expect(ui.page.get_by_text("remote-only", exact=True)).to_have_count(0)
-    for switch in ui.page.get_by_role("switch").all():
+    # B183. Cron controls are local to each plugin. The Vim switch is independent.
+    for switch in ui.page.locator(".plugin-card").get_by_role("switch").all():
         expect(switch).to_be_disabled()
 
 

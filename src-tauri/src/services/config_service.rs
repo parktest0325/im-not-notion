@@ -101,6 +101,7 @@ fn update_entries(mut config: AppConfig, mut servers: Vec<ServerEntry>) -> Resul
     for entry in &mut servers {
         if let Some(folder) = &entry.local {
             ensure!(!folder.root.trim().is_empty(), "폴더를 선택하세요.");
+            crate::types::config::cms_config::validate_sections(&folder.explorer_sections)?;
             ensure!(folder.port != Some(0), "미리보기 포트를 확인하세요.");
             entry.ssh_config = Default::default();
             entry.remote_site_dir = None;
@@ -263,7 +264,27 @@ pub fn get_download_path() -> String {
 }
 
 pub fn get_hugo_config() -> Result<HugoConfig> {
-    Ok(get_app_config()?.cms_config.hugo()?.clone())
+    let cms = get_app_config()?.cms_config;
+    let mut hugo = cms.hugo()?.clone();
+    // B180. Existing Hugo roots remain available. Explicit additional paths can
+    // be used on older servers without rewriting their content_paths.
+    cms.validate_explorer()?;
+    for section in &cms.explorer_sections {
+        let folder = &section.folder;
+        // The widest requested ancestor is sufficient even if a nested row
+        // was placed above it. Never enumerate a directory twice.
+        if hugo
+            .content_paths
+            .iter()
+            .any(|root| folder == root || folder.starts_with(&format!("{root}/")))
+        {
+            continue;
+        }
+        hugo.content_paths
+            .retain(|root| !root.starts_with(&format!("{folder}/")));
+        hugo.content_paths.push(folder.clone());
+    }
+    Ok(hugo)
 }
 
 // 이전 설정 없을때 -> 새로운 설정도 없을때  : 랜덤하게 hidden 생성. move_file 없음

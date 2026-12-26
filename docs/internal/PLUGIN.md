@@ -29,6 +29,14 @@ SSH로 연결한 Hugo와 innk가 같은 [플러그인 명령](../../src-tauri/sr
 4. `LocalPlugins::run`은 실행 잠금을 얻고 Python에 `INN_PLUGIN_DATA`를 지정한다. [exchange](../../src-tauri/src/services/plugin_service.rs)가 SSH와 같은 표준 입력과 출력 메시지를 처리한다. 입력의 `context`와 `trigger`는 INN이 다시 지정한다. 10분을 넘기거나 결과 없이 종료하면 실패를 알린다. `copy_result`는 현재 사이트의 결과 파일만 복사하고 같은 이름의 파일을 보존한다.
 5. `cargo test --locked --manifest-path src-tauri/Cargo.toml b57`은 엔진·설정 경로별 격리, 교체, 비활성화와 복사를 검증한다. Windows 빌드 후 `python tests/windows_local_plugins.py --plugins ../im-not-notion-plugins`로 [실제 설치·실행·백업 복원](../../tests/windows_local_plugins.py)을 확인한다. Playwright와 Paramiko가 필요하다.
 
+## B183 수동 작업 식별과 PC 수집
+
+- [parse_manifest](../../src-tauri/src/services/plugin_service/site.rs)가 `manual.content.id`를 검사합니다. 영문·숫자·하이픈·밑줄로 만든 1~128자 고유 ID를 씁니다. `label`은 버튼과 기존 단축키에 사용합니다. 입력란과 이름이 같을 수 있는 `action_id`, `prepare_on_pc`, `phase`, `prepared`, `context`, `trigger`, `type`은 예약되어 있습니다.
+- `PluginPanel.openManualInput`과 `PluginInputPopup.executePlugin`이 입력란 유무와 관계없이 선택한 `action_id`를 전달합니다. 이전 플러그인은 ID를 생략할 수 있습니다. `PluginPromptModal`은 질문 ID가 바뀔 때 기본값을 적용합니다.
+- `local_manual: true`인 Python 플러그인에서 특정 `manual.content`에 `id`와 `prepare_on_pc: true`를 두면 SSH의 해당 작업에서만 체크박스가 나타납니다. [execute_plugin](../../src-tauri/src/services/plugin_service.rs)은 UI에서 받은 `phase`와 `prepared`를 무시합니다. [local::prepare](../../src-tauri/src/services/plugin_service/local.rs)는 직접 지정한 원본의 허용 항목을 읽고 활성화된 서버 설치본과 해시가 일치하는지 확인합니다.
+- PC에는 `phase=prepare`, 엔진과 PC용 사이트 ID, 작업 입력을 보냅니다. PC 프로그램은 전송할 내용만 `{"type":"result","success":true,"prepared":"..."}`의 문자열로 반환합니다. 준비한 값은 최대 18 MiB입니다. 서버는 `phase=publish`, `action_id`, `prepared`와 실제 열린 사이트 문맥을 받습니다. [B181 웹 보관](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b181.md)은 제목·URL·분류·태그·Base64 HTML을 보내고 서버에서 경로·접근 범위를 결정합니다. 일반 입력값은 자동으로 서버에 전달되지 않습니다.
+- [B182 Git 처리](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b182.md)는 사이트에서 직접 실행합니다. `archive-git`에는 기존 예약 규약과 수동 실행 잠금이 적용됩니다. [테스트](../../tests/windows_archives.py)는 설치, 저장, 재접속, 입력 초기화와 수동 구분을 검증합니다. [windows_git_archive.py](../../tests/windows_git_archive.py)는 Git for Windows에서 임시 HOME과 루프백 SSH 키로 실제 보관과 갱신을 검사합니다.
+
 ## plugin.json 스펙
 
 ```jsonc
@@ -312,7 +320,7 @@ src/sidebar/
 | goatcounter-setup | manual + cron | 방문자 분석기 설치/백업 |
 | verify-image-link | manual | Hugo·innk 이미지 참조 정합성 검증 |
 | fix-image-link | manual | 깨진 이미지 참조 자동 복구 |
-| wayback | manual | [B73](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b73.md) 공개 페이지 보관과 관리 (`monolith` 사용) |
+| wayback | manual, cron | [웹과 이미지](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b181.md), [Git 보관과 archive-git](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b182.md) |
 
 ---
 

@@ -29,6 +29,11 @@ fn legacy_engines() -> Vec<SiteEngine> {
 pub enum Trigger {
     #[serde(rename = "manual")]
     Manual {
+        // B183. Multiple buttons may have exactly the same input fields.
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        prepare_on_pc: bool,
         label: String,
         input: Vec<InputField>,
         #[serde(default)]
@@ -96,6 +101,10 @@ pub struct PluginResult {
     pub error: Option<String>,
     #[serde(default)]
     pub actions: Vec<PluginAction>,
+    // B183. The local preparation result travels directly to the SSH job.
+    #[typeshare(skip)]
+    #[serde(default, skip_serializing)]
+    pub prepared: Option<String>,
 }
 
 #[typeshare]

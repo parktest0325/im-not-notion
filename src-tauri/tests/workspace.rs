@@ -69,6 +69,47 @@ fn b169_visited_addresses_round_trip_through_the_innk_engine() {
     }
 }
 
+// B181. Signed snapshots and generated images follow the same bundle on move and delete.
+#[test]
+fn b181_remove_only_a_linked_innk_snapshot() -> anyhow::Result<()> {
+    for directory in [true, false] {
+        let (root, site) = site();
+        let doc = site.create("archive/web/page/index.md", "Example")?;
+        let text = format!(
+            "{}\n[copy](./snapshot.html)\n![image](./images/web-x.png)",
+            doc.text
+        );
+        let doc = site.save(&doc.path, &doc.revision, text)?;
+        let base = root.path().join("articles");
+        let folder = base.join("archive/web/page");
+        fs::create_dir(folder.join("images"))?;
+        fs::write(folder.join("images/web-x.png"), IMG)?;
+        fs::write(
+            folder.join("snapshot.html"),
+            b"<!-- INN Wayback v3 -->\n<html>ok</html>",
+        )?;
+        let doc = site.move_post(&doc.path, &doc.revision, "notes/page/index.md")?;
+        let dest = base.join("notes/page");
+        assert!(dest.join("snapshot.html").is_file() && dest.join("images/web-x.png").is_file());
+        let path = if directory { "notes/page" } else { &doc.path };
+        site.remove_entry(path, directory, Some(&doc.revision))?;
+        assert!(!dest.join("snapshot.html").exists() && !dest.join("images").exists());
+    }
+    let (root, site) = site();
+    let doc = site.create("user/index.md", "Other")?;
+    let page = root.path().join("articles/user/snapshot.html");
+    fs::write(&page, "unrelated")?;
+    let doc = site.save(
+        &doc.path,
+        &doc.revision,
+        format!("{}\n[x](./snapshot.html)", doc.text),
+    )?;
+    assert!(site.remove_entry("user", true, None).is_err());
+    site.remove_entry(&doc.path, false, Some(&doc.revision))?;
+    assert_eq!(fs::read_to_string(page)?, "unrelated");
+    Ok(())
+}
+
 // B88. A revision belongs to the document; its attachments follow that revision.
 #[test]
 fn b88_upload_move_replace_undo_and_delete() -> anyhow::Result<()> {

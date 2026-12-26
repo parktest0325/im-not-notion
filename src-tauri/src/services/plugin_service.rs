@@ -694,17 +694,49 @@ fn exchange(
 // B55. A webview may supply manual input fields, never a different trigger or context.
 pub fn execute_plugin(site: &PluginSite, name: &str, input_json: &str) -> Result<PluginResult> {
     let manifest = installed(site, name, true)?;
-    ensure!(
-        manifest
-            .triggers
-            .iter()
-            .any(|t| matches!(t, Trigger::Manual { .. })),
-        "수동 실행을 지원하지 않습니다."
-    );
     let mut input: Value = serde_json::from_str(input_json)?;
-    ensure!(input.is_object(), "플러그인 입력을 확인하세요.");
+    let fields = input
+        .as_object_mut()
+        .context("플러그인 입력을 확인하세요.")?;
+    fields.remove("prepared");
+    fields.remove("phase");
+    let on_pc = fields.remove("prepare_on_pc") == Some(json!(true));
+    let action = input
+        .get("action_id")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let permitted = manifest.triggers.iter().any(|t| match t {
+        Trigger::Manual {
+            id, prepare_on_pc, ..
+        } => {
+            // Pre-B183 INN and its command line checks do not send an ID.
+            (action.is_none() || *id == action) && (!on_pc || *prepare_on_pc && action.is_some())
+        }
+        _ => false,
+    });
+    ensure!(permitted, "설치된 플러그인의 수동 작업을 확인하세요.");
     input["type"] = json!("input");
     input["trigger"] = json!("manual");
+    if on_pc {
+        ensure!(
+            site.local.is_none(),
+            "SSH 연결에서만 PC 수집을 선택할 수 있습니다."
+        );
+        let mut reply = local::prepare(site, &manifest, input.clone())?;
+        let Some(payload) = reply.prepared.take() else {
+            return Ok(reply);
+        };
+        if !reply.success {
+            return Ok(reply);
+        }
+        ensure!(
+            payload.len() <= 18 * 1024 * 1024,
+            "PC 수집 결과가 너무 큽니다."
+        );
+        // Forward only the explicitly prepared record, never the raw login fields.
+        input = json!({"type":"input","trigger":"manual","action_id":action,
+            "phase":"publish","prepared":payload});
+    }
     input["context"] = json!(site.context);
     run_ndjson_session(site, &manifest, input)
 }
@@ -769,6 +801,7 @@ fn run_hooks(workspace: &Workspace, event: HookEvent, data: Value) -> Result<Vec
         };
         // The edit is already committed. Report a failed hook separately and still run later hooks.
         let mut result = execute().unwrap_or_else(|error| PluginResult {
+            prepared: None,
             success: false,
             message: None,
             error: Some(error.to_string()),

@@ -14,6 +14,9 @@ pub struct LocalFolder {
     pub port: Option<u16>,
     #[serde(default)]
     pub shortcuts: HashMap<String, Vec<String>>,
+    // B180. Local folders do not require a site-side settings file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub explorer_sections: Vec<super::cms_config::ExplorerSection>,
 }
 
 // Existing entries without a local folder retain their SSH settings.
