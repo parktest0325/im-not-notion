@@ -2,7 +2,8 @@
   import { afterUpdate, onMount, onDestroy } from "svelte";
   import { ChevronDown, X } from "lucide-svelte";
   import MarkdownIcon from "../resource/MarkdownIcon.svelte";
-  import { openTabs, relativeFilePath, selectedCursor, pushClosedTab, popClosedTab, isEditingFileName } from "../stores";
+  import { documentLabels } from "./tabLabels";
+  import { openTabs, keepOpenTabs, relativeFilePath, selectedCursor, pushClosedTab, popClosedTab, isEditingFileName } from "../stores";
   import { registerAction, unregisterAction } from "../shortcut";
   import { session } from "../workspace/session";
   export let confirmClose: () => Promise<boolean>;
@@ -16,24 +17,14 @@
   let overflowing = false;
   let showList = false;
 
-  // 파일이 열리면 탭 맨 앞에 등록 (이미 있으면 그 탭이 활성화될 뿐)
-  $: {
-    const p = $relativeFilePath;
-    if (p && !$openTabs.includes(p)) {
-      $openTabs = [p, ...$openTabs];
-    }
-  }
-
-  // B67. Build the visible list after registering the current document.
-  $: allTabs = [...$opened, ...$openTabs];
-
-  // B50. Keep extensions visible and distinguish folder index files by their parent.
-  function displayName(path: string): string {
-    if (isTool(path)) return toolDefinitions[path].label;
-    const parts = path.split("/").filter(Boolean);
-    const name = parts.at(-1) ?? path;
-    return name === "_index.md" || name === "index.md" ? parts.slice(-2).join("/") : name;
-  }
+  // B67, B185. Use the same labels in the strip, overflow list and close actions.
+  $: allTabs = [
+    ...$opened.map(path => {
+      const name = toolDefinitions[path].label;
+      return { path, name, split: name.length, detail: "" };
+    }),
+    ...documentLabels($openTabs),
+  ];
 
   function activate(path: string) {
     if (isTool(path)) return tabs.select(path);
@@ -53,11 +44,12 @@
     }
     if ($busy) return;
     if ($dirty && path === $relativeFilePath && !await confirmClose()) return;
-    const idx = $openTabs.indexOf(path);
-    const next = $openTabs.filter((t) => t !== path);
+    const idx = [...$openTabs.keys()].indexOf(path);
+    if (idx < 0) return;
     pushClosedTab(path); // Mod+Shift+T 복원용
-    openTabs.set(next);
+    keepOpenTabs(tab => tab !== path);
     if (path === $relativeFilePath) {
+      const next = [...$openTabs.keys()];
       const fallback = next[idx] ?? next[idx - 1];
       if (fallback) {
         activate(fallback);
@@ -89,16 +81,20 @@
 
   let prevActive = "";
   let lastWidth = 0;
+  let lastLeft = 0, lastSize = 0;
   function alignTabs() {
     if (!tabsEl) return;
     const width = tabsEl.clientWidth;
     const ov = tabsEl.scrollWidth > width + 1;
     if (ov !== overflowing) overflowing = ov;
-    if (selected !== prevActive || width !== lastWidth) {
+    const tab = tabsEl.querySelector<HTMLElement>(".tab.active");
+    if (tab && (selected !== prevActive || width !== lastWidth ||
+        tab.offsetLeft !== lastLeft || tab.offsetWidth !== lastSize)) {
       prevActive = selected;
       lastWidth = width;
-      tabsEl.querySelector<HTMLElement>(".tab.active")
-        ?.scrollIntoView({ inline: "nearest", block: "nearest" });
+      lastLeft = tab.offsetLeft;
+      lastSize = tab.offsetWidth;
+      tab.scrollIntoView({ inline: "nearest", block: "nearest" });
     }
   }
   afterUpdate(alignTabs);
@@ -115,7 +111,7 @@
     });
     registerAction("reopen-tab", () => {
       if ($busy || $isEditingFileName) return;
-      const p = popClosedTab($openTabs);
+      const p = popClosedTab([...$openTabs.keys()]);
       if (p) {
         activate(p);
         focusDocument();
@@ -137,14 +133,17 @@
 
 <div class="tabbar-wrap">
   <div class="tabbar" role="tablist" aria-label="열린 탭" bind:this={tabsEl} on:wheel|nonpassive={onWheel}>
-    {#each allTabs as tab (tab)}
+    {#each allTabs as { path: tab, name, detail, split } (tab)}
+      {@const label = detail ? name + " " + detail : name}
       <div
         class="tab"
         class:active={tab === selected}
+        class:qualified={!!detail}
         role="tab"
         tabindex="0"
         aria-selected={tab === selected}
-        title={isTool(tab) ? displayName(tab) : tab}
+        aria-label={label}
+        title={isTool(tab) ? name : tab}
         on:click={() => activate(tab)}
         on:keydown={(e) => { if (e.target === e.currentTarget && e.key === "Enter") activate(tab); }}
         on:auxclick={(e) => onAuxClick(e, tab)}
@@ -153,10 +152,13 @@
         {#if isTool(tab)}
           <svelte:component this={toolDefinitions[tab].icon} size={15}/>
         {:else}<MarkdownIcon />{/if}
-        <span class="tab-name">{displayName(tab)}</span>
+        <span class="tab-name" title={isTool(tab) ? name : name + "\n" + tab}>
+          <span class="tab-start">{name.slice(0, split)}</span>{#if split < name.length}<span class="tab-end">{name.slice(split)}</span>{/if}
+        </span>
+        {#if detail}<span class="tab-detail">{detail}</span>{/if}
         <button class="tab-close" class:modified={$dirty && tab === $relativeFilePath}
           title={$dirty && tab === $relativeFilePath ? "저장하지 않은 변경 사항" : "탭 닫기"}
-          aria-label={displayName(tab) + " 탭 닫기"} on:click|stopPropagation={() => closeTab(tab)}>
+          aria-label={label + " 탭 닫기"} on:click|stopPropagation={() => closeTab(tab)}>
           <X size={15}/>
         </button>
       </div>
@@ -172,7 +174,8 @@
         <!-- 목록 안에서 닫기(× 또는 휠클릭)해도 드롭다운은 유지 —
              접힘은 ⌄ 재클릭 또는 바깥 클릭으로만 -->
         <div class="tab-list modal-surface" role="listbox">
-          {#each allTabs as tab (tab)}
+          {#each allTabs as { path: tab, name, detail } (tab)}
+            {@const label = detail ? name + " " + detail : name}
             <div
               class="tab-list-item"
               class:active={tab === selected}
@@ -182,9 +185,12 @@
               aria-selected={tab === selected}
               tabindex="-1"
             >
-              <button class="tab-list-name btn-plain hover-surface" title={tab}
-                on:click={() => { activate(tab); showList = false; }}>{displayName(tab)}</button>
-              <button class="tab-list-close btn-plain" title="탭 닫기" on:click={() => closeTab(tab)}>×</button>
+              <button class="tab-list-name btn-plain hover-surface" title={isTool(tab) ? name : name + "\n" + tab}
+                aria-label={label} on:click={() => { activate(tab); showList = false; }}>
+                <span class="tab-start">{name}</span>
+                {#if detail}<span class="tab-detail">{detail}</span>{/if}
+              </button>
+              <button class="tab-list-close btn-plain" title="탭 닫기" aria-label={label + " 탭 닫기"} on:click={() => closeTab(tab)}>×</button>
             </div>
           {/each}
           {#if allTabs.length === 0}
@@ -225,7 +231,7 @@
     align-items:center;
     gap:7px;
     padding:0 7px 0 11px;
-    max-width:210px;
+    max-width:min(250px, 100%);
     min-width:108px;
     flex:none;
     font-size:13px;
@@ -244,11 +250,28 @@
     box-shadow:inset 0 2px 0 var(--accent-color);
   }
   .tab-name {
-    flex:1;
+    display:flex;
+    flex:1 1 auto;
     min-width:0;
+  }
+  .tab-start, .tab-detail {
     overflow:hidden;
     text-overflow:ellipsis;
+    min-width:0;
   }
+  .tab-end {
+    flex:none;
+    max-width:48%;
+    overflow:hidden;
+  }
+  .tab-detail {
+    flex:none;
+    max-width:42%;
+    font-size:11px;
+    color:var(--muted-fg);
+  }
+  .tab.qualified { max-width:min(270px, 100%); }
+  .tab-start, .tab-end { white-space:pre; }
   .tab-close {
     flex:none;
     display:grid;
@@ -306,7 +329,9 @@
     top: calc(100% + 4px);
     right: 0;
     z-index: 100;
-    min-width: 190px;
+    min-width: 230px;
+    width: max-content;
+    max-width: min(460px, 80vw);
     max-height: 50vh;
     overflow-y: auto;
     border-radius: 6px;
@@ -322,6 +347,9 @@
     font-weight: 700;
   }
   .tab-list-name {
+    display: flex;
+    align-items: center;
+    gap: 12px;
     flex: 1;
     min-width: 0;
     text-align: left;
@@ -332,6 +360,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .tab-list-name .tab-start { flex: 1; }
   .tab-list-close {
     flex-shrink: 0;
     padding: 0 6px;

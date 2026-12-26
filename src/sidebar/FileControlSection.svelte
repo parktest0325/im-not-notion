@@ -434,7 +434,7 @@
         activeResultKey = `${filePath}:${lineNum}`;
         selectedCursor.set(tree.cursorFor(filePath));
         relativeFilePath.set(filePath);
-        gotoLine.set(lineNum);
+        gotoLine.set({ path: filePath, line: lineNum });
         dispatch("open");
     }
 

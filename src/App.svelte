@@ -127,8 +127,8 @@
     isEditingFileName.set(false);
     renamingPath.set("");
     treeContextMenu.set(null);
-    gotoLine.set(0);
-    openTabs.set([]);
+    gotoLine.set(null);
+    openTabs.set(new Map());
     clearClosedTabs();
     relativeFilePath.set("");
     selectedCursor.set("");

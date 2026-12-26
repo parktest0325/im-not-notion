@@ -1,7 +1,7 @@
 import { header, protection, publicationOf } from "./frontmatter";
 // B46/B47, CMS-13/14. One sidebar and one set of actions for each opened connection.
 import { get, writable, type Writable } from "svelte/store";
-import { addToast, isConnected, openTabs, closeTabsUnder, relativeFilePath, renameOpenTabs, selectedCursor } from "../stores";
+import { addToast, isConnected, keepOpenTabs, closeTabsUnder, relativeFilePath, renameOpenTabs, selectedCursor } from "../stores";
 import { NodeType, PostLock, type ExplorerSection, type FileSystemNode, type WorkspaceDocument, type WorkspaceInfo, type WorkspaceMatch } from "../types/generated";
 import { describe, relative, type WorkspaceApi } from "./api";
 
@@ -183,7 +183,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
         if (version !== generation) return;
         sectionFiles.clear();
         walk(data, "/", (node, path) => { if (node.type_ === NodeType.File) sectionFiles.add(path); });
-        openTabs.update(tabs => tabs.filter(tab => sectionFiles.has(tab)));
+        keepOpenTabs(tab => sectionFiles.has(tab));
         directoryStructure.set(grouped ? project(data) : data);
       } else {
         if (reset) cache.clear();

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { isConnected, relativeFilePath, selectedCursor, isEditingContent, addToast, gotoLine, lastSavedAt } from "../stores";
+  import { isConnected, relativeFilePath, selectedCursor, isEditingContent, addToast, gotoLine, lastSavedAt,
+    openDocumentTab, type DocumentTab } from "../stores";
+  import { readingPosition, restoreReadingPosition, type ReadingPosition } from "./readingPosition";
   import { Settings2 } from "lucide-svelte";
   import { session } from "../workspace/session";
   import { encodeChanges } from "./documentChanges";
@@ -65,6 +67,8 @@
 
   // B65. One decision, bound to the current document until save or discard succeeds.
   let currentFilePath = "";
+  let documentTab: DocumentTab | undefined;
+  let resume: ReadingPosition | undefined;
   type Decision =
     | { kind: "save" | "exit" | "reload" }
     | { kind: "switch"; path: string; cursor: string }
@@ -251,20 +255,27 @@
     $properties = false;
     cursorPosition.set(null);
     isEditingContent.set(false);
-    if (view) {
-      fileContent = view.state.doc.toString();
-      // 커서가 있는 줄 번호와 뷰포트 내 상대 위치 저장
-      const cursor = view.state.selection.main.head;
-      previewCursor = $current?.path === relative(currentFilePath) ? cursor : undefined;
-      targetLine = previewLine(view.state.field(fenceLayout).blocks, view.state.doc.lineAt(cursor).number - 1);
-      const row = view.state.doc.line(targetLine + 1);
-      const vpHeight = view.scrollDOM.clientHeight;
-      targetYFraction = vpHeight > 0 ? rowOffset(view, row.from) / vpHeight : 0;
+    stopAutoSave();
+    if (!view) return;
+    // B185. Switching away destroyed the editor's document. It may not write
+    // its text or schedule a scroll against the following preview.
+    if (!$current || $current.path !== relative(currentFilePath)) {
       view.destroy();
       view = null;
+      return;
     }
+    const seq = loadSeq;
+    fileContent = view.state.doc.toString();
+    // 커서가 있는 줄 번호와 뷰포트 내 상대 위치 저장
+    previewCursor = view.state.selection.main.head;
+    targetLine = previewLine(view.state.field(fenceLayout).blocks, view.state.doc.lineAt(previewCursor).number - 1);
+    const row = view.state.doc.line(targetLine + 1);
+    const vpHeight = view.scrollDOM.clientHeight;
+    targetYFraction = vpHeight > 0 ? rowOffset(view, row.from) / vpHeight : 0;
+    view.destroy();
+    view = null;
     tick().then(() => {
-      if (contentDiv) {
+      if (contentDiv && seq === loadSeq && !editable) {
         // 프리뷰에서 해당 줄을 같은 뷰포트 비율 위치에 놓기
         const lineEl = contentDiv.querySelector(`[data-line="${targetLine}"]`);
         if (lineEl) {
@@ -276,7 +287,6 @@
         // own horizontal scrollbar. Make the actual glyph visible after :w.
         reader?.reveal();
       }
-      stopAutoSave();
     });
   }
 
@@ -369,22 +379,45 @@
     }
   }
 
+  // B185. Sample on departure only, after any save/cancel decision. A tool
+  // hides the pane, so take the measurement before that DOM update as well.
+  function rememberPosition() {
+    if (!documentTab || !$current || resume || (editable && (!view || !pending.empty)) ||
+        !contentDiv?.clientHeight) return;
+    documentTab.position = readingPosition($current, contentDiv, view, previewCursor);
+  }
+
+  $: if ($tool) rememberPosition();
+  $: if (!$tool && resume && $current && !editable) restoreAfterRender(loadSeq, resume);
+
+  async function restoreAfterRender(seq: number, position: ReadingPosition) {
+    await tick();
+    if (seq !== loadSeq || resume !== position || $tool || editable) return;
+    resume = undefined;
+    restoreReadingPosition(contentDiv, position);
+  }
+
   function switchToFile(path: string, cursor?: string) {
+    rememberPosition();
+    documentTab = openDocumentTab(path);
+    if (get(gotoLine)?.path !== path) gotoLine.set(null);
     targetImage = null;
     currentFilePath = path;
     relativeFilePath.set(path);
     if (cursor) selectedCursor.set(cursor);
     highlightLine = 0;
-    getFileContent(path);
+    getFileContent(path, documentTab.position);
     contentDiv?.scrollTo(0, 0);
     editable = false;
   }
 
   function cancelDecision() {
+    const resumeEditor = decision?.kind === "switch" || decision?.kind === "tab";
     if (decision && "resolve" in decision) decision.resolve(false);
-    gotoLine.set(0);
+    gotoLine.set(null);
     decision = null;
     if (editable) startAutoSave();
+    if (resumeEditor) void focusDocument();
   }
 
   async function discardPendingImages() {
@@ -443,6 +476,9 @@
     stopAutoSave();
     loadSeq++; // 진행 중인 로드 응답 무효화
     currentFilePath = "";
+    documentTab = undefined;
+    gotoLine.set(null);
+    resume = undefined;
     $current = null;
     conflictMessage = "";
     autoSaveError = "";
@@ -456,9 +492,9 @@
 
   // 같은 파일 내에서 검색 결과 라인 클릭 시 (relativeFilePath 변경 없이 gotoLine만 변경)
   // B46. Do not consume the requested line before the new file has finished loading.
-  $: if ($gotoLine > 0 && $current && currentFilePath === $relativeFilePath && !decision) {
-    const lineNumber = $gotoLine;
-    gotoLine.set(0);
+  $: if ($gotoLine?.path === currentFilePath && $current && currentFilePath === $relativeFilePath && !decision) {
+    const lineNumber = $gotoLine.line;
+    gotoLine.set(null);
     if (editable && view) {
       const line = view.state.doc.line(Math.min(view.state.doc.lines, lineNumber));
       view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: "center" }) });
@@ -620,7 +656,10 @@
   }
 
   function scrollToHighlight() {
+    resume = undefined;
+    const seq = loadSeq;
     tick().then(() => {
+      if (seq !== loadSeq) return;
       const highlightEl = contentDiv?.querySelector<HTMLElement>(".highlight-line");
       if (highlightEl) {
         reader?.line(highlightLine);
@@ -746,7 +785,8 @@
 
   // --- File operations ---
 
-  async function getFileContent(filePath: string) {
+  async function getFileContent(filePath: string, position?: ReadingPosition) {
+    resume = undefined;
     previewCursor = undefined;
     startKey = undefined;
     startOffset = undefined;
@@ -770,16 +810,21 @@
       isContentChanged = false;
 
       // 검색 결과에서 라인 점프 요청이 있으면 강조
-      const pendingLine = get(gotoLine);
-      if (pendingLine > 0) {
-        highlightLine = previewLine(codeFences(fileContent), pendingLine - 1) + 1;
-        gotoLine.set(0);
+      const destination = get(gotoLine);
+      if (destination?.path === filePath) {
+        highlightLine = previewLine(codeFences(fileContent), destination.line - 1) + 1;
+        gotoLine.set(null);
         scrollToHighlight();
+      } else if (position && (position.revision === doc.revision || position.path !== doc.path)) {
+        // B185. A move can rewrite attachment links without changing line numbers.
+        // Reuse a character offset only for an exact revision.
+        if (position.revision === doc.revision) previewCursor = position.cursor;
+        if (position.scroll || previewCursor !== undefined) resume = position;
       }
     } catch (error) {
       if (seq !== loadSeq) return;
       isContentChanged = false;
-      gotoLine.set(0);
+      gotoLine.set(null);
       addToast(describe(error));
       relativeFilePath.set("");
     }

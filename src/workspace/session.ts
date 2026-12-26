@@ -3,7 +3,7 @@ import { writable } from "svelte/store";
 import { workspaceApi } from "./api";
 import { serverTools } from "./serverTools";
 import { createToolTabs } from "./toolTabs";
-import { relativeFilePath } from "../stores";
+import { relativeFilePath, setTabTitle } from "../stores";
 import { createContentTree } from "./contentTree";
 import type { Rule } from "../activity/filters";
 import type { WorkspaceDocument, OpenedWorkspace } from "../types/generated";
@@ -16,6 +16,8 @@ export function provideSession({ site, plugin_local_path, explorer_sections }: O
   const dirty = writable(false);
   const api = workspaceApi(site);
   const current = writable<WorkspaceDocument | null>(null);
+  // B185. Pending edits never change the title until the write succeeds.
+  onDestroy(current.subscribe(doc => { if (doc) setTabTitle("/" + doc.path, doc.title); }));
   const tree = createContentTree(site, api, current, busy, dirty, explorer_sections);
   onDestroy(() => tree.dispose());
   const tabs = createToolTabs();

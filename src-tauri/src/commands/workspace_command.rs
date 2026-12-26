@@ -330,6 +330,8 @@ pub async fn workspace_create(
 #[typeshare]
 #[derive(Serialize)]
 pub struct WorkspaceSave {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub revision: String,
     pub hidden: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -363,6 +365,7 @@ pub async fn workspace_save(
             }
         }
         Ok(WorkspaceSave {
+            title: document.title,
             text: (submitted != document.revision).then_some(document.text),
             revision: document.revision,
             hidden: document.hidden,

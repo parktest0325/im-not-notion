@@ -40,10 +40,10 @@ export function workspaceApi({ id }: WorkspaceInfo) {
     discardImages: (path: string) => invoke<void>("workspace_discard_images", { id, path }),
     // B53. Rust returns the text only if it changed the submitted document.
     save: async (doc: WorkspaceDocument, { edits, input }: DocumentChanges, manual: boolean) => {
-      const { revision, hidden, page_url, text, synced } = await invoke<WorkspaceSave>("workspace_save", {
+      const { title, revision, hidden, page_url, text, synced } = await invoke<WorkspaceSave>("workspace_save", {
         ...current(doc), edits, manual,
       });
-      return { document: { ...doc, revision, hidden, page_url, text: text ?? input }, synced };
+      return { document: { ...doc, title, revision, hidden, page_url, text: text ?? input }, synced };
     },
     attach: async (doc: WorkspaceDocument, file: File) => {
       const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));

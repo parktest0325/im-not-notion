@@ -13,7 +13,59 @@ const vite = await createServer({
 after(() => vite.close());
 const { createContentTree, pathsWithParents, filterTree, childPath, relocate } =
   await vite.ssrLoadModule("/src/workspace/contentTree.ts");
-const { relativeFilePath, selectedCursor, openTabs, renameOpenTabs, closeTabsUnder, pushClosedTab, popClosedTab, clearClosedTabs } = await vite.ssrLoadModule("/src/stores.ts");
+const { relativeFilePath, selectedCursor, openTabs, openDocumentTab, setTabTitle, renameOpenTabs, closeTabsUnder, pushClosedTab, popClosedTab, clearClosedTabs } = await vite.ssrLoadModule("/src/stores.ts");
+
+const { documentLabels } = await vite.ssrLoadModule("/src/topbar/tabLabels.ts");
+
+test("B185 only ambiguous titles and filenames need a qualifier", () => {
+  const tabs = new Map([
+    ["/docs/one.md", {title: "같은 제목"}], ["/docs/two.md", {title: "같은 제목"}],
+    ["/team/notes/a.md", {title: "메모"}], ["/notes/a.md", {title: "메모"}],
+    ["/a.md", {title: "메모"}], ["/etc/a.md", {title: "메모"}],
+    ["/draft/post.md", {}], ["/public/post.md", {}],
+    ["/guide/_index.md", {}], ["/to/index.md", {}], ["/some.md", {title: "요약"}],
+  ]);
+  const compact = () => documentLabels(tabs).map(({ name, detail }) => [name, detail]);
+  assert.deepEqual(compact(), [
+    ["같은 제목", "one.md"], ["같은 제목", "two.md"],
+    ["메모", "team/notes"], ["메모", "/notes"], ["메모", "/"], ["메모", "etc"],
+    ["post.md", "draft"], ["post.md", "public"],
+    ["guide/_index.md", ""], ["to/index.md", ""], ["요약", ""],
+  ]);
+  tabs.delete("/docs/one.md");
+  assert.deepEqual(compact()[0], ["같은 제목", ""]);
+});
+
+test("B185 middle clipping keeps the series number without splitting a glyph", () => {
+  for (const title of ["긴 기술 글 👨‍👧 12편", "서버 운영과 배포 - Part 27", "짧은 제목", "áb́ćd́éf́ǵh́íj́"]) {
+    const [{split}] = documentLabels(new Map([["/post.md", {title}]]));
+    const segments = new Intl.Segmenter().segment(title);
+    assert.ok(split === title.length || segments.containing(split).index === split);
+    if (title.endsWith("12편")) assert.ok(title.slice(split).endsWith("12편"));
+  }
+});
+
+function setTabs(paths) {
+  openTabs.set(new Map(paths.map(path => [path, {}])));
+}
+
+test("B185 open tabs keep saved titles and positions through moves, not closes", () => {
+  setTabs([]);
+  const tab = openDocumentTab("/one/post.md");
+  setTabTitle("/one/post.md", "메모");
+  openDocumentTab("/two/post.md");
+  renameOpenTabs("/one", "/moved");
+  tab.position = { path: 'one/post.md', revision: "hash", scroll: 330, line: 11, top: -5 };
+  assert.equal(openDocumentTab("/moved/post.md"), tab);
+  assert.equal(tab.title, "메모");
+  assert.equal(openDocumentTab("/two/post.md").position, undefined);
+  setTabTitle("/moved/post.md", undefined);
+  assert.equal(tab.title, undefined);
+  closeTabsUnder("/moved");
+  setTabTitle("/moved/post.md", "late response");
+  assert.deepEqual(openDocumentTab("/moved/post.md"), {});
+  setTabs([]);
+});
 
 function fixture(capabilities = {}, sections = []) {
   const calls = [];
@@ -101,7 +153,7 @@ test("B47 root drop, prefix-safe folder moves, revision checks and tab updates",
   assert.equal(childPath("/", "post.md"), "/post.md");
   assert.equal(relocate("/old-two/a.md", "/old", "/new"), "/old-two/a.md");
   relativeFilePath.set("/post.md");
-  openTabs.set(["/post.md", "/notes/part/test.md", "/notes2/other.md"]);
+  setTabs(["/post.md", "/notes/part/test.md", "/notes2/other.md"]);
   const navigationLocks = [];
   const off = relativeFilePath.subscribe(() => navigationLocks.push(get(busy)));
   await tree.move("/post.md", "/notes/post.md");
@@ -116,7 +168,7 @@ test("B47 root drop, prefix-safe folder moves, revision checks and tab updates",
   dirty.set(false);
   await tree.move("/notes", "/renamed");
   assert.ok(calls.some(call => call[0] === "move" && call[2] === "renamed" && call[3] === true));
-  assert.deepEqual(get(openTabs), ["/renamed/post.md", "/renamed/part/test.md", "/notes2/other.md"]);
+  assert.deepEqual([...get(openTabs).keys()], ["/renamed/post.md", "/renamed/part/test.md", "/notes2/other.md"]);
   assert.equal(get(relativeFilePath), "/renamed/post.md");
   await tree.remove("/post.md", false);
   assert.deepEqual(calls.at(-1), ["remove", "post.md", false, "first"]);
@@ -376,14 +428,14 @@ test("B90 selected descendants move once, active article and tabs follow", async
   const { tree, calls } = fixture();
   await tree.refreshList();
   relativeFilePath.set("/notes/part/test.md");
-  openTabs.set(["/notes/part/test.md", "/post.md"]);
+  setTabs(["/notes/part/test.md", "/post.md"]);
   assert.equal(await tree.batch(["/notes/part/test.md", "/post.md", "/notes"], "/dst"), 2);
   assert.deepEqual(calls.filter(x => x[0] === "move"), [
     ["move", "post.md", "dst/post.md", false, "first"],
     ["move", "notes", "dst/notes", true, undefined],
   ]);
   assert.equal(get(relativeFilePath), "/dst/notes/part/test.md");
-  assert.deepEqual(get(openTabs), ["/dst/notes/part/test.md", "/dst/post.md"]);
+  assert.deepEqual([...get(openTabs).keys()], ["/dst/notes/part/test.md", "/dst/post.md"]);
 });
 
 test("B90 refuse conflicts, dirty documents and self drops before changes", async () => {
@@ -404,10 +456,10 @@ test("B90 partial deletion closes only completed tabs and reports the failed pat
   const { tree, api, busy } = fixture();
   await tree.refreshList();
   relativeFilePath.set("/post.md");
-  openTabs.set(["/notes/part/test.md", "/post.md"]);
+  setTabs(["/notes/part/test.md", "/post.md"]);
   api.remove = async path => { if (path === "post.md") throw new Error("changed"); };
   await assert.rejects(tree.batch(["/notes", "/post.md"]), /1\/2.*post.md.*changed/);
-  assert.deepEqual(get(openTabs), ["/post.md"]);
+  assert.deepEqual([...get(openTabs).keys()], ["/post.md"]);
   assert.equal(get(relativeFilePath), "/post.md");
   assert.equal(get(busy), false);
   assert.equal(get(tree.progress), "");

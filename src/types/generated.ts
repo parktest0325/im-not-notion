@@ -465,6 +465,7 @@ export enum PostField {
 }
 
 export interface WorkspaceDocument {
+	title?: string;
 	fields: PostField[];
 	path: string;
 	text: string;
@@ -488,6 +489,7 @@ export interface WorkspaceMatch {
 }
 
 export interface WorkspaceSave {
+	title?: string;
 	revision: string;
 	hidden: boolean;
 	page_url?: string;

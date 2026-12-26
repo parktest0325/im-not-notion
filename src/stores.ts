@@ -1,4 +1,5 @@
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
+import type { ReadingPosition } from './content/readingPosition';
 
 // ---------- 상태 ----------
 export const relativeFilePath = writable<string>("");
@@ -15,20 +16,46 @@ export const isEditingFileName = writable(false);
 export const isEditingContent = writable(false);
 // Set to a file path to trigger rename mode on the matching TreeNode.
 export const renamingPath = writable<string>("");
-// Set to a line number to jump to after loading a file (0 = ignore).
-export const gotoLine = writable<number>(0);
+// B46, B185. A delayed search result may only move its own document.
+export const gotoLine = writable<{ path: string; line: number } | null>(null);
 // 마지막 저장 시각 (상태바 표시용)
 export const lastSavedAt = writable<Date | null>(null);
 // ---------- 탭 ----------
 
-// 열려있는 파일 탭 목록 (relativeFilePath 형식 경로)
-export const openTabs = writable<string[]>([]);
+// B185. Only open documents own a position. A rename reuses the same entry,
+// including when the active document has not yet recorded its final position.
+export interface DocumentTab {
+  title?: string;
+  position?: ReadingPosition;
+}
+export const openTabs = writable(new Map<string, DocumentTab>());
+
+export function openDocumentTab(path: string): DocumentTab {
+  const tabs = get(openTabs);
+  const existing = tabs.get(path);
+  if (existing) return existing;
+  const tab: DocumentTab = {};
+  openTabs.set(new Map([[path, tab], ...tabs]));
+  return tab;
+}
+
+export function setTabTitle(path: string, title?: string) {
+  const tabs = get(openTabs);
+  const tab = tabs.get(path);
+  if (!tab || tab.title === title) return;
+  tab.title = title;
+  openTabs.set(tabs);
+}
+
+export function keepOpenTabs(keep: (path: string) => boolean) {
+  openTabs.update(tabs => new Map([...tabs].filter(([path]) => keep(path))));
+}
 
 /** 파일/폴더 이름변경·이동 시 탭 경로 갱신 (폴더면 하위 탭도 prefix 치환) */
 export function renameOpenTabs(oldPath: string, newPath: string) {
   const moved = (path: string) => path === oldPath || path.startsWith(oldPath + "/")
     ? newPath + path.slice(oldPath.length) : path;
-  openTabs.update(tabs => [...new Set(tabs.map(moved))]);
+  openTabs.update(tabs => new Map([...tabs].map(([path, tab]) => [moved(path), tab])));
   // B47. A recently closed tab must also reopen under the new path.
   for (let i = 0; i < closedTabHistory.length; i++) closedTabHistory[i] = moved(closedTabHistory[i]);
 }
@@ -36,7 +63,7 @@ export function renameOpenTabs(oldPath: string, newPath: string) {
 /** 삭제된 파일/폴더의 탭 제거 (복원 히스토리에는 넣지 않음 — 파일이 사라졌으므로) */
 export function closeTabsUnder(path: string) {
   const keep = (t: string) => t !== path && !t.startsWith(path + "/");
-  openTabs.update(tabs => tabs.filter(keep));
+  keepOpenTabs(keep);
   for (let i = closedTabHistory.length - 1; i >= 0; i--) {
     if (!keep(closedTabHistory[i])) closedTabHistory.splice(i, 1);
   }

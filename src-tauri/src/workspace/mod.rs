@@ -89,6 +89,8 @@ pub struct WorkspaceEntry {
 #[typeshare]
 #[derive(Serialize, Debug)]
 pub struct WorkspaceDocument {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
     pub fields: Vec<PostField>,
     pub path: String,
     pub text: String,
@@ -96,6 +98,51 @@ pub struct WorkspaceDocument {
     pub hidden: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_url: Option<String>,
+}
+
+// B185. Tab titles come from the exact snapshot already opened or saved.
+// The directory listing and the remote agent never need to return post titles.
+fn document_title(profile: WorkspaceProfile, text: &str) -> Option<String> {
+    let fields = frontmatter::parse(text);
+    let raw = fields
+        .as_ref()
+        .and_then(|v| v.get("title")?.as_str())
+        .or_else(|| {
+            // A new plain Markdown document starts with "# title", without a header.
+            if profile != WorkspaceProfile::Markdown {
+                return None;
+            }
+            let line = text
+                .trim_start_matches('\u{feff}')
+                .trim_start()
+                .lines()
+                .next()?;
+            line.strip_prefix("# ").or_else(|| line.strip_prefix("#\t"))
+        })?;
+    let title = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!title.is_empty()).then_some(title)
+}
+
+#[test]
+fn b185_titles_are_optional_and_do_not_scan_the_body_for_metadata() {
+    use WorkspaceProfile::*;
+    for (profile, text, expected) in [
+        (
+            Innk,
+            "\u{feff}---\r\ntitle: '한글: 저장'\r\n---\r\n",
+            Some("한글: 저장"),
+        ),
+        (Hugo, "+++\ntitle = '글 제목'\n+++\n", Some("글 제목")),
+        (Hugo, "{\"title\":\"Part 2\"}\ntext", Some("Part 2")),
+        (Hugo, "---\ntitle: |\n  새\n  글\n---\n", Some("새 글")),
+        (Markdown, "\n# 메모\n\n## 내용", Some("메모")),
+        (Markdown, "본문\n# 본문 속 제목", None),
+        (Innk, "---\ntitle: '  '\n---\n# 본문", None),
+        (Innk, "---\ntitle: [1, 2]\n---\n", None),
+        (Hugo, "+++\ntitle = 'unclosed'\n", None),
+    ] {
+        assert_eq!(document_title(profile, text).as_deref(), expected);
+    }
 }
 
 pub struct Workspace {
@@ -196,6 +243,7 @@ impl Workspace {
             .unwrap_or(source)
             .trim_start_matches('/');
         WorkspaceDocument {
+            title: document_title(self.info.profile, &text),
             fields: self.engine.fields(path),
             path: path.into(),
             hidden: published != path

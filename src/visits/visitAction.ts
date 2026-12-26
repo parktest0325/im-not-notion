@@ -29,7 +29,7 @@ export function createVisitAction() {
       if (version !== request || get(busy)) return;
       tabs.select(null);
       selectedCursor.set(tree.cursorFor(path));
-      gotoLine.set(0);
+      gotoLine.set(null);
       // Match the explorer's unsaved-change prompt, including an already-open tab.
       relativeFilePath.set(path);
       tree.reveal(path);

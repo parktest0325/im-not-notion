@@ -504,7 +504,7 @@ def check_find_and_images(ui, folder):
     ui.button("저장").click()
     expect(preview).to_be_visible()
     assert file.read_bytes() == re.sub(rb"\balpha\b", "교체".encode(), original, flags=re.I)
-    ui.button("figure.md 탭 닫기").click()
+    ui.button("그림 탭 닫기").click()
     expect(ui.selected).to_have_attribute("title", "/entry.md")
 
 
@@ -670,7 +670,7 @@ def check_code_fences(ui, folder):
     ui.button("저장").click()
     expect(preview).to_be_visible()
     assert file.read_bytes() == original.replace(b"const n = 180;", b"const n = 180; // changed")
-    ui.button("fences.md 탭 닫기").click()
+    ui.button("코드 탭 닫기").click()
     expect(ui.selected).to_have_attribute("title", "/entry.md")
     page.set_viewport_size(viewport)
 
