@@ -17,6 +17,8 @@ pub struct LocalFolder {
     // B180. Local folders do not require a site-side settings file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub explorer_sections: Vec<super::cms_config::ExplorerSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explorer_root: Option<super::cms_config::ExplorerRoot>,
 }
 
 // Existing entries without a local folder retain their SSH settings.

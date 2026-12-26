@@ -24,6 +24,36 @@ pub async fn inspect_site(entry: ServerEntry) -> Response<config_service::previe
     background(move || config_service::preview::inspect(entry)).await
 }
 
+// B186. The preview session is independent of the workspace holding unsaved edits.
+#[command]
+pub async fn inspect_explorer(
+    root: String,
+    config: String,
+    token: Option<String>,
+) -> Response<crate::services::workspace_service::ExplorerSource> {
+    background(move || crate::services::workspace_service::inspect_explorer(root, config, token))
+        .await
+}
+
+#[command]
+pub fn validate_explorer(
+    sections: Vec<crate::types::config::cms_config::ExplorerSection>,
+    root: Option<crate::types::config::cms_config::ExplorerRoot>,
+    hugo_hidden: Option<String>,
+) -> Result<(), InvokeError> {
+    use crate::types::config::cms_config::{validate_layout, CmsConfig};
+    let Some(hidden) = hugo_hidden else {
+        return validate_layout(&sections, root.as_ref()).into_invoke_err();
+    };
+    let mut cms = CmsConfig {
+        explorer_sections: sections,
+        explorer_root: root,
+        ..Default::default()
+    };
+    cms.hugo_config.hidden_path = hidden.trim().to_owned();
+    cms.validate_explorer().into_invoke_err()
+}
+
 #[command]
 pub async fn close_site_preview(token: String) -> Response<()> {
     background(move || {

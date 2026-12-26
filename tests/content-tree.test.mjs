@@ -15,6 +15,7 @@ const { createContentTree, pathsWithParents, filterTree, childPath, relocate } =
   await vite.ssrLoadModule("/src/workspace/contentTree.ts");
 const { relativeFilePath, selectedCursor, openTabs, openDocumentTab, setTabTitle, renameOpenTabs, closeTabsUnder, pushClosedTab, popClosedTab, clearClosedTabs } = await vite.ssrLoadModule("/src/stores.ts");
 
+const { folderSections, hugoSections, hugoPaths, splitLayout } = await vite.ssrLoadModule("/src/workspace/explorerSections.ts");
 const { documentLabels } = await vite.ssrLoadModule("/src/topbar/tabLabels.ts");
 
 test("B185 only ambiguous titles and filenames need a qualifier", () => {
@@ -67,7 +68,7 @@ test("B185 open tabs keep saved titles and positions through moves, not closes",
   setTabs([]);
 });
 
-function fixture(capabilities = {}, sections = []) {
+function fixture(capabilities = {}, sections = [], root) {
   const calls = [];
   const files = new Map([["", ["notes", "post.md"]], ["notes", ["part"]], ["notes/part", ["test.md"]]]);
   const api = {
@@ -86,7 +87,7 @@ function fixture(capabilities = {}, sections = []) {
   const current = writable({path:"post.md", revision:"first", text:"", hidden:false});
   const busy = writable(false);
   const dirty = writable(false);
-  const tree = createContentTree({capabilities, remote:false}, api, current, busy, dirty, sections);
+  const tree = createContentTree({capabilities, remote:false}, api, current, busy, dirty, sections, root);
   return {tree, api, current, busy, dirty, calls};
 }
 
@@ -463,6 +464,63 @@ test("B90 partial deletion closes only completed tabs and reports the failed pat
   assert.equal(get(relativeFilePath), "/post.md");
   assert.equal(get(busy), false);
   assert.equal(get(tree.progress), "");
+});
+
+test("B186 the settings and the tree import the same initial layout only once", () => {
+  const content_sections = [
+    { id:"blog", folder:"", label:"글" },
+    { id:"notes", folder:"notes", label:"연구" },
+  ];
+  const archive = {folder:"archive",label:"자료"};
+  const root = {folder:".",label:"글"};
+  const edited = {folder:"notes", label:"Lab"};
+  assert.deepEqual(folderSections({content_sections}, [archive, edited]), [root, edited, archive]);
+  assert.deepEqual(folderSections({content_dir:"articles"}, [archive]),
+    [{folder:".", label:"articles"}, archive]);
+  const explicit = [archive, {...root,label:"기록"}];
+  const stored = splitLayout(explicit, false);
+  assert.deepEqual(stored, { sections: [archive], root: {label:"기록",position:1} });
+  assert.deepEqual(folderSections({content_sections}, stored.sections, stored.root), explicit);
+  assert.deepEqual(folderSections({content_sections}, [], {label:"글", position:2}), [root]);
+  assert.throws(() => splitLayout([archive], false), /기본 글 폴더/);
+  const paths = ["blog","projects"];
+  const old = hugoSections(paths, [archive]);
+  assert.deepEqual(old.map(r => r.folder), [...paths, "archive"]);
+  const reordered = [archive, old[1], {...old[0], label:"별칭"}];
+  assert.deepEqual(hugoSections(paths, reordered), reordered);
+  assert.deepEqual(hugoPaths(paths, reordered, false), ["projects","blog"]);
+  assert.deepEqual(hugoPaths(paths, reordered.slice(0,2), false), ["projects"]);
+  assert.deepEqual(hugoPaths([], [{folder:"blog/part"}, ...reordered], true), ["archive","projects","blog"]);
+});
+
+test("B186 removing a public section from the view keeps the folder, path and engine rules", async () => {
+  const capabilities = {content_sections:[
+    {id:"blog", folder:"", label:"공개 글"}, {id:"notes", folder:"notes", label:"기록"}
+  ]};
+  const {tree, calls} = fixture(capabilities, [
+    {folder:"notes/part",label:"Part"}
+  ], {position:1,label:"다른 글"});
+  await tree.refreshList();
+  const nodes = () => get(tree.directoryStructure);
+  assert.deepEqual(nodes().map(root => [root.name, tree.label(root.name)]),
+    [["notes/part","Part"],["","다른 글"]]);
+  assert.deepEqual(calls, [["list",""]]);
+  await tree.showSection("notes/part");
+  assert.deepEqual(nodes()[0].children.map(x => x.name), ["test.md"]);
+  assert.deepEqual(nodes()[1].children.map(x => x.name), ["notes","post.md"]);
+  assert.deepEqual(nodes()[1].children[0].children, []);
+  assert.equal(tree.sectionOf("/notes"), "");
+  assert.equal(tree.sectionOf("/notes/part/test.md"), "notes/part");
+  assert.equal(tree.inBlog("/notes/part/test.md"), false);
+  await assert.rejects(tree.move("/notes/part/test.md", "/test.md"), /같은 콘텐츠 영역/);
+  tree.dispose();
+  const single = fixture(capabilities,[],{position:0,label:"전부"}).tree;
+  await single.refreshList(true, true);
+  assert.equal(get(single.directoryStructure).length, 1);
+  assert.equal(get(single.directoryStructure)[0].children[0].children[0].children[0].name,"test.md");
+  assert.equal(single.sectionOf("/notes/part/test.md"), "");
+  assert.equal(single.label(""),"전부");
+  single.dispose();
 });
 
 test("B180 nested explorer sections have real paths and never alter publication or duplicate rows", async () => {

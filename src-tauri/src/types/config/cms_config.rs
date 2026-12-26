@@ -9,14 +9,37 @@ pub struct ExplorerSection {
     pub label: String,
 }
 
-pub fn validate_sections(sections: &[ExplorerSection]) -> anyhow::Result<()> {
+// B186. The content root is a view, never a literal path. Older INN readers
+// can still use every folder in explorer_sections and ignore this preference.
+#[typeshare]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ExplorerRoot {
+    pub label: String,
+    pub position: u32,
+}
+
+fn valid_label(label: &str) -> bool {
+    !label.is_empty() && label.trim() == label && !label.chars().any(char::is_control)
+}
+
+pub fn validate_layout(
+    sections: &[ExplorerSection],
+    root: Option<&ExplorerRoot>,
+) -> anyhow::Result<()> {
+    if let Some(root) = root {
+        anyhow::ensure!(
+            valid_label(&root.label),
+            "기본 글 폴더의 이름을 확인하세요."
+        );
+    }
+    validate_sections(sections)
+}
+
+fn validate_sections(sections: &[ExplorerSection]) -> anyhow::Result<()> {
     use anyhow::ensure;
     let mut folders = std::collections::HashSet::new();
     for ExplorerSection { folder, label } in sections {
-        ensure!(
-            !label.is_empty() && label.trim() == label && !label.chars().any(char::is_control),
-            "탐색기 섹션 이름을 확인하세요."
-        );
+        ensure!(valid_label(label), "탐색기 섹션 이름을 확인하세요.");
         ensure!(
             folder.split('/').all(|part| !part.is_empty()
                 && part.trim() == part
@@ -151,21 +174,42 @@ pub struct CmsConfig {
     pub restart_service: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub explorer_sections: Vec<ExplorerSection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explorer_root: Option<ExplorerRoot>,
     pub hugo_config: HugoConfig,
     pub innk_config: InnkConfig,
 }
 
 impl CmsConfig {
     pub fn validate_explorer(&self) -> anyhow::Result<()> {
-        validate_sections(&self.explorer_sections)?;
-        let hidden = self.hugo_config.hidden_path.trim_matches('/');
-        if self.engine == SiteEngine::Hugo && !hidden.is_empty() {
-            for item in &self.explorer_sections {
-                let path = &item.folder;
+        validate_layout(&self.explorer_sections, self.explorer_root.as_ref())?;
+        if self.engine == SiteEngine::Hugo {
+            // B186. A registered Hugo root would enumerate the hidden tree.
+            anyhow::ensure!(
+                self.explorer_root.is_none(),
+                "SSH Hugo는 글 폴더 아래의 섹션 경로를 입력하세요."
+            );
+            let hidden = self
+                .hugo_config
+                .hidden_path
+                .trim_matches('/')
+                .to_lowercase();
+            let paths = self
+                .explorer_sections
+                .iter()
+                .map(|s| &s.folder)
+                .chain(&self.hugo_config.content_paths);
+            for folder in paths {
+                let path = folder.to_lowercase();
                 anyhow::ensure!(
-                    path != hidden
-                        && !path.starts_with(&format!("{hidden}/"))
-                        && !hidden.starts_with(&format!("{path}/")),
+                    path != ".",
+                    "SSH Hugo는 글 폴더 아래의 섹션 경로를 입력하세요."
+                );
+                anyhow::ensure!(
+                    hidden.is_empty()
+                        || (path != hidden
+                            && !path.starts_with(&format!("{hidden}/"))
+                            && !hidden.starts_with(&format!("{path}/"))),
                     "Hugo 숨김 경로와 탐색기 섹션이 겹칩니다."
                 );
             }
@@ -205,6 +249,38 @@ mod tests {
             assert!(validate_sections(&[section(folder)]).is_err(), "{folder}");
         }
         assert!(validate_sections(&[section("Archive"), section("archive")]).is_err());
+    }
+
+    #[test]
+    fn b186_root_is_a_view_and_cannot_open_the_registered_hugo_hidden_tree() {
+        let row = |path: &str| ExplorerSection {
+            folder: path.into(),
+            label: "자료".into(),
+        };
+        let mut root = ExplorerRoot {
+            label: "블로그".into(),
+            position: 1,
+        };
+        assert!(validate_layout(&[row("notes/git")], Some(&root)).is_ok());
+        root.label = " ".into();
+        assert!(validate_layout(&[], Some(&root)).is_err());
+        for path in [".", "./", "./notes", "a/./b", "a/.", "..", ".private"] {
+            assert!(validate_sections(&[row(path)]).is_err());
+        }
+        let mut cms = CmsConfig::default();
+        cms.hugo_config.hidden_path = "secret/hidden".into();
+        for path in [".", "Secret", "secret/hidden", "Secret/Hidden/page"] {
+            cms.explorer_sections = vec![row(path)];
+            assert!(cms.validate_explorer().is_err());
+        }
+        cms.explorer_sections = vec![row("resources")];
+        cms.explorer_root = Some(ExplorerRoot {
+            label: "글".into(),
+            position: 0,
+        });
+        assert!(cms.validate_explorer().is_err());
+        cms.engine = SiteEngine::Innk;
+        assert!(cms.validate_explorer().is_ok());
     }
 
     // CMS-01. 예전 서버에 다시 접속해도 선택한 섹션과 숨김 폴더를 유지한다.

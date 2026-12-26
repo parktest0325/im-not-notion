@@ -50,6 +50,17 @@ pub fn close(token: &str) {
     }
 }
 
+// B186. Only the current settings dialog may read its own site's layout.
+pub(crate) fn session_for(token: &str) -> Result<Session> {
+    EDITING
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .filter(|preview| preview.token == token)
+        .map(|preview| preview.session.clone())
+        .context("사이트 설정을 다시 열어 주세요.")
+}
+
 pub fn connection() -> Result<(Session, crate::types::config::CmsConfig)> {
     let editing = EDITING.lock().unwrap_or_else(|p| p.into_inner());
     let preview = editing

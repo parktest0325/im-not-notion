@@ -25,8 +25,10 @@ def register_site(ui, *, name, engine, host, port, user, password, directory, ro
         for label, value in (("사이트 주소", url), ("서버 실행 폴더", root), ("Hugo 실행 파일", root + "/hugo"),
                              ("이미지 폴더", "static"), ("숨김 폴더", "unlisted")):
             ui.field(label).fill(value)
-        ui.field("글 폴더").fill("blog")
-        ui.field("글 폴더").blur()
+        # B186. A new Hugo site uses the same section editor as other connections.
+        ui.button("섹션 추가").click()
+        ui.field("섹션 경로 1").fill("blog")
+        ui.field("섹션 이름 1").fill("블로그")
     if agent:
         ui.page.get_by_role("checkbox", name="inn-agent로 변경분 저장 및 검색").check()
     ui.button("저장 후 연결").click()

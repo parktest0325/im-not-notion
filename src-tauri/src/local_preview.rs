@@ -35,6 +35,8 @@ pub struct Site {
     // B180. Sample sections seed the ordinary local site preferences on first use.
     #[serde(default)]
     explorer_sections: Vec<crate::types::config::cms_config::ExplorerSection>,
+    #[serde(default)]
+    explorer_root: Option<crate::types::config::cms_config::ExplorerRoot>,
 }
 
 #[derive(Deserialize)]
@@ -52,7 +54,10 @@ impl Manifest {
         ensure!(!manifest.sites.is_empty(), "등록된 테스트 서버가 없습니다.");
         let (mut ids, mut ports, mut roots) = (HashSet::new(), HashSet::new(), HashSet::new());
         for site in &manifest.sites {
-            crate::types::config::cms_config::validate_sections(&site.explorer_sections)?;
+            crate::types::config::cms_config::validate_layout(
+                &site.explorer_sections,
+                site.explorer_root.as_ref(),
+            )?;
             ensure!(
                 !site.id.trim().is_empty() && !site.name.trim().is_empty() && ids.insert(&site.id),
                 "테스트 서버 이름과 고유 ID를 확인하세요."
@@ -85,6 +90,7 @@ impl Manifest {
                     config: site.config,
                     port: Some(site.port),
                     explorer_sections: site.explorer_sections,
+                    explorer_root: site.explorer_root,
                     ..LocalFolder::default()
                 }),
                 ..ServerEntry::default()
@@ -201,7 +207,8 @@ mod tests {
         let file = temp.path().join("INN.local.json");
         let sample = SITES.replace(
             r#""config":"hugo.toml""#,
-            r#""config":"hugo.toml","explorer_sections":[{"folder":"archive","label":"아카이브"}]"#,
+            // B186. A customized root, including its order, is also a local preference.
+            r#""config":"hugo.toml","explorer_root":{"label":"문서","position":1},"explorer_sections":[{"folder":"archive","label":"아카이브"}]"#,
         );
         fs::write(&file, &sample)?;
         let client = Manifest::load(&file)?.into_client();
@@ -209,6 +216,15 @@ mod tests {
             client.servers[0].local.as_ref().unwrap().explorer_sections[0].label,
             "아카이브"
         );
+        let root = client.servers[0]
+            .local
+            .as_ref()
+            .unwrap()
+            .explorer_root
+            .as_ref()
+            .unwrap();
+        assert_eq!(root.label, "문서");
+        assert_eq!(root.position, 1);
         assert!(client.servers[1]
             .local
             .as_ref()

@@ -5,20 +5,24 @@ import { serverTools } from "./serverTools";
 import { createToolTabs } from "./toolTabs";
 import { relativeFilePath, setTabTitle } from "../stores";
 import { createContentTree } from "./contentTree";
+import { hugoSections } from "./explorerSections";
 import type { Rule } from "../activity/filters";
 import type { WorkspaceDocument, OpenedWorkspace } from "../types/generated";
 
 const key = Symbol("workspace");
 
 // CMS-04. A tab, a save result, a pending upload and a tree all belong to one opened site.
-export function provideSession({ site, plugin_local_path, explorer_sections }: OpenedWorkspace) {
+export function provideSession(opened: OpenedWorkspace) {
+  const { site, plugin_local_path, explorer_sections, explorer_root, registered_paths } = opened;
   const busy = writable(false);
   const dirty = writable(false);
   const api = workspaceApi(site);
   const current = writable<WorkspaceDocument | null>(null);
   // B185. Pending edits never change the title until the write succeeds.
   onDestroy(current.subscribe(doc => { if (doc) setTabTitle("/" + doc.path, doc.title); }));
-  const tree = createContentTree(site, api, current, busy, dirty, explorer_sections);
+  // B186. Overlapping Hugo roots are scanned once but remain separate views.
+  const rows = registered_paths ? hugoSections(registered_paths, explorer_sections) : explorer_sections;
+  const tree = createContentTree(site, api, current, busy, dirty, rows, explorer_root);
   onDestroy(() => tree.dispose());
   const tabs = createToolTabs();
   onDestroy(relativeFilePath.subscribe(path => { if (path) tabs.select(null); }));

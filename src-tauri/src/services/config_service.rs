@@ -101,7 +101,10 @@ fn update_entries(mut config: AppConfig, mut servers: Vec<ServerEntry>) -> Resul
     for entry in &mut servers {
         if let Some(folder) = &entry.local {
             ensure!(!folder.root.trim().is_empty(), "폴더를 선택하세요.");
-            crate::types::config::cms_config::validate_sections(&folder.explorer_sections)?;
+            crate::types::config::cms_config::validate_layout(
+                &folder.explorer_sections,
+                folder.explorer_root.as_ref(),
+            )?;
             ensure!(folder.port != Some(0), "미리보기 포트를 확인하세요.");
             entry.ssh_config = Default::default();
             entry.remote_site_dir = None;
@@ -207,6 +210,8 @@ pub fn save_site(server_id: &str, site: ServerConfig) -> Result<AppConfig> {
     let sftp = get_sftp_session()?;
     let dir = site_directory(&sftp, &config)?;
     let mut cms = site.cms_config;
+    // B186. Reject invalid layout edits before considering a Hugo hidden-folder move.
+    cms.validate_explorer()?;
     cms.restart_service = cms.restart_service.trim().to_owned();
     super::server_service::validate_unit(&cms.restart_service)?;
     match cms.engine {
@@ -214,7 +219,15 @@ pub fn save_site(server_id: &str, site: ServerConfig) -> Result<AppConfig> {
         SiteEngine::Hugo => {
             let hugo = &mut cms.hugo_config;
             ensure!(!hugo.base_path.trim().is_empty(), "Hugo 폴더를 설정하세요.");
-            hugo.hidden_path = set_hidden_path(hugo.hidden_path.trim(), &hugo.base_path)?;
+            // B186. Saving a view alone must not create, lowercase or move
+            // the hidden directory of an existing Hugo installation.
+            let old = &config.cms_config.hugo_config;
+            if config.cms_config.engine != SiteEngine::Hugo
+                || old.base_path != hugo.base_path
+                || old.hidden_path != hugo.hidden_path
+            {
+                hugo.hidden_path = set_hidden_path(hugo.hidden_path.trim(), &hugo.base_path)?;
+            }
         }
         SiteEngine::Innk => {
             crate::services::workspace_service::open_innk(&cms.innk_config, false)?;
@@ -266,11 +279,14 @@ pub fn get_download_path() -> String {
 pub fn get_hugo_config() -> Result<HugoConfig> {
     let cms = get_app_config()?.cms_config;
     let mut hugo = cms.hugo()?.clone();
-    // B180. Existing Hugo roots remain available. Explicit additional paths can
-    // be used on older servers without rewriting their content_paths.
+    // B180/B186. Coalesce nested paths in both old and new settings. This is
+    // the scope of the file tree, independent of the plugin's registered paths.
     cms.validate_explorer()?;
-    for section in &cms.explorer_sections {
-        let folder = &section.folder;
+    let existing = std::mem::take(&mut hugo.content_paths);
+    for folder in existing
+        .iter()
+        .chain(cms.explorer_sections.iter().map(|s| &s.folder))
+    {
         // The widest requested ancestor is sufficient even if a nested row
         // was placed above it. Never enumerate a directory twice.
         if hugo

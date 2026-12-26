@@ -2,8 +2,9 @@ import { header, protection, publicationOf } from "./frontmatter";
 // B46/B47, CMS-13/14. One sidebar and one set of actions for each opened connection.
 import { get, writable, type Writable } from "svelte/store";
 import { addToast, isConnected, keepOpenTabs, closeTabsUnder, relativeFilePath, renameOpenTabs, selectedCursor } from "../stores";
-import { NodeType, PostLock, type ExplorerSection, type FileSystemNode, type WorkspaceDocument, type WorkspaceInfo, type WorkspaceMatch } from "../types/generated";
+import { NodeType, PostLock, type ExplorerRoot, type ExplorerSection, type FileSystemNode, type WorkspaceDocument, type WorkspaceInfo, type WorkspaceMatch } from "../types/generated";
 import { describe, relative, type WorkspaceApi } from "./api";
+import { folderSections, hugoSections, ROOT_VIEW } from "./explorerSections";
 
 export type SearchMatch = WorkspaceMatch;
 export const childPath = (parent: string, name: string) => (parent === "/" ? "" : parent) + "/" + name;
@@ -55,7 +56,7 @@ export function pathsWithParents(matches: SearchMatch[]) {
 
 export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   current: Writable<WorkspaceDocument | null>, busy: Writable<boolean>, dirty: Writable<boolean>,
-  explorer: ExplorerSection[] = []) {
+  explorer: ExplorerSection[] = [], explorerRoot?: ExplorerRoot) {
   const directoryStructure = writable<FileSystemNode[]>([]);
   const expanded = writable(new Set<string>());
   const loading = writable(false);
@@ -68,11 +69,13 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   const published = site.capabilities.content_sections ?? [];
   const publicRoots = new Set(published.map(item => item.folder));
   const inBlog = (path: string) => !publicRoots.has(relative(path).split("/", 1)[0]);
-  const grouped = published.length > 0 || explorer.length > 0;
+  // B186. Use the same ordered list as the settings editor. Public roots
+  // still govern the engine's URL and move rules, even as ordinary folders.
   const rootName = site.content_dir || "Markdown";
-  const labels = new Map(published.map(item => [item.folder, item.label]));
-  if (!labels.size && !hasSectionIndex) labels.set("", rootName);
-  for (const item of explorer) labels.set(item.folder, item.label);
+  const views = hasSectionIndex ? explorer
+    : folderSections({ content_dir: site.content_dir, content_sections: published }, explorer, explorerRoot);
+  const grouped = views.length > 1 || (hasSectionIndex && views.some(item => item.folder.includes("/")));
+  const labels = new Map(views.map(item => [item.folder === ROOT_VIEW ? "" : item.folder, item.label]));
   const owner = (folders: Set<string>, path: string) => {
     for (let p = "/" + relative(path); p !== "/"; p = parentPath(p)) {
       if (folders.has(relative(p))) return relative(p);
@@ -81,7 +84,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   };
   const viewRoots = new Set(labels.keys());
   const ancestors = new Set<string>();
-  for (const {folder} of explorer) {
+  for (const folder of viewRoots) {
     for (let dir = parentPath("/" + folder); dir !== "/"; dir = parentPath(dir)) ancestors.add(dir);
   }
   const sectionOf = (path: string) => owner(viewRoots, path)
@@ -89,7 +92,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   const label = (folder: string) => labels.get(folder) ?? (folder || rootName);
   const createLabel = (folder: string) => grouped && folder ? "새 " + label(folder) : "새 글";
   function protectRoots(sources: string[]) {
-    if (sources.some(path => explorer.some(({folder}) => below("/" + folder, path))))
+    if (sources.some(path => views.some(({folder}) => folder !== ROOT_VIEW && below("/" + folder, path))))
       throw new Error("이 폴더에는 탐색기 섹션이 있습니다. 사이트 설정에서 섹션을 먼저 제거하세요.");
   }
   function checkMove(sources: string[], destination: string) {
@@ -114,17 +117,11 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
       }
       return result;
     }
-    const order = new Set<string>();
-    if (hasSectionIndex) {
-      for (const node of nodes) {
-        if (!viewRoots.has(node.name)) order.add(node.name);
-      }
-      split(nodes, "/");
-    } else {
-      for (const folder of labels.keys()) order.add(folder);
-      folders.set("", split(nodes, "/"));
-    }
-    for (const item of explorer) order.add(item.folder);
+    const rest = split(nodes, "/");
+    if (!hasSectionIndex) folders.set("", rest);
+    const order = hasSectionIndex
+      ? hugoSections(nodes.map(node => node.name), views).map(item => item.folder)
+      : labels.keys();
     return Array.from(order, name => ({
       name, type_: NodeType.Directory, is_hidden: false, is_draft: false,
       children: folders.get(name) ?? [],

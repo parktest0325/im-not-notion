@@ -14,12 +14,18 @@ export interface ExplorerSection {
 	label: string;
 }
 
+export interface ExplorerRoot {
+	label: string;
+	position: number;
+}
+
 export interface LocalFolder {
 	root: string;
 	config?: string;
 	port?: number;
 	shortcuts?: Record<string, string[]>;
 	explorer_sections?: ExplorerSection[];
+	explorer_root?: ExplorerRoot;
 }
 
 export interface ServerEntry {
@@ -54,6 +60,7 @@ export interface CmsConfig {
 	use_agent: boolean;
 	restart_service: string;
 	explorer_sections?: ExplorerSection[];
+	explorer_root?: ExplorerRoot;
 	hugo_config: HugoConfig;
 	innk_config: InnkConfig;
 }
@@ -183,6 +190,8 @@ export interface OpenedWorkspace {
 	shortcuts: Record<string, string[]>;
 	plugin_local_path: string;
 	explorer_sections: ExplorerSection[];
+	explorer_root?: ExplorerRoot;
+	registered_paths?: string[];
 }
 
 export type Trigger = 

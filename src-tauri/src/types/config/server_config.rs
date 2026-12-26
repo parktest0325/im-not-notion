@@ -58,6 +58,12 @@ impl ServerConfig {
         if !sections.is_empty() || cms.get("explorer_sections").is_some() {
             cms["explorer_sections"] = serde_json::to_value(sections)?;
         }
+        // B186. Remove this marker on a switch to registered Hugo.
+        if let Some(root) = &self.cms_config.explorer_root {
+            cms["explorer_root"] = serde_json::to_value(root)?;
+        } else if let Some(object) = cms.as_object_mut() {
+            object.remove("explorer_root");
+        }
         let (name, fields) = match self.cms_config.engine {
             SiteEngine::Innk => (
                 "innk_config",
@@ -126,6 +132,39 @@ mod tests {
             json!(["posts"])
         );
         assert_eq!(saved["other"], 1);
+        Ok(())
+    }
+
+    #[test]
+    fn b186_layout_roundtrip_keeps_real_paths_and_old_site_fields() -> Result<()> {
+        let old = r#"{"other":42,"cms_config":{"engine":"innk","innk_config":{"base_path":"/site","extra":true},"explorer_sections":[{"folder":"archive","label":"자료"}]}}"#;
+        let mut config: ServerConfig = serde_json::from_str(old)?;
+        config.cms_config.explorer_root = Some(serde_json::from_value(
+            json!({"position":1,"label":"기록"}),
+        )?);
+        let saved = config.encode(Some(old))?;
+        let copy: ServerConfig = serde_json::from_str(&saved)?;
+        assert_eq!(
+            copy.cms_config.explorer_root,
+            config.cms_config.explorer_root
+        );
+        assert_eq!(
+            copy.cms_config.explorer_sections,
+            config.cms_config.explorer_sections
+        );
+        let data: Value = serde_json::from_str(&saved)?;
+        assert_eq!(data["other"], 42);
+        assert_eq!(data["cms_config"]["innk_config"]["extra"], true);
+        config.cms_config.explorer_sections.clear();
+        config.cms_config.explorer_root.as_mut().unwrap().position = 0;
+        let single = config.encode(Some(&saved))?;
+        let data: Value = serde_json::from_str(&single)?;
+        assert_eq!(data["cms_config"]["explorer_sections"], json!([]));
+        assert_eq!(data["cms_config"]["explorer_root"]["label"], "기록");
+        config.cms_config.explorer_root = None;
+        config.cms_config.engine = SiteEngine::Hugo;
+        let switched: Value = serde_json::from_str(&config.encode(Some(&single))?)?;
+        assert!(switched["cms_config"].get("explorer_root").is_none());
         Ok(())
     }
 

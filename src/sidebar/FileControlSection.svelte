@@ -667,7 +667,6 @@
         padding:4px 0;
         background:transparent;
         border:0;
-        text-transform:uppercase;
         letter-spacing:.02em;
     }
     .section-toggle :global(svg) { flex:none; }

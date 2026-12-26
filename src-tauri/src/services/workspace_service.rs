@@ -2,7 +2,7 @@
 use super::{config_service, ssh_service::workspace_session};
 use crate::local_preview::resolve_folder;
 use crate::types::config::{
-    cms_config::{validate_sections, ExplorerSection, InnkConfig, SiteEngine},
+    cms_config::{validate_layout, ExplorerRoot, ExplorerSection, InnkConfig, SiteEngine},
     AppConfig,
 };
 use anyhow::{ensure, Context, Result};
@@ -49,6 +49,11 @@ pub struct OpenedWorkspace {
     pub plugin_local_path: String,
     // B180. This is an explorer view and never a public section definition.
     pub explorer_sections: Vec<ExplorerSection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub explorer_root: Option<ExplorerRoot>,
+    // B186. Retain every legacy view even when SFTP enumerates just its parent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub registered_paths: Vec<String>,
 }
 
 // B46. Retain the single-round-trip search for existing Hugo servers. Some
@@ -68,10 +73,51 @@ pub fn search(
 }
 
 pub fn open_innk(site: &InnkConfig, use_agent: bool) -> Result<Workspace> {
+    innk_with(workspace_session()?, site, use_agent)
+}
+
+fn innk_with(session: ssh2::Session, site: &InnkConfig, use_agent: bool) -> Result<Workspace> {
     let path = site.config_path.trim();
     let config = (!path.is_empty()).then_some(path);
-    let store = Store::ssh(workspace_session()?, site.base_path.trim(), use_agent)?;
+    let store = Store::ssh(session, site.base_path.trim(), use_agent)?;
     Workspace::open(store, WorkspaceProfile::Innk, config)
+}
+
+fn discover_folder(root: &std::path::Path, config: &str) -> Result<Workspace> {
+    let path = config.trim();
+    Workspace::discover(Store::local(root)?, (!path.is_empty()).then_some(path))
+}
+
+// B186. Reuse the engine's layout resolver without activating the site,
+// running a helper, walking content or returning any raw TOML or credentials.
+#[derive(Serialize)]
+pub struct ExplorerSource {
+    content_dir: String,
+    content_sections: Vec<im_not_notion::workspace::ContentSection>,
+}
+
+pub fn inspect_explorer(
+    root: String,
+    config: String,
+    token: Option<String>,
+) -> Result<ExplorerSource> {
+    let workspace = if let Some(token) = token {
+        let site = InnkConfig {
+            base_path: root,
+            config_path: config,
+        };
+        innk_with(config_service::preview::session_for(&token)?, &site, false)?
+    } else {
+        discover_folder(&resolve_folder(&root)?, &config)?
+    };
+    Ok(ExplorerSource {
+        content_dir: workspace.info.content_dir,
+        content_sections: workspace
+            .info
+            .capabilities
+            .content_sections
+            .unwrap_or_default(),
+    })
 }
 
 // CMS-12, B45. All site types use one ID and are remembered only after opening.
@@ -85,9 +131,7 @@ pub fn open_server(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
     let result = if let Some(local) = &entry.local {
         config_service::disconnect();
         let root = resolve_folder(&local.root)?;
-        let path = local.config.trim();
-        let mut workspace =
-            Workspace::discover(Store::local(&root)?, (!path.is_empty()).then_some(path))?;
+        let mut workspace = discover_folder(&root, &local.config)?;
         // B48. A preview port belongs to this open workspace, never the selected menu row.
         if let Some(port) = local.port {
             workspace.set_site_url(&format!("http://127.0.0.1:{port}/"));
@@ -95,9 +139,11 @@ pub fn open_server(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
         workspace.info.server_id = Some(server_id.into());
         workspace.info.capabilities.server_restart =
             super::server_service::launcher(&workspace).is_some();
-        validate_sections(&local.explorer_sections)?;
+        validate_layout(&local.explorer_sections, local.explorer_root.as_ref())?;
         let opened = OpenedWorkspace {
             explorer_sections: local.explorer_sections.clone(),
+            explorer_root: local.explorer_root.clone(),
+            registered_paths: Vec::new(),
             site: workspace.info.clone(),
             root: root.to_string_lossy().into_owned(),
             shortcuts: local.shortcuts.clone(),
@@ -119,10 +165,11 @@ fn open_remote(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
     let active = config_service::connect_saved_server(server_id)?;
     let site = active.cms_config;
     site.validate_explorer()?;
-    let (mut workspace, root) = match site.engine {
+    let (mut workspace, root, registered_paths) = match site.engine {
         SiteEngine::Innk => (
             open_innk(&site.innk_config, site.use_agent)?,
             site.innk_config.base_path,
+            Vec::new(),
         ),
         SiteEngine::Hugo => {
             ensure!(
@@ -134,7 +181,7 @@ fn open_remote(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
             let mut workspace =
                 Workspace::configured_hugo(store, &hugo.hidden_path, &hugo.image_path)?;
             workspace.set_site_url(&hugo.url);
-            (workspace, hugo.base_path)
+            (workspace, hugo.base_path, hugo.content_paths)
         }
     };
     workspace.info.server_id = Some(server_id.into());
@@ -143,6 +190,8 @@ fn open_remote(server_id: &str) -> Result<(Workspace, OpenedWorkspace)> {
         workspace.info.capabilities.plugins && super::plugin_service::cron_available();
     let opened = OpenedWorkspace {
         explorer_sections: site.explorer_sections,
+        explorer_root: site.explorer_root,
+        registered_paths,
         site: workspace.info.clone(),
         root,
         shortcuts: active.shortcuts,

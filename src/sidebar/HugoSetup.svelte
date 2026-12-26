@@ -120,12 +120,12 @@
       updateStep(4, "running");
       config.cms_config.hugo_config.hugo_cmd_path = hugoPath!;
       config.cms_config.hugo_config.base_path = sitePath;
-      config.cms_config.hugo_config.content_paths = ["posts"];
+      // B186. Use the paths chosen in the section editor, including nested roots.
       config.cms_config.hugo_config.image_path = "static";
       // URL 자동 세팅: https:// + SSH host
       if (host) config.cms_config.hugo_config.url = `https://${host}`;
       config = config;
-      updateStep(4, "done", "설정값을 입력했습니다.");
+      updateStep(4, "done", "탐색기 섹션에서 글 폴더를 확인하세요.");
 
     } catch (e: unknown) {
       const failIdx = steps.findIndex((s) => s.status === "running");
@@ -144,7 +144,7 @@
     try {
       // The site tab already loaded the saved server. Validation does not write settings.
       const hugo = config.cms_config.hugo_config;
-      if (!hugo.base_path || !hugo.content_paths || hugo.content_paths.length === 0) {
+      if (!hugo.base_path) {
         errorMessage = "사이트 설정 폴더의 .inn_server_config.json과 Hugo 경로를 확인하세요.";
         return;
       }

@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onDestroy, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { SiteEngine, type ServerConfig } from "../types/generated";
+  import { SiteEngine, type CmsConfig, type ExplorerSection, type ServerConfig } from "../types/generated";
+  import { folderSections, hugoSections, hugoPaths, splitLayout, type ExplorerSource } from "../workspace/explorerSections";
   import ConnectionFields from "../workspace/ConnectionFields.svelte";
   import ConfirmModal from "../component/ConfirmModal.svelte";
   import { ChevronLeft, Pencil, Trash2 } from "lucide-svelte";
@@ -31,6 +32,7 @@
   function releasePreview() {
     if (preview) void invoke("close_site_preview", { token: preview.token }).catch(() => {});
     preview = null;
+    layout = undefined;
     siteError = "";
   }
   onDestroy(() => { cancelRecording(); releasePreview(); });
@@ -173,6 +175,95 @@
     editTab = tab;
   }
 
+  // B186. Resolve the complete, editable layout for the selected connection.
+  // The open editor, a different site's settings and delayed SFTP replies must
+  // never become the source of each other's section rows.
+  type Layout = {
+    key: string;
+    directory: string;
+    registered: boolean;
+    rows?: ExplorerSection[];
+    error?: string;
+    ready?: Promise<void>;
+  };
+  let layout: Layout | undefined;
+  const layoutKey = (entry: ServerEntry, cms: CmsConfig, token?: string) => {
+    if (entry.local) return JSON.stringify([entry.id, entry.local.root, entry.local.config || ""]);
+    return cms.engine === SiteEngine.Hugo
+      ? JSON.stringify([token, cms.engine, cms.hugo_config.content_paths])
+      : JSON.stringify([token, cms.engine, cms.innk_config.base_path, cms.innk_config.config_path]);
+  };
+
+  $: if (editTab === "site" && editingServer && (editingServer.local || preview)) {
+    readSections(editingServer, config.cms_config, preview?.token);
+  }
+
+  function readSections(entry: ServerEntry, cms: CmsConfig, token?: string) {
+    const key = layoutKey(entry, cms, token);
+    if (layout?.key === key) return;
+    const local = entry.local;
+    const registered = !local && cms.engine === SiteEngine.Hugo;
+    const saved = structuredClone((local ?? cms).explorer_sections ?? []);
+    const base = (local ?? cms).explorer_root;
+    if (registered) {
+      layout = { key, directory: "content", registered,
+        rows: hugoSections(cms.hugo_config.content_paths, saved) };
+      return;
+    }
+    const root = local ? local.root : cms.innk_config.base_path;
+    const path = local ? local.config : cms.innk_config.config_path;
+    const current: Layout = { key, directory: "", registered };
+    layout = current;
+    if (!root.trim()) {
+      layout.error = local ? "연결에서 글 폴더를 먼저 선택하세요." : "서버 실행 폴더를 입력하면 탐색기 섹션을 불러옵니다.";
+      return;
+    }
+    // B186. Once saved, no read of the remote TOML is needed to show the layout.
+    if (base) {
+      layout.rows = folderSections({ content_dir: "" }, saved, base);
+      return;
+    }
+    current.ready = (async () => {
+      // Avoid probing each partial path while typing a new server root.
+      await new Promise(resolve => setTimeout(resolve, 180));
+      if (current !== layout) return;
+      try {
+        const source = await invoke<ExplorerSource>("inspect_explorer", {
+          root, config: path || "", token: local ? null : token,
+        });
+        if (current !== layout) return;
+        layout.directory = source.content_dir;
+        layout.rows = folderSections(source, saved, base);
+      } catch (error) {
+        if (current === layout) layout.error = describe(error);
+      }
+    })();
+  }
+
+  async function applySections(entry: ServerEntry) {
+    const current = layout;
+    const cms = config.cms_config;
+    if (!current || (!entry.local && editTab === "ssh") ||
+        current.key !== layoutKey(entry, cms, preview?.token)) return;
+    await current.ready;
+    if (!current.rows || current !== layout) throw new Error(current.error || "사이트 설정을 다시 여세요.");
+    const { sections, root } = splitLayout(current.rows, current.registered);
+    if (current.registered && !sections.length && cms.hugo_config.base_path.trim()) {
+      throw new Error("표시할 글 폴더를 하나 이상 등록하세요.");
+    }
+    await invoke("validate_explorer", {
+      sections, root, hugoHidden: current.registered ? cms.hugo_config.hidden_path : null,
+    });
+    if (current.registered) {
+      const hugo = cms.hugo_config;
+      const initializing = !hugo.content_paths.length && !cms.explorer_sections?.length;
+      hugo.content_paths = hugoPaths(hugo.content_paths, sections, initializing);
+    }
+    const target = entry.local ?? cms;
+    target.explorer_sections = sections;
+    target.explorer_root = root;
+  }
+
   async function saveServer() {
     if (!editingServer || isSwitching || isSetupRunning) return;
     cancelRecording();
@@ -181,6 +272,7 @@
       validateConnection(editingServer);
       if (!editingServer.local && editTab !== "ssh" && !preview)
         throw new Error("사이트 설정을 다시 여세요.");
+      await applySections(editingServer);
       if (!await prepareChange()) return;
       const id = editingServer.id;
       if (editingServer.local) {
@@ -395,7 +487,6 @@
             <input type="number" min="1" max="65535" bind:value={editingServer.local.port} placeholder="선택 사항 · 예) 8082" />
           </label>
           <p class="text-xs leading-relaxed">두 항목 모두 비워도 됩니다. 설정 파일 경로는 선택한 폴더 기준입니다. 포트를 지정하면 실행 중인 로컬 사이트를 브라우저에서 열 수 있습니다.</p>
-          <ExplorerSections bind:sections={editingServer.local.explorer_sections}/>
         </div>
       {:else if editTab === "site"}
         <div class="space-y-3">
@@ -424,23 +515,28 @@
               <input bind:value={config.cms_config.hugo_config[key]} spellcheck={false} />
             </label>
           {/each}
-          <div class="site-field">
-            <label for="content-paths-input" title="content_paths">글 폴더</label>
-            <input
-              id="content-paths-input"
-              value={config.cms_config.hugo_config.content_paths.join(', ')}
-              on:change={(e) => {
-                config.cms_config.hugo_config.content_paths = e.currentTarget.value
-                  .split(',')
-                  .map(s => s.trim())
-                  .filter(s => s.length > 0);
-                config = config;
-              }}
-              placeholder="posts, projects"
-            />
-          </div>
           {/if}
-          <ExplorerSections bind:sections={config.cms_config.explorer_sections}/>
+        </div>
+      {/if}
+      {#if editTab === "site"}
+        {#if layout?.rows}
+          {#key layout.key}
+            <ExplorerSections bind:rows={layout.rows} directory={layout.directory}
+              registered={layout.registered} disabled={isSwitching || isSetupRunning}/>
+          {/key}
+        {:else if layout?.error}
+          <div class="sections-error">
+            <p role="alert">{layout.error}</p>
+            <button type="button" disabled={isSwitching} on:click={() => {
+              layout = undefined;
+              if (editingServer) readSections(editingServer, config.cms_config, preview?.token);
+            }}>다시 읽기</button>
+          </div>
+        {:else}
+          <p class="text-xs" role="status">탐색기 섹션을 읽는 중…</p>
+        {/if}
+        {#if !editingServer.local}
+        <div class="space-y-3">
           <!-- B70. Both engines use the same optional service setting. -->
           <label class="flex flex-col gap-1">
             사용자 서비스 이름
@@ -459,7 +555,7 @@
             <p class="text-xs">연결할 때 실행할 수 없으면 일반 SFTP로 엽니다.</p>
           </div>
         </div>
-
+        {/if}
       {:else if editTab === "shortcuts"}
         <div class="space-y-3">
           <div class="shortcut-row">
@@ -608,6 +704,8 @@
   }
 
   /* B65. Keep the same spacing and column widths for site-specific fields. */
+  .sections-error { display:flex; align-items:center; gap:10px; font-size:12px; }
+  .sections-error button { white-space:nowrap; }
   .site-field { display:grid; grid-template-columns:104px minmax(0,1fr); align-items:center; gap:10px; }
   .site-field input, .site-field select { width:100%; min-width:0; padding:5px 8px; }
 

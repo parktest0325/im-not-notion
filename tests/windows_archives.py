@@ -39,10 +39,15 @@ def seed_archive(site):
 def groups(ui, name, site, url=None, legacy=False):
     original = {f: f.read_bytes() for f in site.rglob("*") if f.is_file()}
     edit(ui, name)
-    add(ui, 1, "archive/git", "소스 코드")
-    add(ui, 2, "archive", "아카이브")
-    ui.button("섹션 위로 2").click()
-    expect(ui.field("섹션 경로 1")).to_have_value("archive")
+    # B186. Imported roots are already visible and use the same controls.
+    roots = ["blog"] if legacy else ["."] if name == "Hugo" else [".", "projects"]
+    for i, path in enumerate(roots, 1):
+        expect(ui.field(f"섹션 경로 {i}")).to_have_value(path)
+    n = len(roots) + 1
+    add(ui, n, "archive/git", "소스 코드")
+    add(ui, n + 1, "archive", "아카이브")
+    ui.button(f"섹션 위로 {n + 1}").click()
+    expect(ui.field(f"섹션 경로 {n}")).to_have_value("archive")
     save(ui, name)
     headers = ui.tree.locator(".section-name")
     expect(ui.button("아카이브")).to_be_visible()
@@ -62,9 +67,9 @@ def groups(ui, name, site, url=None, legacy=False):
     if url:
         ui.check_site(url + "archive/git/source/")
     edit(ui, name)
-    expect(ui.field("섹션 이름 1")).to_have_value("아카이브")
-    expect(ui.field("섹션 경로 2")).to_have_value("archive/git")
-    ui.button("섹션 제거 2").click()
+    expect(ui.field(f"섹션 이름 {n}")).to_have_value("아카이브")
+    expect(ui.field(f"섹션 경로 {n + 1}")).to_have_value("archive/git")
+    ui.button(f"섹션 제거 {n + 1}").click()
     save(ui, name)
     expect(ui.button("소스 코드")).to_have_count(0)
     if ui.button("아카이브").get_attribute("aria-expanded") == "false":
@@ -74,7 +79,8 @@ def groups(ui, name, site, url=None, legacy=False):
     if legacy:
         prefs = json.loads((site.parent / ".inn_server_config.json").read_text(encoding="utf8"))
         assert prefs["cms_config"]["hugo_config"]["content_paths"] == ["blog"]
-        assert prefs["cms_config"]["explorer_sections"] == [{"folder": "archive", "label": "아카이브"}]
+        assert prefs["cms_config"]["explorer_sections"] == [
+            {"folder": "blog", "label": "blog"}, {"folder": "archive", "label": "아카이브"}]
     print("B180 OK", name)
 
 

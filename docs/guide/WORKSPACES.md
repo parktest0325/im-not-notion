@@ -68,17 +68,23 @@
 
 ### 탐색기 섹션
 
-**연결 관리 → 해당 연결 수정 → 사이트 → 섹션 추가**에서 글 폴더 안의 상대 경로와 표시 이름을 입력하고 **저장 후 연결**을 누르세요. 경로가 `content/archive`이면 `archive`만 씁니다. 로컬 Hugo·innk, Markdown 폴더와 SSH에서 사용할 수 있습니다.
+**연결 관리 → 해당 연결 수정 → 사이트 → 탐색기 섹션**에서 현재 표시하는 모든 섹션을 편집합니다. 화살표로 순서를 바꾸고 **섹션 추가**로 폴더를 나눈 뒤 **저장 후 연결**을 누르세요. 경로는 글 폴더 기준입니다. 예를 들어 `content/archive`이면 `archive`만 입력합니다.
+
+아래 예시는 innk의 글 폴더가 `content`이고 프로젝트 글이 `content/projects`에 있는 경우입니다.
 
 | 폴더 경로 | 표시 이름 | 표시할 글 |
 | --- | --- | --- |
+| `.` | 블로그 | 별도 섹션에 속하지 않은 글과 폴더 |
+| `projects` | 프로젝트 | `content/projects` 아래의 글 |
 | `archive` | 아카이브 | 아래에서 분리한 Git 폴더를 제외한 보관 글 |
 | `archive/git` | 소스 코드 | [Git 보관](PLUGINS.md#wayback-4)으로 생성한 글과 그 폴더의 문서 |
 | `notes/rust` | Rust | 해당 폴더와 하위 글 |
 
-- 등록한 경로 중 가장 구체적인 한 곳에만 글이 표시됩니다. 화살표는 추가 섹션의 순서, 휴지통은 표시 설정에만 적용됩니다. 연결마다 다른 설정이 가능합니다. SSH에서 같은 사이트 설정 파일을 쓰는 연결은 공유합니다.
+- **innk와 로컬 폴더**에서 `.`은 기본 글 폴더입니다. 이름과 표시 순서는 바꿀 수 있습니다. `projects` 행을 지우면 **블로그** 아래에 실제 `projects` 폴더가 나타납니다. 처음에는 innk의 공개 메뉴에서 이름과 순서를 가져옵니다. 저장한 후에는 INN 구성을 따릅니다.
+- **SSH Hugo**는 기존 `content_path` 또는 `content_paths`의 경로와 추가한 섹션을 한 목록에 표시합니다. `content/blog`가 글 폴더라면 `blog`, `content/projects`라면 `projects`를 등록합니다. 등록한 경로만 보이며 숨김 폴더는 별도로 처리됩니다. 새 사이트에도 첫 글 폴더를 지정하세요.
+- 등록한 경로 중 가장 구체적인 한 곳에만 글이 표시됩니다. 휴지통은 표시 설정만 제거합니다. SSH에서 같은 사이트 설정 파일을 쓰는 연결은 설정을 공유합니다. 로컬 설정은 연결별로 저장합니다.
 - 섹션 폴더나 그 상위 폴더를 옮기거나 지우려면 먼저 연결 관리에서 섹션을 제거합니다. 실제 파일을 이동하면 원래 엔진 규칙에 따라 URL이 달라질 수 있습니다.
-- [B180 저장 위치와 예시](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b180.md) · [기존 공개 영역 B156](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b156.md) · [Windows 동작 검사](../../tests/windows_archives.py)
+- [B186 전체 목록과 기본 폴더](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b186.md) · [설정과 재접속 검사](../../tests/windows_explorer.py) · [B180 저장 위치와 예시](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b180.md) · [기존 공개 영역 B156](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b156.md) · [Windows 동작 검사](../../tests/windows_archives.py)
 
 ### 같은 계정에서 블로그 전환
 
@@ -138,7 +144,7 @@
 
 ## innk 콘텐츠 영역
 
-탐색기의 블로그·프로젝트 구성을 바꾸려면 사이트의 `config.toml` 최상위에 `sections`를 넣습니다. INN은 연결할 때 이 값을 읽습니다. 로컬과 SSH에서 같은 설정을 사용합니다.
+공개 사이트의 메뉴와 글 주소를 바꾸려면 사이트의 `config.toml` 최상위에 `sections`를 넣습니다. 편집기에서만 폴더를 분리하려면 [탐색기 섹션](#탐색기-섹션)을 사용하세요.
 
 ```toml
 sections = [
@@ -149,7 +155,7 @@ sections = [
 ```
 
 1. 사이트 폴더에서 `innk check --config config.toml`을 실행합니다. 서버와 테마에 [B156](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b156.md) 지원이 필요합니다.
-2. 서버를 재시작하고 INN에서 다시 연결합니다. **연구 기록**이 탐색기에 보입니다. 옆의 새 문서 아이콘을 누르면 경로가 `research/`로 채워집니다. 실제 폴더가 없는 경우 첫 글을 만들 때 생깁니다.
+2. 서버를 재시작하고 INN에서 다시 연결합니다. 탐색기 구성을 이미 저장했다면 `research`를 표시 이름 **연구 기록**으로 추가합니다. 옆의 새 문서 아이콘을 누르면 경로가 `research/`로 채워집니다. 실제 폴더가 없는 경우 첫 글을 만들 때 생깁니다.
 3. `research/rust.md`에 작성하고 공개하면 **사이트 보기**로 `/research/rust/`를 열 수 있습니다. 제목과 날짜를 나열하려면 `list`, 공개 본문과 태그도 표시하려면 `cards`를 선택합니다.
 
 `blog`는 등록한 최상위 폴더 밖의 글을 모읍니다. `os/research/rust.md`는 `/blog/os/research/rust/`로 열립니다. 영역 안에서 글과 첨부를 함께 이동할 수 있습니다. 영역 간 이동과 영역 루트의 이름 변경·삭제는 막습니다.
