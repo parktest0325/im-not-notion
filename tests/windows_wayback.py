@@ -1,4 +1,4 @@
-"""B73. Archive with the local plugin, inspect the served data, then cancel and confirm removal."""
+"""B73, B188. Archive with the local plugin, inspect the served data, then cancel and confirm removal."""
 import argparse
 import base64
 from html import unescape
@@ -50,7 +50,8 @@ def check_archive_access(port, post, archive, image, url, *, base="notes/testing
     path = f"/blog/archive/{base}/"
     original = post.read_bytes()
     assert original.count(b'visibility: "private"') == 1
-    offline = base64.b64encode(archive.read_bytes())
+    offline = archive.read_bytes()
+    marker = "/_inn/snapshot/"
 
     def set_access(fields):
         temp = post.with_name(".test-article.tmp")
@@ -61,35 +62,55 @@ def check_archive_access(port, post, archive, image, url, *, base="notes/testing
         for resource in ["/blog/", "/rss.xml"]:
             text = unescape(fetch(port, resource).decode("utf8"))
             assert (path in text) is public and (title in text) is public
-            assert offline.decode() not in text
+            assert marker not in text and "data:application/octet-stream" not in text
 
-    def private_image(html):
-        body = unescape(html.decode("utf8"))
-        assert url in body and image.name in body and offline.decode() in body
-        path, = re.findall(r'<img src="(/images/[^"]+)"', body)
-        fetch(port, path, 404)
-        return path
+    def attachments(password=None):
+        # B188. A real browser would send each ticket only to its own path.
+        from http.cookiejar import CookieJar
+        from urllib.parse import urlencode
+        from urllib.request import build_opener, HTTPCookieProcessor
+
+        client = build_opener(HTTPCookieProcessor(CookieJar()))
+        origin = f"http://127.0.0.1:{port}"
+        data = urlencode({"password": password}).encode() if password else None
+        with client.open(origin + path, data, timeout=5) as response:
+            body = unescape(response.read().decode("utf8"))
+        assert url in body and image.name in body and "보관본 열기" in body
+        assert 'download="snapshot.html"' not in body and "data:application/octet-stream" not in body
+        picture, = re.findall(r'<img src="(/images/[^"]+)"', body)
+        copy, = re.findall(r'target="_blank" rel="noopener noreferrer" href="(/_inn/snapshot/[^"]+)"', body)
+        for endpoint, expected in [(picture, image.read_bytes()), (copy, offline)]:
+            fetch(port, endpoint, 404)
+            with client.open(origin + endpoint, timeout=5) as response:
+                assert response.read() == expected
+                if endpoint == copy:
+                    assert response.headers.get_content_type() == "text/html"
+                    assert response.headers["Content-Disposition"] == "inline"
+                    assert "sandbox" in response.headers["Content-Security-Policy"]
 
     try:
         listing(False)
-        private_image(fetch(port, path))
+        attachments()
         set_access(b"visibility: public\nprotected: true")
         for html in [fetch(port, path), fetch(port, path, 403, "incorrect")]:
-            assert offline not in html and url.encode() not in html and image.name.encode() not in html
-        private_image(fetch(port, path, 200, "P@ssw0rd"))
+            assert marker.encode() not in html and url.encode() not in html and image.name.encode() not in html
+        attachments("P@ssw0rd")
         set_access(b"visibility: draft")
-        assert offline not in fetch(port, path, 404)
+        assert marker.encode() not in fetch(port, path, 404)
         listing(False)
         set_access(b"visibility: public")
         public = unescape(fetch(port, path).decode("utf8"))
         src, = re.findall(r'<img src="(/images/[^"]+)"', public)
         assert fetch(port, src) == image.read_bytes()
+        copy, = re.findall(r'href="(/_inn/snapshot/[^"]+)"', public)
+        assert fetch(port, copy) == offline
         listing(True)
     finally:
         post.write_bytes(original)
     listing(False)
     fetch(port, src, 404)
-    print("B181 OK - real archive article, permissions, password, image and feed")
+    fetch(port, copy, 404)
+    print("B181/B188 OK - article, permissions, password, image, inline HTML and feed")
 
 
 def b184_authenticated(ui, root, engine, port):
@@ -198,7 +219,7 @@ def exercise(ui, folder, engine, port, url):
     else:
         post = root / f"content/archive/{base}/index.md"
         archive = post.with_name("snapshot.html")
-        wait_for(port, f"/blog/archive/{base}/", base64.b64encode(archive.read_bytes()))
+        wait_for(port, f"/blog/archive/{base}/", b"/_inn/snapshot/")
         for path in ["/blog/", "/rss.xml"]:
             with urlopen(f"http://127.0.0.1:{port}" + path, timeout=3) as response:
                 assert b"testing-notes" not in response.read()
