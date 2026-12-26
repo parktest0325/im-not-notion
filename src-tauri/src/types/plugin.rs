@@ -76,6 +76,13 @@ pub struct InputField {
     pub engines: Option<Vec<SiteEngine>>,
     pub label: String,
     pub default: Option<String>,
+    // B184. Optional, collapsible fields. Multiline passwords preserve pasted line breaks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multiline: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 /// 프론트엔드에 전달되는 플러그인 정보 (로컬+서버 병합)

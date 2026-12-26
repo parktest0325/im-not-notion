@@ -122,6 +122,9 @@ export interface InputField {
 	engines?: SiteEngine[];
 	label: string;
 	default?: string;
+	group?: string;
+	multiline?: boolean;
+	hint?: string;
 }
 
 export enum ImageSyntax {

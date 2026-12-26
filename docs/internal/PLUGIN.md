@@ -94,8 +94,14 @@ SSH로 연결한 Hugo와 innk가 같은 [플러그인 명령](../../src-tauri/sr
 ### InputField 타입 (현재 지원)
 
 - `text` — 일반 텍스트 입력 (PluginInputPopup에서 `<input type="text">`)
-- `password` — 마스킹 텍스트 입력
+- `password` — 화면에서 가려지는 일회용 입력. `parse_manifest`는 기본값을 지웁니다.
 - `boolean` — 체크박스
+
+### B184 선택 그룹과 여러 줄 입력
+
+[InputField](../../src-tauri/src/types/plugin.rs)의 `group`에 같은 이름을 지정한 연속 필드는 [PluginInputPopup.groupFields](../../src/sidebar/PluginInputPopup.svelte)가 한 묶음으로 표시합니다. `hint`는 필드 아래의 설명입니다. `multiline: true`인 텍스트·비밀번호는 줄바꿈이 유지됩니다. 그룹을 접으면 입력값을 지우고 요청에서 제외합니다. 실행을 시작하면 비밀번호 필드의 값을 지우며, 실패한 경우 값이 있던 필드명만 기억해 재입력 없이 익명으로 재실행하는 것을 막습니다.
+
+[Wayback 4.1](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b184.md)은 `document_cookie`와 `cookie_domain`을 수동 실행에만 사용합니다. PC 수집 결과에는 로그인 사용 여부를 나타내는 `authenticated`만 더합니다. SSH 기본 실행은 플러그인이 원문에 접근해야 하므로 해당 입력을 서버에 보냅니다. 플러그인은 비밀 입력값을 설정, 진행 메시지, 오류나 결과에 복사하지 않아야 합니다. [Windows 검증](../../tests/windows_wayback.py)은 두 엔진의 실제 수집과 공개 확인을 검사합니다.
 
 ---
 

@@ -264,6 +264,12 @@ pub(crate) fn parse_manifest(name: &str, source: &str) -> Result<PluginManifest>
                 !*prepare_on_pc || id.is_some() && manifest.local_manual,
                 "PC 수집에는 수동 작업 ID와 로컬 실행 지원이 필요합니다."
             );
+            // B184. A pasted credential is never a plugin default or a stored value.
+            for field in input.iter_mut() {
+                if field.field_type == "password" {
+                    field.default = None;
+                }
+            }
             ensure!(
                 input.iter().all(|f| !matches!(
                     f.name.as_str(),
@@ -305,6 +311,26 @@ mod tests {
     fn example() -> serde_json::Value {
         json!({"name":"test","entry":"main.py","version":"1","description":"test",
             "triggers":[{"type":"cron","content":{"label":"Backup Stats (daily 3AM)","schedule":"0 3 * * *"}}]})
+    }
+
+    #[test]
+    fn b184_secret_inputs_have_no_preset_and_keep_multiline_metadata() -> Result<()> {
+        let mut raw = example();
+        raw["triggers"] = json!([{"type":"manual","content":{
+            "label":"Collect","input":[
+                {"name":"request","type":"password","label":"Headers","default":"ignored",
+                 "multiline":true, "group":"Session", "hint":"Optional"},
+                {"name":"tag","type":"text","label":"Tag","default":"demo"}
+            ]
+        }}]);
+        let parsed = serde_json::to_value(parse_manifest("test", &raw.to_string())?)?;
+        let inputs = &parsed["triggers"][0]["content"]["input"];
+        assert!(inputs[0]["default"].is_null());
+        assert_eq!(inputs[0]["multiline"], true);
+        assert_eq!(inputs[0]["group"], "Session");
+        assert_eq!(inputs[0]["hint"], "Optional");
+        assert_eq!(inputs[1]["default"], "demo");
+        Ok(())
     }
 
     #[test]
