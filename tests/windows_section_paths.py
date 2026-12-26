@@ -9,9 +9,7 @@ from windows_explorer import edit, headers, rows, save
 
 SECTIONS = """
 sections = [
- { id="blog", folder="blog", label="블로그", url="/blog/", paths=[
-    {folder="archive/log", url="/blog/log/", alias="/blog/archive/log/"}
- ] },
+ { id="blog", folder="blog", label="블로그", url="/blog/" },
  { id="projects", folder="projects", label="프로젝트", layout="cards" },
  { id="archive", folder="archive", label="아카이브", url="/blog/archive/", layout="blog", menu=false }
 ]
@@ -47,7 +45,7 @@ def explore(ui, name, origin, screenshot=None):
     ui.check_site(origin + "/blog/archive/loose/")
     ui.item("blog/archive/log").click()
     ui.item("blog/archive/log/log1.md").click()
-    ui.check_site(origin + "/blog/log/log1/")
+    ui.check_site(origin + "/blog/archive/log/log1/")
     ui.button("프로젝트").click()
     ui.item("projects/one.md").click()
     ui.check_site(origin + "/projects/one/")
