@@ -60,7 +60,9 @@ class AgentFixture:
             request = json.loads(raw)
             self.traffic.append(("agent", request["op"], len(raw)))
             # B168. Simulate an older protocol-1 helper and a stale response.
-            if request.get("folders") and request.get("directory") == "content/legacy-order":
+            if request["op"] == "folder_inventory" and request["directory"] == "content/old-summary":
+                data = b'{"status":"invalid"}'
+            elif request.get("folders") and request.get("directory") == "content/legacy-order":
                 data = b'{"status":"invalid"}'
             elif request.get("folders") and request.get("directory") == "content/stale-order":
                 data = b'{"status":"post_states","entries":{},"folder_order":["alpha","alpha"]}'
@@ -118,6 +120,15 @@ def main():
         (content / "old.md").write_bytes(large_post().replace(b"id: 26de4429-4134-42da-8ae3-37efcc34b058\r\n", b""))
         (content / "hidden/posts").mkdir(parents=True)
         (content / "hidden/posts/note.md").write_bytes(b'+++\ntags = ["TOML"]\n+++\nHugo contents')
+        # B192. A large article and notes in a nested policy must stay on the remote.
+        for folder in ("_summary", "plain-summary", "old-summary"):
+            base = content / folder
+            (base / "one/_two").mkdir(parents=True)
+            (base / "file.md").write_bytes(b"---\nvisibility: public\ntitle: SecretTitle\n---\n" + b"x" * 102400)
+            (base / "one/_index.md").write_bytes(b"---\nvisibility: private\n---\n" + b"x" * 102400)
+            (base / "one/private.md").write_bytes(b"---\nvisibility: private\n---\n")
+            (base / "one/_two/deep.md").write_bytes(b"---\nvisibility: public\nprotected: true\n---\n")
+            (base / "one/_two/other.md").write_bytes(b"---\nvisibility: draft\n---\n")
         scope = content / "_work/__deep"
         scope.mkdir(parents=True)
         for name in ("post.md", "_local.md", "_index.md"):
@@ -149,6 +160,18 @@ def main():
                            if op == "read" and f"/{parent}/" in path and path.endswith("/_index.md")) < 102400
                    for parent in ("plain-order", "stale-order", "legacy-order"))
         print("B168/B191: underscore ordering with one metadata request, no menu file downloads, SFTP and old agent fallback OK")
+        summaries = [(req, reply, sent, received) for req, reply, sent, received in remote.requests
+                     if req["op"] == "folder_inventory"]
+        assert [req["directory"] for req, *_ in summaries] == [
+            "content/_summary", "content/old-summary", "content/posts"]
+        _, result, sent, received = summaries[0]
+        assert "SecretTitle" not in json.dumps(result) and received < 320
+        assert not any(op == "read" and "/content/_summary/" in path for op, path, _ in remote.traffic)
+        assert summaries[-1][0]["hidden"] == "content/hidden/posts"
+        for folder in ["old-summary", "plain-summary"]:
+            byte_count = sum(n for op, path, n in remote.traffic if op == "read" and f"/content/{folder}/" in path)
+            assert 0 < byte_count < 102400, byte_count
+        print(f"B192: folder inventory {sent} B request, {received} B reply, no body downloads, SFTP fallback OK")
         assert not list(content.rglob(".inn-*"))
         assert remote.commands[:2] == [b"'/denied/inn-agent' --stdio", b"'/old/inn-agent' --stdio"]
         assert all(cmd == b"'/site/inn-agent' --stdio" for cmd in remote.commands[2:])

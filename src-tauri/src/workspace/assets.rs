@@ -30,16 +30,7 @@ fn image_format(bytes: &[u8]) -> Result<(&'static str, &'static str)> {
     }
 }
 
-pub(super) fn attachment_name(name: &str, innk: bool) -> bool {
-    let Some((_, extension)) = name.rsplit_once('.') else {
-        return false;
-    };
-    match extension.to_ascii_lowercase().as_str() {
-        "png" | "gif" | "jpeg" | "jpg" | "webp" => true,
-        "svg" => innk,
-        _ => false,
-    }
-}
+pub(super) use inn_agent::inventory::attachment_name;
 
 impl ImageLayout {
     fn link(&self, post: &str, name: &str) -> String {

@@ -9,7 +9,7 @@ use crate::services::{
 use crate::types::plugin::HookEvent;
 use anyhow::{Context, Result};
 use im_not_notion::workspace::{
-    Conflict, FolderDocument, Workspace, WorkspaceDocument, WorkspaceMatch,
+    Conflict, FolderDocument, FolderScan, FolderStats, Workspace, WorkspaceDocument, WorkspaceMatch,
 };
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
@@ -19,6 +19,8 @@ use typeshare::typeshare;
 #[derive(Default)]
 pub struct WorkspaceState {
     active: Mutex<Option<Workspace>>,
+    // B192. Closing the dialog stops further SFTP reads without waiting on I/O.
+    folder_request: Mutex<Option<String>>,
 }
 
 pub(super) type Shared<'a> = State<'a, Arc<WorkspaceState>>;
@@ -281,6 +283,57 @@ pub async fn workspace_folder(
     directory: String,
 ) -> Response<FolderDocument> {
     with_workspace(state, id, move |w| w.folder(&directory)).await
+}
+
+#[command]
+pub fn workspace_cancel_folder_stats(state: Shared<'_>, ticket: String) {
+    let mut current = state
+        .folder_request
+        .lock()
+        .unwrap_or_else(|p| p.into_inner());
+    if current.as_ref() == Some(&ticket) {
+        *current = None;
+    }
+}
+
+// B192. A count never participates in opening or saving the folder policy.
+#[command]
+pub async fn workspace_folder_stats(
+    state: Shared<'_>,
+    id: String,
+    directory: String,
+    ticket: String,
+) -> Response<FolderStats> {
+    let shared = Arc::clone(&state);
+    *shared
+        .folder_request
+        .lock()
+        .unwrap_or_else(|p| p.into_inner()) = Some(ticket.clone());
+    background(move || {
+        let mut scan = None;
+        loop {
+            let active = shared.active.lock().unwrap_or_else(|p| p.into_inner());
+            let workspace = current(&active, &id)?;
+            anyhow::ensure!(
+                shared
+                    .folder_request
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .as_ref()
+                    == Some(&ticket),
+                "폴더 집계를 취소했습니다."
+            );
+            if scan.is_none() {
+                scan = Some(FolderScan::start(workspace, &directory)?);
+            }
+            if let Some(stats) = scan.as_mut().unwrap().advance(workspace)? {
+                return Ok(stats);
+            }
+            drop(active);
+            std::thread::yield_now();
+        }
+    })
+    .await
 }
 
 #[command]

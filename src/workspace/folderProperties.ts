@@ -1,6 +1,6 @@
 // B161/B162/B189. Only edit the fields advertised for this directory.
 // Keep page bodies, YAML comments, aliases, custom values and line endings intact.
-import { FolderField, type FolderDocument } from "../types/generated";
+import { FolderField, type FolderCounts, type FolderDocument, type PostCounts } from "../types/generated";
 import { header, updateField, type Field, type Publication } from "./frontmatter";
 
 export interface FolderValues {
@@ -69,6 +69,19 @@ export function saveFolderValues(text: string, values: FolderValues, fields: Fol
     set(FolderField.Weight, {label: "순서", kind: "number"}, String(values.weight ?? ""));
   }
   return text;
+}
+
+// B192. Preview this folder with its inherited and nested restrictions.
+// An unreadable header stays unknown even if the folder is restricted.
+export function appliedCounts(counts: FolderCounts, scope: Publication): PostCounts {
+  const { nested } = counts;
+  if (scope === "draft") {
+    return { ...nested, public: 0, private: 0, draft: nested.public + nested.private + nested.draft };
+  }
+  if (scope === "private") {
+    return { ...nested, public: 0, private: nested.public + nested.private };
+  }
+  return nested;
 }
 
 export function folderScope(parent: string, own: Publication): Publication {

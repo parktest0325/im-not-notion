@@ -128,6 +128,24 @@ export enum FolderField {
 	Visibility = "visibility",
 }
 
+export interface PostCounts {
+	public: number;
+	private: number;
+	draft: number;
+	unknown: number;
+}
+
+export interface FolderCounts {
+	folders: number;
+	posts: PostCounts;
+	nested: PostCounts;
+}
+
+export interface FolderStats {
+	direct: FolderCounts;
+	total: FolderCounts;
+}
+
 export interface FolderDocument {
 	text?: string;
 	revision: string;

@@ -39,6 +39,19 @@ test("a first attachment and a selection crossing the YAML header preserve all p
   assert.deepEqual(imageChange("plain", 2, 4, "x"), { from: 2, to: 4, insert: "![](x)" });
 });
 
+test("B192 folder preview retains the saved counts, nested restrictions and unknown states", async () => {
+  const { appliedCounts, folderScope } = await vite.ssrLoadModule("/src/workspace/folderProperties.ts");
+  const posts = Object.freeze({public: 7, private: 1, draft: 1, unknown: 2});
+  const nested = Object.freeze({public: 3, private: 3, draft: 3, unknown: 2});
+  const range = {folders: 6, posts, nested};
+  assert.deepEqual(appliedCounts(range, "public"), nested);
+  assert.deepEqual(appliedCounts(range, folderScope("private", "public")),
+                   {public: 0, private: 6, draft: 3, unknown: 2});
+  assert.deepEqual(appliedCounts(range, folderScope("draft", "private")),
+                   {public: 0, private: 0, draft: 9, unknown: 2});
+  assert.equal(posts.public, 7);
+});
+
 test("B88 multiple clipboard images keep order and use a single undoable insertion", () => {
   const text = "---\ntitle: A\n---\noriginal";
   const change = imageChange(text, 1, 3, ["a.assets/1.png", "a.assets/2.webp"]);

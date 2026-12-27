@@ -1,6 +1,17 @@
 //! B53, CMS-20. The Python fixture runs the actual helper beside a disposable blog.
-use im_not_notion::workspace::{Conflict, Store, Workspace, WorkspaceProfile};
+use im_not_notion::workspace::{
+    Conflict, FolderScan, FolderStats, Store, Workspace, WorkspaceProfile,
+};
 use std::{env, fs, net::TcpStream, path::PathBuf};
+
+fn counts(site: &Workspace, directory: &str) -> anyhow::Result<FolderStats> {
+    let mut job = FolderScan::start(site, directory)?;
+    loop {
+        if let Some(data) = job.advance(site)? {
+            return Ok(data);
+        }
+    }
+}
 
 #[test]
 #[ignore = "python tests/loopback_agent.py"]
@@ -73,6 +84,17 @@ fn b53_agent_workspace() -> anyhow::Result<()> {
     let hits = site.search("Mark191", &[], false)?;
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].file_path, "_work/__deep/post.md");
+    // B192. Same saved documents over SSH and plain SFTP. Older protocol-1
+    // helpers must fall back once, then skip unsupported inventory requests.
+    let summary = counts(&site, "_summary")?;
+    assert_eq!((summary.direct.folders, summary.total.folders), (1, 2));
+    let raw = &summary.total.posts;
+    assert_eq!((raw.public, raw.private, raw.draft), (2, 1, 1));
+    assert_eq!(summary.total.nested.public, 1);
+    assert_eq!(summary.total.nested.private, 2);
+    assert_eq!(summary, counts(&basic, "plain-summary")?);
+    assert_eq!(summary, counts(&site, "old-summary")?);
+    assert_eq!(summary, counts(&site, "old-summary")?);
     drop(basic);
     assert_eq!(session.timeout(), 5000);
     let doc = site.read("한글/long.md")?;
@@ -157,6 +179,12 @@ fn b53_agent_workspace() -> anyhow::Result<()> {
         "hidden",
         "static",
     )?;
+    // B192. The visible directory does not yet exist.
+    let stats = counts(&hugo, "posts")?;
+    assert_eq!(
+        (stats.total.posts.public, stats.total.posts.private),
+        (0, 1)
+    );
     // B189. The page can be large and can live under the hidden root.
     // Opening the form after the tab must only check its hash.
     let index = "posts/_index.md";

@@ -15,14 +15,7 @@ pub struct Store {
     agent: Option<Agent>,
 }
 
-#[derive(PartialEq, Eq, Debug, Clone, Copy)]
-pub(super) enum Kind {
-    File,
-    Directory,
-    Other,
-}
-
-pub(super) use inn_agent::validate;
+pub(super) use inn_agent::{validate, EntryKind as Kind};
 
 pub(super) fn join(dir: &str, file: &str) -> String {
     if dir.is_empty() {
@@ -114,6 +107,22 @@ impl Store {
 
     pub(super) fn kind(&self, path: &str) -> Result<Option<Kind>> {
         checked_kind(self.storage.as_ref(), path)
+    }
+
+    // B192. A registered Hugo section can exist on only one side. Preserve
+    // Kind::Other for invalid _index.md entries without following any links.
+    pub(super) fn inventory_entries(&self, path: &str) -> Result<Option<Vec<(String, Kind)>>> {
+        match self.kind(path)? {
+            None => Ok(None),
+            Some(Kind::Directory) => Ok(Some(
+                self.storage
+                    .entries(path)?
+                    .into_iter()
+                    .filter_map(|(name, kind)| Some((name?, kind)))
+                    .collect(),
+            )),
+            _ => bail!("글 폴더를 선택하세요."),
+        }
     }
 
     pub(super) fn list(&self, path: &str) -> Result<Vec<(String, Kind)>> {

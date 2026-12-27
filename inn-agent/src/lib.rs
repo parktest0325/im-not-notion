@@ -5,7 +5,17 @@ use sha2::{Digest, Sha256};
 
 pub mod folder;
 pub mod frontmatter;
+pub mod inventory;
 pub mod search;
+
+// B192. Only regular files and directories may be traversed. Other entries
+// are still significant when the name belongs to a folder policy.
+#[derive(PartialEq, Eq, Debug, Clone, Copy)]
+pub enum EntryKind {
+    File,
+    Directory,
+    Other,
+}
 
 pub const PROTOCOL: u32 = 1;
 pub const MAX_MESSAGE: u64 = 64 * 1024 * 1024;
@@ -69,6 +79,13 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         folders: Vec<String>,
     },
+    // B192. One read-only subtree query, including a registered Hugo mirror.
+    FolderInventory {
+        directory: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hidden: Option<String>,
+        innk: bool,
+    },
     Tree {
         directory: String,
         sections: Vec<String>,
@@ -105,6 +122,9 @@ pub enum Reply {
         entries: std::collections::BTreeMap<String, frontmatter::PostState>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         folder_order: Option<Vec<String>>,
+    },
+    FolderInventory {
+        inventory: inventory::Inventory,
     },
     Copied {
         names: Vec<Option<String>>,

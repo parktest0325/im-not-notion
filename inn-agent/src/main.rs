@@ -206,9 +206,58 @@ fn tree(root: &Path, directory: &str, sections: Vec<String>, depth: u8) -> Resul
     Ok(Reply::Tree { entries })
 }
 
+// B192. Recheck each site-relative path before reading its metadata. The
+// helper returns the two roots as a single logical tree for registered Hugo.
+fn folder_inventory(
+    root: &Path,
+    directory: String,
+    hidden: Option<String>,
+    innk: bool,
+) -> Result<Reply> {
+    let mut scan = inn_agent::inventory::Scan::new(directory, hidden, innk)?;
+    loop {
+        let inventory = scan.step(
+            |path| {
+                let Some(dir) = resolve(root, path, true)? else {
+                    return Ok(None);
+                };
+                let mut entries = Vec::new();
+                for entry in fs::read_dir(dir)? {
+                    let entry = entry?;
+                    let metadata = fs::symlink_metadata(entry.path())?;
+                    let kind = if !regular(&metadata) {
+                        inn_agent::EntryKind::Other
+                    } else if metadata.is_dir() {
+                        inn_agent::EntryKind::Directory
+                    } else {
+                        inn_agent::EntryKind::File
+                    };
+                    if let Ok(name) = entry.file_name().into_string() {
+                        entries.push((name, kind));
+                    }
+                }
+                Ok(Some(entries))
+            },
+            |path| {
+                Ok(File::open(
+                    markdown(root, path)?.context("missing header")?,
+                )?)
+            },
+        )?;
+        if let Some(inventory) = inventory {
+            return Ok(Reply::FolderInventory { inventory });
+        }
+    }
+}
+
 fn execute(root: &Path, request: Request) -> Result<Reply> {
     match request {
         Request::Hello => Ok(Reply::Ready { protocol: PROTOCOL }),
+        Request::FolderInventory {
+            directory,
+            hidden,
+            innk,
+        } => folder_inventory(root, directory, hidden, innk),
         Request::Hash { path } => match markdown(root, &path)? {
             Some(path) => Ok(Reply::Revision {
                 revision: digest(File::open(path)?)?,

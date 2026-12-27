@@ -13,6 +13,7 @@ pub(super) struct Agent {
     session: Session,
     command: String,
     folder_order: Cell<bool>,
+    folder_inventory: Cell<bool>,
 }
 
 impl Agent {
@@ -22,6 +23,7 @@ impl Agent {
             session,
             command: format!("'{root}/inn-agent' --stdio"),
             folder_order: Cell::new(true),
+            folder_inventory: Cell::new(true),
         };
         ensure!(
             matches!(
@@ -113,6 +115,29 @@ impl Agent {
             }
         }
         Default::default()
+    }
+
+    // B192. Older protocol-1 helpers reject the new op. Remember this only
+    // for the current connection. The fallback uses the same bounded parser.
+    pub fn folder_inventory(
+        &self,
+        directory: &str,
+        hidden: Option<&str>,
+        innk: bool,
+    ) -> Option<inn_agent::inventory::Inventory> {
+        if !self.folder_inventory.get() {
+            return None;
+        }
+        match self.send(&Request::FolderInventory {
+            directory: directory.into(),
+            hidden: hidden.map(str::to_owned),
+            innk,
+        }) {
+            Ok(Reply::FolderInventory { inventory }) => return Some(inventory),
+            Ok(Reply::Invalid) => self.folder_inventory.set(false),
+            _ => {}
+        }
+        None
     }
 
     pub fn hash(&self, path: &str) -> Result<String> {

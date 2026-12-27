@@ -445,6 +445,16 @@ Windows MSVC 빌드에서 [Cargo 설정](../../.cargo/config.toml)이 libssh2의
 2. [`move_directory`와 `deletion_plan`](../../src-tauri/src/workspace/entries.rs)은 글 파일을 현재 연결의 규칙으로 판정한다. `_note.md`는 상위 폴더를 옮길 때 함께 옮긴다. 이런 파일이 남아 있으면 일괄 삭제를 거부한다. `_index.md`는 기존 폴더 설정 처리와 삭제 순서를 따른다.
 3. [`inn-agent`의 `walk`와 `Publications`](../../inn-agent/src/main.rs)는 파일 종류를 확인하고 재귀 검색과 정렬을 처리한다. [워크스페이스](../../src-tauri/tests/workspace.rs), [원격 검색과 정렬](../../tests/loopback_agent.py), [폴더 생성과 이름 변경](../../tests/windows_folders.py), [블로그 영역의 글 생성](../../tests/windows_section_paths.py), [사이트 열기](../../tests/windows_agent.py)에서 확인한다.
 
+## B192 폴더와 글 개수
+
+[FolderSummary](../../src/workspace/FolderSummary.svelte)는 속성 창 안에서만 `workspace_folder_stats`를 호출한다. 연결 ID, 상대 경로, 요청 ID를 보내며 결과를 글 캐시나 폴더 설정 버전에 넣지 않는다. 창을 닫으면 진행 중인 조회를 취소하고 늦은 응답을 무시한다. [명령 처리](../../src-tauri/src/commands/workspace_command.rs)는 SFTP를 여러 단계로 나눠 중간에 워크스페이스 잠금을 돌려주고 연결을 다시 확인한다.
+
+[FolderScan](../../src-tauri/src/workspace/folder_stats.rs)은 [inn-agent](../../inn-agent/src/main.rs)에 `folder_inventory` 한 건으로 현재 폴더와 Hugo 숨김 경로를 전달한다. 경로별 상태만 돌려받고, 에이전트가 없거나 이전 버전이면 [동일한 순회 코드](../../inn-agent/src/inventory.rs)를 INN에서 실행한다. [머리말 판정](../../inn-agent/src/frontmatter.rs)은 파일당 최대 256KiB를 읽는다. 변경 여부를 확인하는 폴더 원문과 집계용 머리말은 서로 다른 요청이다.
+
+`FolderStats::count`가 연결의 경로 규칙을 적용하고 `direct`와 `total`에 각각 폴더 수, 글 자체 상태별 개수, 하위 정책까지 고려한 개수를 반환한다. [appliedCounts](../../src/workspace/folderProperties.ts)는 상위 제한과 폼에서 선택한 범위를 적용한다. 체크박스나 공개 범위를 눌러도 추가 요청은 없다.
+
+[워크스페이스 집계](../../src-tauri/tests/folder_stats.rs) · [SSH 전송량과 이전 버전](../../tests/loopback_agent.py) · [로컬 화면](../../tests/windows_folder_stats.py) · [원격 화면](../../tests/windows_agent.py)
+
 ## B161–B163 폴더 속성
 
 `Layout::resolve`가 사이트를 열 때 `innk::folder_navigation`으로 활성 테마만 한 번 읽어 글 속성의 `category` 표시 여부를 정합니다. [폴더 편집](../../src/workspace/FolderProperties.svelte)은 `folder`가 있는 연결에서 제공하며 저장할 수 있는 항목은 `FolderDocument.fields`를 따릅니다. `workspace_folder`와 `workspace_save_folder`가 [Workspace::folder와 save_folder](../../src-tauri/src/workspace/folders.rs)를 호출합니다.

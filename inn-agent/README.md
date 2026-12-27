@@ -25,8 +25,11 @@ INN은 기존 SSH 연결에서 블로그의 절대경로로 `inn-agent --stdio`�
 | `patch` | `path, base, target, edits` | `revision`과 검증한 새 SHA-256 |
 | `search` | `directory, query, tags, all, innk` | `matches`에 상대경로, 줄 번호, 일치한 줄과 숨김 여부. innk는 `draft`, `protected`와 보호된 글의 `individual` 값도 전달합니다. |
 | `publications` | `directory`, 선택 값 `include_protection` | B69·B79·B83. 직계 Markdown 파일명과 `public`, `private`, `draft`, `unknown` 상태를 반환합니다. `include_protection: true`이면 `post_states` 응답에 파일별 `visibility`와 `protected`를 함께 담습니다. 보호된 글에만 `individual`을 추가합니다. 개인 비밀번호가 있으면 `true`, 공용이면 `false`입니다. 이전 에이전트의 응답에 누락된 값은 편집기가 SFTP로 머리말을 읽어 보충합니다. |
+| `folder_inventory` | `directory, innk` 및 선택적인 Hugo `hidden` 경로 | `inventory.folders`와 `inventory.posts`에 선택한 폴더 아래 상대 경로별 공개 상태를 담습니다. |
 | `tree` | `directory, sections, depth` | `tree`에 Hugo 파일·폴더 경로와 정렬용 `weight, date` |
 | `copy_images` | `directory, post, sources` | `copied`에 원본 순서대로 복사된 이름 또는 `null` |
+
+[B192 폴더 속성 집계](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b192.md)는 속성 창을 열 때만 요청합니다. `directory`와 `hidden`은 실행 파일이 있는 폴더 기준 상대 경로입니다. Hugo는 일반·숨김 경로의 항목을 합칩니다. innk는 하위 폴더의 `_index.md` 설정을 함께 읽습니다. 제목·본문·비밀번호 해시는 응답에 담지 않습니다. INN은 이 결과에 연결별 영역 규칙을 적용하고 직계·전체 개수를 계산합니다. 이전 도우미가 `invalid`로 응답하면 해당 연결에서는 SFTP로 집계합니다.
 
 [B168 폴더 정렬](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b168.md)을 사용하면 `publications` 요청에 `include_protection: true`와 직계 폴더명 배열 `folders`가 함께 들어갑니다. 에이전트가 해당 폴더의 `_index.md` 머리말을 읽고 `post_states` 응답의 `folder_order`에 정렬한 폴더명만 돌려줍니다. 설정 원문과 표시 이름은 전송하지 않습니다. `folders`가 없으면 기존 응답 형식을 유지합니다. 구버전 도우미와 연결한 INN은 필요한 머리말을 SFTP로 직접 읽습니다.
 

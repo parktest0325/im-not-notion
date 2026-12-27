@@ -4,6 +4,7 @@
   import { Folder, LockKeyhole, EyeOff, Globe } from "lucide-svelte";
   import { addToast, relativeFilePath, selectedCursor } from "../stores";
   import Popup from "../component/Popup.svelte";
+  import FolderSummary from "./FolderSummary.svelte";
   import { session } from "./session";
   import { describe, conflict, relative } from "./api";
   import { folderValues, saveFolderValues, folderSource, folderScope, type FolderValues } from "./folderProperties";
@@ -89,6 +90,9 @@
 <Popup title="폴더 속성" width="460px" isLoading={loading} busy={saving} closePopup={close}>
   <svelte:fragment slot="leading"><Folder size={16} /></svelte:fragment>
   <p class="path">{[site.content_dir, directory].filter(Boolean).join("/")}/<strong>{spec.filename}</strong></p>
+  {#if doc || (error && !loading)}
+    <FolderSummary {directory} effective={doc ? effective : undefined}/>
+  {/if}
   {#if doc}
     <form id="folder-properties" on:submit|preventDefault={save}>
       {#if doc.fields.includes(FolderField.Title) || doc.fields.includes(FolderField.Weight)}

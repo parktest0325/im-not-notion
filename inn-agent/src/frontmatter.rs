@@ -176,36 +176,8 @@ fn b69_publication_uses_only_the_first_yaml_header() {
 
 // B53. Section ordering reads only front matter. A malformed or missing header
 // leaves the entry visible with the same defaults as an unweighted, undated post.
-pub fn ordering(
-    mut input: impl std::io::BufRead,
-) -> std::io::Result<(Option<i32>, Option<String>)> {
-    let mut first = String::new();
-    input.read_line(&mut first)?;
-    let marker = first.trim_start_matches('\u{feff}').trim_end();
-    let value = if matches!(marker, "---" | "+++") {
-        let mut header = first.clone();
-        loop {
-            let at = header.len();
-            if input.read_line(&mut header)? == 0 {
-                return Ok((None, None));
-            }
-            if header[at..].trim_end() == marker {
-                break;
-            }
-        }
-        parse(&header)
-    } else if marker.starts_with('{') {
-        use std::io::Read;
-        serde_json::Deserializer::from_reader(
-            first.trim_start_matches('\u{feff}').as_bytes().chain(input),
-        )
-        .into_iter::<Value>()
-        .next()
-        .and_then(Result::ok)
-    } else {
-        None
-    };
-    let Some(value) = value else {
+pub fn ordering(input: impl std::io::BufRead) -> std::io::Result<(Option<i32>, Option<String>)> {
+    let Some(value) = page_header(input)? else {
         return Ok((None, None));
     };
     let weight = value.get("weight").and_then(|w| {
@@ -222,9 +194,83 @@ pub fn ordering(
     Ok((weight, date))
 }
 
+// B192. No header is valid for Hugo. A broken header has an unknown state.
+pub(crate) fn hugo_publication(input: impl std::io::Read) -> Publication {
+    use std::io::{BufRead, BufReader};
+    let mut reader = BufReader::with_capacity(2048, input.take(256 * 1024));
+    // Plain Hugo pages can have a single very long line. Avoid transferring
+    // it just to discover there is no opening marker.
+    match reader.fill_buf() {
+        Ok([b'-' | b'+' | b'{' | 0xef, ..]) => {}
+        Ok(_) => return Publication::Public,
+        Err(_) => return Publication::Unknown,
+    }
+    match page_header(reader) {
+        Ok(Some(Value::Null)) => Publication::Public,
+        Ok(Some(value)) if value.is_object() => match value.get("draft") {
+            Some(Value::Bool(true)) => Publication::Draft,
+            Some(Value::Bool(false)) | None => Publication::Public,
+            _ => Publication::Unknown,
+        },
+        _ => Publication::Unknown,
+    }
+}
+
+fn page_header(mut input: impl std::io::BufRead) -> std::io::Result<Option<Value>> {
+    let mut first = String::new();
+    input.read_line(&mut first)?;
+    let marker = first.trim_start_matches('\u{feff}').trim_end();
+    let value = if matches!(marker, "---" | "+++") {
+        let mut header = first.clone();
+        loop {
+            let at = header.len();
+            if input.read_line(&mut header)? == 0 {
+                return Ok(None);
+            }
+            if header[at..].trim_end() == marker {
+                break;
+            }
+        }
+        parse(&header)
+    } else if marker.starts_with('{') {
+        use std::io::Read;
+        serde_json::Deserializer::from_reader(
+            first.trim_start_matches('\u{feff}').as_bytes().chain(input),
+        )
+        .into_iter::<Value>()
+        .next()
+        .and_then(Result::ok)
+    } else {
+        Some(Value::Object(Default::default()))
+    };
+    Ok(value)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn b192_hugo_counts_stop_after_metadata_even_on_large_articles() {
+        use std::io::Cursor;
+        use Publication::*;
+        for (text, expected) in [
+            ("\u{feff}---\r\ndraft: true\r\n---\r\n", Draft),
+            ("---\n---\n", Public),
+            ("+++\ndraft = false\n+++\n", Public),
+            ("{\"draft\":true}\n", Draft),
+            ("---\ndraft: true\n", Unknown),
+            ("---\ndraft: unexpected\n---\n", Unknown),
+            ("plain text without a newline", Public),
+        ] {
+            let page = format!("{text}{}", "z".repeat(300_000));
+            let mut source = Cursor::new(page.as_bytes());
+            assert_eq!(hugo_publication(&mut source), expected);
+            if expected != Unknown {
+                assert!(source.position() <= 2048, "{text}");
+            }
+        }
+    }
 
     #[test]
     fn b53_tree_reads_only_the_sorting_fields() {

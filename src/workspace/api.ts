@@ -1,6 +1,6 @@
 import type { DocumentChanges } from "../content/documentChanges";
 import { invoke } from "@tauri-apps/api/core";
-import type { FolderDocument, WorkspaceDocument, FileSystemNode, WorkspaceError, WorkspaceSave, WorkspaceInfo, WorkspaceMatch } from "../types/generated";
+import type { FolderDocument, FolderStats, WorkspaceDocument, FileSystemNode, WorkspaceError, WorkspaceSave, WorkspaceInfo, WorkspaceMatch } from "../types/generated";
 
 export function describe(error: unknown): string {
   if (typeof error === "object" && error && "message" in error) return String(error.message);
@@ -18,6 +18,10 @@ export function workspaceApi({ id }: WorkspaceInfo) {
     list: (directory: string) => invoke<FileSystemNode[]>("workspace_list", { id, directory }),
     // B161/B189. The form asks for a directory. Explicit source tabs use the same underlying file.
     folder: (directory: string) => invoke<FolderDocument>("workspace_folder", { id, directory }),
+    // B192. Keep counts separate from the editable snapshot and its revision.
+    folderStats: (directory: string, ticket: string) =>
+      invoke<FolderStats>("workspace_folder_stats", { id, directory, ticket }),
+    cancelFolderStats: (ticket: string) => invoke<void>("workspace_cancel_folder_stats", { ticket }),
     saveFolder: (directory: string, revision: string, text: string) =>
       invoke<void>("workspace_save_folder", { id, directory, revision, text }),
     connected: () => invoke<boolean>("check_connection", { id }),

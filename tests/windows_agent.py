@@ -46,6 +46,13 @@ def check_remote(ui, site, port):
     assert ui.tree.locator('[data-tree-path^="/_notes/"]').evaluate_all(
         "rows => rows.map(row => row.dataset.treePath)"
     ) == ["/_notes/test.md", "/_notes/_index.md"]
+    # B192. Opening the folder page and expanding a row never requests a count.
+    ui.item("_notes").click(button="right")
+    page.locator(".tree-context-menu").get_by_role("button", name="폴더 속성").click()
+    dialog = page.get_by_role("dialog", name="폴더 속성")
+    expect(dialog.locator(".totals strong")).to_have_text(["0", "1"])
+    expect(dialog.locator(".folder-summary tbody td")).to_have_text(["0", "0", "1"])
+    dialog.get_by_role("button", name="취소").click()
     ui.find("Entry191")
     expect(ui.selected).to_have_attribute("title", "/_notes/test.md")
     ui.check_site("https://remote.example/blog/_notes/test/")
@@ -118,6 +125,13 @@ def check_hugo(ui, folder, port):
     ui.item("blog/extra").click()
     expect(ui.selected).to_have_attribute("title", "/blog/extra/_index.md")
     expect(page.locator(".preview-body")).to_contain_text("Hidden introduction")
+    # B192. A folder found only in the Hugo mirror is counted once.
+    ui.item("blog/extra").click(button="right")
+    page.locator(".tree-context-menu").get_by_role("button", name="폴더 속성").click()
+    dialog = page.get_by_role("dialog", name="폴더 속성")
+    expect(dialog.locator(".totals strong")).to_have_text(["0", "1"])
+    expect(dialog.locator(".folder-summary tbody td")).to_have_text(["0", "1", "0"])
+    dialog.get_by_role("button", name="취소").click()
     ui.item("blog/notes").click()
     expect(ui.selected).to_have_attribute("title", "/blog/notes/_index.md")
     expect(page.locator(".preview-body")).to_contain_text("Folder with weight")
@@ -181,6 +195,9 @@ def main():
             with editor(pw, folder) as ui:
                 check_hugo(ui, folder, legacy_port)
         assert not innk.errors and not hugo.errors
+        for remote_site, target in [(innk, "content/_notes"), (hugo, "content/blog/extra")]:
+            queries = [req["directory"] for req, *_ in remote_site.requests if req["op"] == "folder_inventory"]
+            assert queries == [target], queries
         assert sum(n for op, name, n in innk.traffic if op == "read" and name.endswith("/long.md")) == 102400
         assert not any(op == "write" and "/content/" in path for op, path, _ in innk.traffic + hugo.traffic)
         hidden_reads = [n for op, path, n in hugo.traffic if op == "read" and path.endswith("/hidden.md")]
