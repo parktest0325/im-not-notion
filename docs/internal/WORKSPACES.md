@@ -326,7 +326,7 @@ python tests/windows_capabilities.py
 
 [TreeNode.onFileClick](../../src/sidebar/TreeNode.svelte)은 경로와 폴더 여부를 [createContentTree.selectNode](../../src/workspace/contentTree.ts)에 전달한다. `selectedCursor`를 변경하기 전에 같은 항목이 선택돼 있었는지 확인한다. 이미 선택된 폴더가 펼쳐져 있으면 `expand(path, false)`로 접고 글 전환 없이 끝낸다. 접힌 폴더를 누르면 `expand(path, true)`로 펼친다. 화살표는 계속 `expand(path, !opened)`만 호출한다.
 
-등록된 섹션의 경우 `refreshList`가 탭을 정리할 때 만든 파일 경로 집합을 `sectionFiles`에 유지한다. `selectNode`는 `folder.open_on_select`와 이 기기의 표시 옵션이 켜져 있고 `folder.filename`으로 만든 경로가 이 집합에 있을 때만 글 경로를 반환한다. 태그를 걸어도 실제 섹션 글 유무는 바뀌지 않는다. 글 경로가 없으면 현재 글과 도구 탭을 유지한다. 좁은 화면에서 폴더를 선택해도 탐색기가 닫히지 않도록 파일을 직접 선택할 때만 `open`을 보낸다.
+등록된 섹션의 경우 `updateList`가 탭을 정리할 때 만든 파일 경로 집합을 `sectionFiles`에 유지한다. 폴더별 조회에서는 `cache`에 직계 자식 목록이 있다. `selectNode`는 이 기기의 표시 옵션이 켜져 있고 `folder.filename`에 해당하는 파일이 실제 목록에 있을 때 원문 경로를 반환한다. 태그를 걸어도 실제 섹션 글 유무는 바뀌지 않는다. 글 경로가 없으면 현재 글과 도구 탭을 유지한다. 좁은 화면에서 폴더를 선택해도 탐색기가 닫히지 않도록 파일을 직접 선택할 때만 `open`을 보낸다.
 
 [트리 검사](../../tests/content-tree.test.mjs) · [실제 앱의 check_section_folder](../../tests/windows_editor.py) · [입력과 예외 처리](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b77.md)
 
@@ -401,7 +401,7 @@ Windows MSVC 빌드에서 [Cargo 설정](../../.cargo/config.toml)이 libssh2의
 
 1. [Layout::resolve](../../src-tauri/src/workspace/profile.rs)가 기존 TOML을 읽습니다. [sections::read](../../src-tauri/src/workspace/profile/innk/sections.rs)가 최상위 `sections`를 검증합니다. 항목별 ID·표시 이름·콘텐츠 상대 경로만 `WorkspaceCapabilities.content_sections`에 보냅니다. TOML 원문이나 파싱 오류의 원문은 화면에 포함하지 않습니다.
 2. 연결별 `Box<dyn BlogEngine>`이 경로 규칙을 보관합니다. [InnkEngine::section](../../src-tauri/src/workspace/profile/innk.rs)은 첫 경로 요소와 영역 이름을 정확히 비교합니다. `fields`, `page_path`, `validate_path`, `validate_move`와 `validate_directory_change`에서 같은 정의를 사용합니다. 기존 [위치별 첨부 이동](../../src-tauri/src/workspace/move_post.rs) 규칙을 유지합니다.
-3. [createContentTree](../../src/workspace/contentTree.ts)는 조회한 루트를 폴더별로 한 번 분리합니다. `folder = ""`가 나머지 항목을 받고 폴더가 없어도 제목을 표시합니다. `hasSectionIndex`는 Hugo의 `_index.md` 처리, `grouped`는 서버가 준 영역 표시를 담당합니다. `showSection`은 선택한 영역을 기록합니다. `load`는 캐시를 비운 후에도 다른 영역의 하위 폴더를 재조회하지 않고 펼침 상태를 보존합니다. [탐색기](../../src/sidebar/FileControlSection.svelte)와 [경로 입력](../../src/workspace/PathDialog.svelte)이 `sectionOf`를 공유합니다. 일괄 이동 전에 선택한 경로 전체를 검사합니다.
+3. [createContentTree](../../src/workspace/contentTree.ts)는 조회한 루트를 폴더별로 한 번 분리합니다. `folder = ""`가 나머지 항목을 받고 폴더가 없어도 제목을 표시합니다. `folder`가 폴더 파일 형식을 지정하고 `grouped`는 영역 표시를 담당합니다. `showSection`은 선택한 영역을 기록합니다. `load`는 캐시를 비운 후에도 다른 영역의 하위 폴더를 재조회하지 않고 펼침 상태를 보존합니다. [탐색기](../../src/sidebar/FileControlSection.svelte)와 [경로 입력](../../src/workspace/PathDialog.svelte)이 `sectionOf`를 공유합니다. 일괄 이동 전에 선택한 경로 전체를 검사합니다.
 4. [VisitorPanel](../../src/visits/VisitorPanel.svelte)이 목록 주소와 표시 이름을 매핑합니다. [누적 통계](../../src-tauri/src/services/visitor_report.py)는 기존 기록에 제목과 경로가 필요할 때 전달받은 폴더 목록을 사용합니다. 과거 방문 로그의 경로는 변경하지 않습니다.
 
 [워크스페이스 검사](../../src-tauri/tests/workspace.rs), [탐색기 검사](../../tests/content-tree.test.mjs), [실제 서버와 렌더링](../../src-tauri/tests/render_sites.rs), [Windows 로컬·SSH](../../tests/windows_sections.py), [사이트 보기와 활동 기록](../../tests/windows_activity.py)에서 검증합니다.
@@ -425,11 +425,19 @@ Windows MSVC 빌드에서 [Cargo 설정](../../.cargo/config.toml)이 libssh2의
 
 [BlogEngine](../../src-tauri/src/workspace/profile.rs)은 사이트의 글과 폴더 형식을 해석한다. 로컬 디스크, SFTP, SSH 에이전트는 동일한 파일 규칙을 사용한다. 서버 이름이나 주소로 규칙을 고르지 않는다.
 
-1. `WorkspaceCapabilities.tree_mode`가 트리 조회를 결정한다. `folder: Option<FolderSpec>`는 파일명, 웹 페이지 여부, 폴더를 선택할 때 열지 여부를 따로 준다. 일반 Markdown에는 명세가 없다. [createContentTree](../../src/workspace/contentTree.ts)와 탭은 이 명세를 공유한다. [visibleFiles](../../src/workspace/folderFiles.ts)는 원래 트리를 보존한 채 `inn.tree.folderFiles`를 화면에 반영한다.
+1. `WorkspaceCapabilities.tree_mode`가 트리 조회를 결정한다. `folder: Option<FolderSpec>`는 파일명과 웹 페이지 여부를 준다. 폴더를 선택했을 때 여는 동작은 INN에서 공통으로 처리한다. 일반 Markdown에는 명세가 없다. [createContentTree](../../src/workspace/contentTree.ts)와 탭은 이 명세를 공유한다. [visibleFiles](../../src/workspace/folderFiles.ts)는 원래 트리를 보존한 채 `inn.tree.folderFiles`를 화면에 반영한다.
 2. [folder_snapshot](../../src-tauri/src/workspace/folders.rs)은 디렉터리와 연결에 정의된 파일명을 합친다. `folder_fields`에서 편집 항목을 받고, `Visibility`가 있는 경우만 상위 공개 범위를 조회한다. 경로, 상위 공개 범위, 파일 존재 여부와 내용을 조합해 폼의 버전을 정한다.
 3. innk 원문은 `read_policy`와 `update_policy`로 진입해 폼과 같은 검증과 교체 절차를 따른다. 사용자가 직접 저장한다. Hugo 페이지 원문은 기존 편집기 API를 유지한다. 소개 글 속성을 저장할 때도 에이전트가 있으면 `Store::update`가 변경분을 보낸다. 한쪽에서 저장한 뒤 다른 쪽의 과거 버전을 쓰면 충돌로 처리한다.
 4. 로컬 Hugo와 SFTP만 허용하는 등록 사이트는 `page_folder_order`로 폴더 소개 글의 순서와 날짜를 읽는다. 에이전트나 셸이 제공하는 일괄 정렬 정보가 있으면 개별 파일을 다시 읽지 않는다. [sort_tree](../../src-tauri/src/services/file_service.rs)는 파일마다 정렬 키를 한 번만 만든다.
 5. [Windows 시나리오](../../tests/windows_folders.py)가 두 연결을 번갈아 열어 원문, 폼, 파일 표시와 재정렬을 검증한다. [SSH 테스트](../../tests/loopback_agent.py)에서 소개 페이지의 재다운로드와 전체 재전송을 검사한다.
+
+## B190 탐색기 정렬과 원문 자동 열기
+
+[ExplorerGroup::of](../../src-tauri/src/workspace/mod.rs)를 첫 정렬 키로 사용한다. `Workspace::entries`는 편집기 목록에서만 폴더 파일을 마지막에 두고, 일반 목록은 기존 정렬을 유지한다. 등록된 Hugo는 [build_file_tree](../../src-tauri/src/services/file_service.rs)에서 숨김 경로를 병합한 후 `sort_tree`로 각 단계의 폴더, 일반 글, 폴더 파일을 정렬한다. 글과 폴더의 `weight`와 날짜는 실제 저장 경로로 찾는다.
+
+[selectNode](../../src/workspace/contentTree.ts)는 선택한 폴더의 목록을 기다린다. 화살표가 먼저 요청한 경우에도 같은 `listing`을 기다린다. 응답 전에 다른 항목을 선택하거나 폴더를 접거나 목록을 다시 불러오면 원문 탭을 열지 않는다. [onFileClick](../../src/sidebar/TreeNode.svelte)은 선택이 유효한 경우에만 기존 문서 전환 흐름으로 전달한다. 화살표, 전체 펼치기, 드래그, 다중 선택은 자동으로 파일을 열지 않는다.
+
+[로컬과 Markdown 정렬](../../src-tauri/tests/workspace.rs) · [느린 응답과 요청 횟수](../../tests/content-tree.test.mjs) · [Windows 탐색기](../../tests/windows_folders.py) · [SSH와 숨김 글](../../tests/windows_agent.py)
 
 ## B161–B163 폴더 속성
 

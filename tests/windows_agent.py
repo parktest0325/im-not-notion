@@ -39,6 +39,13 @@ def check_remote(ui, site, port):
     ui.register("변경분", port, agent=True)
     expect(page.locator(".transport")).to_have_text("inn-agent")
     expect(page.locator(".transport")).to_have_attribute("title", "/site/inn-agent · 변경분 저장 및 검색")
+    # B190. Exercise a lazy network folder with a real policy and a normal post.
+    ui.item("notes").click()
+    expect(ui.selected).to_have_attribute("title", "/notes/_index.md")
+    expect(page.locator(".preview-body")).to_contain_text("weight: 41")
+    assert ui.tree.locator('[data-tree-path^="/notes/"]').evaluate_all(
+        "rows => rows.map(row => row.dataset.treePath)"
+    ) == ["/notes/test.md", "/notes/_index.md"]
     observe_saves(page)
     ui.item("long.md").click()
     preview = page.locator(".preview-body")
@@ -99,6 +106,18 @@ def check_hugo(ui, folder, port):
     files = [item for item in ui.tree.locator("[title]").evaluate_all("els => els.map(e => e.title)")
              if item in ("/blog/a.md", "/blog/z.md", "/blog/old.md")]
     assert files == ["/blog/z.md", "/blog/a.md", "/blog/old.md"], files
+    # B190. Hidden-only folders and posts join the list before it is sorted.
+    roots = ui.tree.locator('[data-tree-path^="/blog/"]').evaluate_all(
+        "rows => rows.map(row => row.dataset.treePath)"
+    )
+    assert roots == ["/blog/extra", "/blog/notes", "/blog/z.md", "/blog/a.md",
+                     "/blog/hidden.md", "/blog/old.md", "/blog/_index.md"], roots
+    ui.item("blog/extra").click()
+    expect(ui.selected).to_have_attribute("title", "/blog/extra/_index.md")
+    expect(page.locator(".preview-body")).to_contain_text("Hidden introduction")
+    ui.item("blog/notes").click()
+    expect(ui.selected).to_have_attribute("title", "/blog/notes/_index.md")
+    expect(page.locator(".preview-body")).to_contain_text("Folder with weight")
     ui.find("Hugo hidden")
     ui.check_site("https://hugo.example/Base/unlisted/blog/hidden/")
     ui.button("숨김 해제").click()
@@ -137,9 +156,19 @@ def main():
         blog = legacy / "site/content/blog"
         (blog / "z.md").write_bytes(b'+++\nweight = 1\ndate = 2026-07-03\n+++\nZ')
         (blog / "a.md").write_bytes(b'---\nweight: 1\ndate: 2020-01-01\n---\nA')
+        # The root _index has the smallest weight but always belongs last.
+        (blog / "_index.md").write_bytes(b"---\nweight: -80\n---\nBlog")
+        (blog / "notes/_index.md").write_bytes(b"---\nweight: 50\n---\nFolder with weight")
+        extra = legacy / "site/content/unlisted/blog/extra"
+        extra.mkdir()
+        (extra / "_index.md").write_bytes(b"---\nweight: -3\n---\nHidden introduction")
+        (extra / "one.md").write_bytes(b"Hidden post")
         hidden_size = (legacy / "site/content/unlisted/blog/hidden.md").stat().st_size
         long = remote / "site/content/long.md"
         long.write_bytes(large_post())
+        (long.parent / "notes").mkdir()
+        (long.parent / "notes/_index.md").write_bytes(b"---\nweight: 41\n---\n")
+        (long.parent / "notes/test.md").write_bytes(b"---\ntitle: Test\n---\nPost")
         innk, hugo = AgentFixture(remote, binary), AgentFixture(legacy, binary)
         with fixture(remote, account=innk.account) as port, fixture(legacy, account=hugo.account) as legacy_port, sync_playwright() as pw:
             with editor(pw, folder) as ui:

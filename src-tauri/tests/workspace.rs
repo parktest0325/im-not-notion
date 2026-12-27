@@ -1040,7 +1040,6 @@ fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::
             folder: Some(FolderSpec {
                 filename: "_index.md".into(),
                 page: false,
-                open_on_select: false,
             }),
             visitor_stats: true,
             community: true,
@@ -1062,7 +1061,6 @@ fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::
                 folder: plugins.then(|| FolderSpec {
                     filename: "_index.md".into(),
                     page: true,
-                    open_on_select: false,
                 }),
                 image_syntax,
                 ..Default::default()
@@ -1677,10 +1675,9 @@ fn b189_hugo_local_and_registered_folder_pages_share_fields_and_keep_body() -> a
     let registered = Workspace::configured_hugo(Store::local(root.path())?, "unlisted", "static")?;
     assert_eq!(local.info.capabilities.tree_mode, TreeMode::Folders);
     assert_eq!(registered.info.capabilities.tree_mode, TreeMode::Sections);
-    for (i, editor) in [&local, &registered].iter().enumerate() {
+    for editor in [&local, &registered] {
         let spec = editor.info.capabilities.folder.as_ref().unwrap();
         assert!(spec.page);
-        assert_eq!(spec.open_on_select, i == 1);
         assert_eq!(spec.filename, "_index.md");
         fs::write(content.join(path), page)?;
         let doc = editor.folder("blog/notes")?;
@@ -1726,6 +1723,54 @@ fn b189_hugo_local_and_registered_folder_pages_share_fields_and_keep_body() -> a
     registered.save_folder("blog", &first.revision, page)?;
     assert_eq!(registered.read("blog/_index.md")?.text, page);
     assert_eq!(local.folder("blog/notes")?.inherited, "public");
+    Ok(())
+}
+
+#[test]
+fn b190_explorer_groups_only_the_configured_folder_file_after_posts() -> anyhow::Result<()> {
+    let root = tempdir()?;
+    fs::write(root.path().join("config.toml"), "content_dir = 'content'")?;
+    fs::write(root.path().join("hugo.toml"), "contentDir = 'content'")?;
+    let content = root.path().join("content");
+    let dir = content.join("notes");
+    fs::create_dir_all(dir.join("z-folder"))?;
+    fs::create_dir_all(dir.join("a-folder"))?;
+    for name in ["_index.md", "index.md", "a.md", "z.md"] {
+        fs::write(dir.join(name), "---\nweight: -100\n---\nPage\n")?;
+    }
+    let names = |site: &Workspace| -> anyhow::Result<Vec<String>> {
+        Ok(site
+            .editor_entries("notes")?
+            .into_iter()
+            .map(|(entry, _)| entry.name)
+            .collect())
+    };
+    for engine in [Innk, Hugo] {
+        let site = Workspace::open(Store::local(root.path())?, engine, None)?;
+        assert_eq!(
+            names(&site)?,
+            [
+                "a-folder",
+                "z-folder",
+                "a.md",
+                "index.md",
+                "z.md",
+                "_index.md"
+            ]
+        );
+    }
+    let plain = Workspace::open(Store::local(&content)?, Markdown, None)?;
+    assert_eq!(
+        names(&plain)?,
+        [
+            "a-folder",
+            "z-folder",
+            "_index.md",
+            "a.md",
+            "index.md",
+            "z.md"
+        ]
+    );
     Ok(())
 }
 

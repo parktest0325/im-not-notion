@@ -138,8 +138,9 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
       children: folders.get(name) ?? [],
     }));
   }
-  const cursorFor = (path: string) => isFolderFile(path) && (spec?.open_on_select || !get(folderFilesVisible))
-    ? parentPath(path) : path;
+  // Explicitly opening a visible source selects its row. A folder activation
+  // keeps the cursor on the folder so a second click can collapse it.
+  const cursorFor = (path: string) => isFolderFile(path) && !get(folderFilesVisible) ? parentPath(path) : path;
   let closed = false;
   let generation = 0;
   const cache = new Map<string, FileSystemNode[]>();
@@ -181,7 +182,15 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     }
   }
 
-  async function refreshList(reset: boolean | Event = true, all = false, scope: string | null = visibleRoot) {
+  // B190. A folder name can be clicked while a disclosure arrow is still
+  // loading the same directory. Share that listing instead of probing a file.
+  let listing: Promise<void> | undefined;
+  function refreshList(reset: boolean | Event = true, all = false, scope: string | null = visibleRoot) {
+    listing = updateList(reset, all, scope);
+    return listing;
+  }
+
+  async function updateList(reset: boolean | Event, all: boolean, scope: string | null) {
     if (closed) return;
     const version = ++generation;
     loading.set(true);
@@ -221,7 +230,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   }
 
   // B77. Only a second activation of the selected, expanded folder collapses it.
-  function selectNode(path: string, directory: boolean): string | undefined {
+  async function selectNode(path: string, directory: boolean): Promise<string | undefined> {
     const wasSelected = get(selectedCursor) === path;
     selectedCursor.set(path);
     if (!directory) return path;
@@ -232,9 +241,21 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
       return;
     }
     if (!opened) expand(path, true);
-    if (!spec?.open_on_select || !get(folderFilesVisible)) return;
+    if (!spec || !get(folderFilesVisible)) return;
     const target = folderFile(path);
-    return sectionFiles.has(target) ? target : undefined;
+    if (usesSections) return sectionFiles.has(target) ? target : undefined;
+
+    // B190. Use only the immediate, unfiltered children. A slow directory
+    // response must not replace a newer selection, a tool, or a different site.
+    if (!cache.has(path)) {
+      const pending = listing;
+      const active = get(relativeFilePath);
+      await pending;
+      if (closed || pending !== listing || get(busy) || !get(folderFilesVisible) ||
+          get(selectedCursor) !== path || !get(expanded).has(path) || get(relativeFilePath) !== active) return;
+    }
+    return cache.get(path)?.some(node => node.type_ === NodeType.File && node.name === spec.filename)
+      ? target : undefined;
   }
 
   function expandAll(path: string, open: boolean) {
@@ -314,7 +335,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     const result = await write(() => api.create(path, directory, title));
     const next = "/" + result;
     reveal(next);
-    selectedCursor.set(cursorFor(next));
+    selectedCursor.set(directory && isFolderFile(next) ? parentPath(next) : next);
     if (!directory || (isFolderFile(next) && get(folderFilesVisible))) relativeFilePath.set(next);
     await refreshList();
   }

@@ -435,10 +435,11 @@ mod tests {
             let list = tree.list("")?;
             assert!(list[0].children.contains_key("_index.md"));
             let children = &list[0].children;
-            assert!(
-                children.get_index_of("z-section").unwrap()
-                    < children.get_index_of("a-section").unwrap()
-            );
+            // B190. A folder file belongs last even when its weight is lower.
+            let names = children.keys().map(String::as_str).collect::<Vec<_>>();
+            assert_eq!(&names[..2], ["z-section", "a-section"]);
+            assert_eq!(names.last(), Some(&"_index.md"));
+            assert!(names[2..names.len() - 1].contains(&"same.md"));
             assert!(tree.remove("blog/_index.md", false, None).is_err());
             assert!(tree
                 .move_entry("blog/_index.md", "blog/other.md", false, None)

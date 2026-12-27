@@ -8,7 +8,7 @@ innk의 [콘텐츠 영역](docs/guide/WORKSPACES.md#innk-콘텐츠-영역)은 �
 
 innk의 **글 속성**에서 [고정과 대표 이미지](docs/guide/WORKSPACES.md#innk-고정과-대표-이미지)를 설정할 수 있습니다. 실제 표시 위치는 테마가 정합니다.
 
-Hugo와 innk의 탐색기에서 [폴더 파일과 원문 편집](docs/guide/WORKSPACES.md#폴더-파일과-원문-편집)을 같은 방식으로 사용할 수 있습니다. 폴더를 펼치면 기존 `_index.md`가 보입니다. 섹션 제목을 우클릭해 **폴더 설정 파일 표시**를 끄면 이 기기의 모든 연결에 적용됩니다.
+Hugo와 innk의 탐색기에서 [폴더 파일과 원문 편집](docs/guide/WORKSPACES.md#폴더-파일과-원문-편집)을 같은 방식으로 사용할 수 있습니다. 각 폴더는 하위 폴더 → 일반 글 → `_index.md` 순으로 표시합니다. 폴더 이름을 누르면 해당 폴더의 `_index.md`가 원문 탭으로 열립니다. 탭을 유지하려면 왼쪽 화살표를 사용하세요. 섹션 제목을 우클릭해 **폴더 설정 파일 표시**를 끄면 이 기기의 모든 연결에서 파일 표시와 자동 열기가 함께 꺼집니다.
 
 innk의 탐색기에서 폴더를 우클릭해 [폴더 속성](docs/guide/WORKSPACES.md#innk-폴더-속성)을 열면 `_index.md`의 이름, 순서, 설명, 공개 범위를 관리할 수 있습니다. 비공개 폴더의 하위 글은 메뉴와 RSS에서 빠지고, 초안 폴더의 하위 글은 직접 열 수도 없습니다. 폴더 공개 범위에는 [B162](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b162.md) 이상 서버가 필요합니다.
 

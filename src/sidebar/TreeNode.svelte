@@ -1,6 +1,7 @@
 <script lang="ts">
     // B47. The same nodes handle keyboard, context menus and pointer drags on every connection.
     import { createEventDispatcher, onDestroy } from "svelte";
+    import { get } from "svelte/store";
     import { relativeFilePath, selectedCursor, draggingInfo, isEditingFileName, renamingPath, addToast, treeContextMenu } from "../stores";
     import { dropTargetPath, onNodePointerDown, HOVER_EXPAND_MS } from "./treeDrag";
     import { selection, pick, targets, owner, resetSelection } from "./treeSelection";
@@ -16,8 +17,9 @@
     export let depth = 0;
     export let node: FileSystemNode;
     const dispatch = createEventDispatcher<{ open: void }>();
-    const { tree, busy, tabs } = session();
+    const { tree, busy, tabs, folderDialog } = session();
     const { expanded } = tree;
+    let disposed = false;
     let isEditing = false;
     let editableName = "";
     let hoverTimer: ReturnType<typeof setTimeout> | undefined;
@@ -30,11 +32,13 @@
     $: root = owner(filePath, $selection);
     $: inherited = !!root && root !== filePath;
     $: chosen = $selection ? !!root : $selectedCursor === filePath;
-    function onFileClick(event: MouseEvent) {
+    async function onFileClick(event: MouseEvent) {
         if (folderFile) resetSelection();
         else if (pick(event, filePath)) return;
-        const target = tree.selectNode(filePath, directory);
-        if (!target) return;
+        // B190. A delayed folder load must not steal focus after a tool switch or multi-select.
+        const previousTool = get(tabs.active);
+        const target = await tree.selectNode(filePath, directory);
+        if (!target || disposed || $selection || previousTool !== get(tabs.active) || get(folderDialog) !== null) return;
         relativeFilePath.set(target);
         tabs.select(null);
         if (!directory) dispatch("open");
@@ -103,6 +107,7 @@
         hoverTimer = undefined;
     }
     onDestroy(() => {
+        disposed = true;
         clearTimeout(hoverTimer);
         finishEditing();
     });

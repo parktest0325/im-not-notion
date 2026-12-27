@@ -352,7 +352,6 @@ pub struct FolderSpec {
     pub filename: String,
     // Some engines publish this file as a Markdown page with images and a URL.
     pub page: bool,
-    pub open_on_select: bool,
 }
 
 // CMS-21. Capabilities are resolved once, never accepted from a command payload.

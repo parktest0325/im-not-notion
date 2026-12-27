@@ -138,7 +138,6 @@ export interface FolderDocument {
 export interface FolderSpec {
 	filename: string;
 	page: boolean;
-	open_on_select: boolean;
 }
 
 export interface FsEntry {

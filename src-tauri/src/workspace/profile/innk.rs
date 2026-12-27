@@ -136,7 +136,6 @@ impl BlogEngine for InnkEngine {
             folder: Some(FolderSpec {
                 filename: inn_agent::folder::FILENAME.into(),
                 page: false,
-                open_on_select: false,
             }),
             folder_navigation: self.folder_navigation,
             server_restart: true,

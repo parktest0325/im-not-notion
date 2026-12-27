@@ -89,7 +89,6 @@ impl BlogEngine for HugoEngine {
             folder: Some(FolderSpec {
                 filename: "_index.md".into(),
                 page: true,
-                open_on_select: self.registered,
             }),
             plugins: self.registered,
             server_restart: self.registered,

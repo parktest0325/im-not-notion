@@ -7,7 +7,7 @@ use std::io::prelude::*;
 use indexmap::IndexMap;
 
 use typeshare::typeshare;
-use im_not_notion::workspace::{Conflict, PostLock, Workspace, WorkspaceDocument};
+use im_not_notion::workspace::{Conflict, ExplorerGroup, PostLock, Workspace, WorkspaceDocument};
 
 mod images;
 pub use images::sync_pasted_refs;
@@ -275,7 +275,7 @@ fn parse_date_output(output: &str, prefix: &str) -> HashMap<String, String> {
     map
 }
 
-/// 트리의 children을 weight → date(최신순) → name 순으로 재귀 정렬.
+/// B190. 폴더 → 글 → 폴더 파일 순으로 묶고 같은 그룹 안에서 weight → date(최신순) → name 순으로 정렬.
 /// current_path: 이 노드까지의 상대 경로 (예: "/blog/post")
 fn sort_tree(
     node: &mut FileSystemNode,
@@ -283,11 +283,12 @@ fn sort_tree(
     index: &str,
     weights: &HashMap<String, i32>,
     dates: &HashMap<String, String>,
+    hidden_dir: &str,
     sftp_only: Option<&Workspace>,
 ) {
     for (name, child) in node.children.iter_mut() {
         if child.type_ == NodeType::Directory {
-            sort_tree(child, &format!("{current_path}/{name}"), index, weights, dates, sftp_only);
+            sort_tree(child, &format!("{current_path}/{name}"), index, weights, dates, hidden_dir, sftp_only);
         }
     }
     if node.children.len() < 2 {
@@ -297,15 +298,25 @@ fn sort_tree(
     // B189. Compute each key once. Only a connection without a metadata
     // provider reads individual headers, and only for known folder pages.
     node.children.sort_by_cached_key(|name, child| {
-        let path = format!("{current_path}/{name}");
         let folder = child.type_ == NodeType::Directory;
-        let (weight, date) = if let Some(site) = sftp_only.filter(|_| folder && child.children.contains_key(index)) {
+        let source = if folder { child.children.get(index) } else { Some(child) };
+        let path = if source.is_some_and(|file| file.is_hidden) {
+            format!("/{hidden_dir}{current_path}/{name}")
+        } else {
+            format!("{current_path}/{name}")
+        };
+        let (weight, date) = if let Some(site) = sftp_only.filter(|_| folder && source.is_some()) {
             site.page_folder_order(path.trim_start_matches('/'))
         } else {
             let key = if folder { format!("{path}/{index}") } else { path };
             (weights.get(&key).copied(), dates.get(&key).cloned())
         };
-        (weight.unwrap_or(i32::MAX), std::cmp::Reverse(date), name.clone())
+        (
+            ExplorerGroup::of(folder, name, Some(index)),
+            weight.unwrap_or(i32::MAX),
+            std::cmp::Reverse(date),
+            name.clone(),
+        )
     });
 }
 
@@ -380,10 +391,6 @@ pub fn build_file_tree(workspace: &Workspace, index: &str) -> Result<Vec<FileSys
         let section_abs = format!("{}/{}", content_prefix, section);
         let mut tree = section_tree(&section_abs, section, false)?;
 
-        // weight 기준 정렬
-        let section_prefix = format!("/{}", section);
-        sort_tree(&mut tree, &section_prefix, index, &weights, &dates, fallback.as_ref().map(|_| workspace));
-
         // hidden 트리 파싱 + 병합
         if !hugo_config.hidden_path.is_empty() {
             let hidden_abs = format!("{}/{}/{}", content_prefix, hugo_config.hidden_path.trim_matches('/'), section);
@@ -393,6 +400,16 @@ pub fn build_file_tree(workspace: &Workspace, index: &str) -> Result<Vec<FileSys
             }
         }
 
+        // B190. Hidden-only folders and merged posts belong in the same groups.
+        sort_tree(
+            &mut tree,
+            &format!("/{section}"),
+            index,
+            &weights,
+            &dates,
+            hugo_config.hidden_path.trim_matches('/'),
+            fallback.as_ref().map(|_| workspace),
+        );
         sections.push(tree);
     }
 

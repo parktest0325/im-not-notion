@@ -31,6 +31,27 @@ pub use profile::{
 pub use search::WorkspaceMatch;
 pub use store::Store;
 
+// B190. Both tree adapters use this as their first sort key. Keep the
+// engine's own ordering within each group, including weight and date.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ExplorerGroup {
+    Directory,
+    Document,
+    FolderFile,
+}
+
+impl ExplorerGroup {
+    pub fn of(directory: bool, name: &str, folder_file: Option<&str>) -> Self {
+        if directory {
+            Self::Directory
+        } else if Some(name) == folder_file {
+            Self::FolderFile
+        } else {
+            Self::Document
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Conflict;
 impl std::fmt::Display for Conflict {
@@ -312,7 +333,17 @@ impl Workspace {
                 });
             }
         }
-        entries.sort_by_cached_key(|entry| (!entry.directory, entry.name.to_lowercase()));
+        let folder_file = if include_settings {
+            self.folder_filename()
+        } else {
+            None
+        };
+        entries.sort_by_cached_key(|entry| {
+            (
+                ExplorerGroup::of(entry.directory, &entry.name, folder_file),
+                entry.name.to_lowercase(),
+            )
+        });
         Ok(entries)
     }
 

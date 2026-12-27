@@ -109,7 +109,7 @@ test("B46 unloaded ancestors survive a tag filter, and expansion stays lazy", as
 
 test("B189 folder type, presentation and listing mode are independent", async () => {
   const { folderFilesVisible, setFolderFilesVisible, visibleFiles } = await vite.ssrLoadModule("/src/workspace/folderFiles.ts");
-  const folder = {filename:"meta.md", page:false, open_on_select:false};
+  const folder = {filename:"meta.md", page:false};
   const { tree, api, current, dirty, calls } = fixture({folder, metadata_visibility:true});
   const file = name => ({name, type_:"File", children:[]});
   const rows = [{name:"notes", type_:"Directory", children:[file("meta.md"),file("_index.md")]}];
@@ -149,19 +149,80 @@ test("B189 folder type, presentation and listing mode are independent", async ()
 
 test("B189 hide rows without discarding the selected page or auto-opening it", async () => {
   const { setFolderFilesVisible } = await vite.ssrLoadModule("/src/workspace/folderFiles.ts");
-  const { tree, api } = fixture({tree_mode:"sections", folder:{filename:"start.md",page:true,open_on_select:true}});
+  const { tree, api } = fixture({tree_mode:"sections", folder:{filename:"start.md",page:true}});
   api.list = async () => [{name:"guide", type_:"Directory", children:[
     {name:"docs", type_:"Directory", children:[{name:"start.md",type_:"File",children:[]}]},
   ]}];
   try {
     await tree.refreshList();
     setFolderFilesVisible(false);
-    assert.equal(tree.selectNode("/guide/docs", true), undefined);
+    assert.equal(await tree.selectNode("/guide/docs", true), undefined);
     assert.equal(tree.isPolicy("/guide/docs/start.md"), false);
-    assert.equal(tree.selectNode("/guide/docs", true), undefined);
+    assert.equal(await tree.selectNode("/guide/docs", true), undefined);
     setFolderFilesVisible(true);
-    assert.equal(tree.selectNode("/guide/docs", true), "/guide/docs/start.md");
+    assert.equal(await tree.selectNode("/guide/docs", true), "/guide/docs/start.md");
   } finally { setFolderFilesVisible(true); tree.dispose(); }
+});
+
+test("B190 the first lazy expansion opens the folder's own file with no extra lookup", async () => {
+  const { setFolderFilesVisible } = await vite.ssrLoadModule("/src/workspace/folderFiles.ts");
+  for (const page of [false, true]) {
+    const { tree, api, calls } = fixture({folder: {filename:"info.md", page}});
+    const list = api.list;
+    const folderFile = {name:"info.md", type_:"File", children:[]};
+    api.list = async dir => {
+      const rows = await list(dir);
+      if (dir === "notes") rows.push(folderFile);
+      if (dir === "notes/part") rows.push({...folderFile, type_:"Directory"});
+      return rows;
+    };
+    try {
+      await tree.refreshList();
+      assert.equal(await tree.selectNode("/notes", true), "/notes/info.md");
+      assert.equal(get(selectedCursor), "/notes");
+      assert.equal(await tree.selectNode("/notes", true), undefined);
+      assert.ok(!get(tree.expanded).has("/notes"));
+      assert.equal(await tree.selectNode("/notes", true), "/notes/info.md");
+      assert.deepEqual(calls, [["list", ""], ["list", "notes"]]);
+      assert.equal(await tree.selectNode("/notes/part", true), undefined);
+      assert.equal(await tree.selectNode("/notes", true), "/notes/info.md");
+      assert.equal(await tree.selectNode("/notes", true), undefined);
+      setFolderFilesVisible(false);
+      assert.equal(await tree.selectNode("/notes", true), undefined);
+      assert.ok(get(tree.expanded).has("/notes"));
+      assert.deepEqual(calls, [["list", ""], ["list", "notes"], ["list", "notes/part"]]);
+    } finally { setFolderFilesVisible(true); tree.dispose(); }
+  }
+});
+
+test("B190 a pending disclosure and a folder click share a listing, stale responses never open files", async () => {
+  const { setFolderFilesVisible } = await vite.ssrLoadModule("/src/workspace/folderFiles.ts");
+  for (const action of ["wait", "collapse", "switch", "hide", "busy", "dispose", "refresh"]) {
+    const { tree, api, calls, busy } = fixture({folder:{filename:"info.md", page:false}});
+    let release;
+    try {
+      await tree.refreshList();
+      api.list = dir => {
+        calls.push(["list", dir]);
+        return new Promise(resolve => { release = resolve; });
+      };
+      selectedCursor.set("/post.md");
+      tree.expand("/notes", true);
+      const pending = tree.selectNode("/notes", true);
+      assert.deepEqual(calls, [["list", ""], ["list", "notes"]]);
+      if (action === "collapse") assert.equal(await tree.selectNode("/notes", true), undefined);
+      if (action === "switch") assert.equal(await tree.selectNode("/post.md", false), "/post.md");
+      if (action === "hide") setFolderFilesVisible(false);
+      if (action === "busy") busy.set(true);
+      if (action === "dispose") tree.dispose();
+      if (action === "refresh") {
+        api.list = async () => [];
+        await tree.refreshList();
+      }
+      release([{name:"info.md", type_:"File", children:[]}]);
+      assert.equal(await pending, action === "wait" ? "/notes/info.md" : undefined, action);
+    } finally { setFolderFilesVisible(true); tree.dispose(); }
+  }
 });
 
 test("B168 saving folder properties refreshes only siblings and keeps open descendants", async () => {
@@ -324,7 +385,7 @@ test("B83 a result in an unopened folder tracks lock and visibility without list
 test("B77 reselecting the same folder collapses it even during the first listing", async () => {
   const { tree, calls } = fixture();
   await tree.refreshList();
-  assert.equal(tree.selectNode("/notes", true), undefined);
+  assert.equal(await tree.selectNode("/notes", true), undefined);
   assert.equal(get(selectedCursor), "/notes");
   assert.deepEqual([...get(tree.expanded)], ["/notes"]);
   tree.selectNode("/notes", true);
@@ -334,7 +395,7 @@ test("B77 reselecting the same folder collapses it even during the first listing
   tree.selectNode("/notes", true);
   assert.deepEqual([...get(tree.expanded)], ["/notes"]);
   assert.equal(get(tree.directoryStructure)[0].children[0].children[0].name, "part");
-  assert.equal(tree.selectNode("/post.md", false), "/post.md");
+  assert.equal(await tree.selectNode("/post.md", false), "/post.md");
   tree.selectNode("/notes", true);
   assert.ok(get(tree.expanded).has("/notes")); // Selected from a different row.
   tree.selectNode("/notes", true);
@@ -344,7 +405,7 @@ test("B77 reselecting the same folder collapses it even during the first listing
 });
 
 test("B77 a section opens its configured index only while it exists in the full listing", async () => {
-  const { tree, api } = fixture({ tree_mode: "sections", folder: { filename: "start.md", page: true, open_on_select: true } });
+  const { tree, api } = fixture({ tree_mode: "sections", folder: { filename: "start.md", page: true } });
   const chapter = { name: "chapter", type_: "Directory", children: [
     { name: "start.md", type_: "File", children: [] },
     { name: "nested", type_: "Directory", children: [] },
@@ -352,24 +413,24 @@ test("B77 a section opens its configured index only while it exists in the full 
   api.list = async () => [{ name: "docs", type_: "Directory", children: [chapter] }];
   await tree.refreshList();
   const path = "/docs/chapter";
-  assert.equal(tree.selectNode(path, true), path + "/start.md");
+  assert.equal(await tree.selectNode(path, true), path + "/start.md");
   assert.deepEqual([...get(tree.expanded)], [path]);
-  assert.equal(tree.selectNode(path, true), undefined); // Collapse without reopening the index.
+  assert.equal(await tree.selectNode(path, true), undefined); // Collapse without reopening the index.
   assert.equal(get(tree.expanded).has(path), false);
-  assert.equal(tree.selectNode(path, true), path + "/start.md");
-  assert.equal(tree.selectNode(path + "/nested", true), undefined);
+  assert.equal(await tree.selectNode(path, true), path + "/start.md");
+  assert.equal(await tree.selectNode(path + "/nested", true), undefined);
   assert.ok(get(tree.expanded).has(path + "/nested"));
   tree.expand(path, false);
   chapter.children.shift();
   await tree.refreshList();
-  assert.equal(tree.selectNode(path, true), undefined);
+  assert.equal(await tree.selectNode(path, true), undefined);
   assert.ok(get(tree.expanded).has(path));
   tree.dispose();
 });
 
 test("B54 section trees use the common API and take the folder index from the workspace", async () => {
   // No profile or Hugo flags. This layout deliberately has a different index name.
-  const { tree, api, calls, current } = fixture({ tree_mode: "sections", folder: { filename: "start.md", page: true, open_on_select: true } });
+  const { tree, api, calls, current } = fixture({ tree_mode: "sections", folder: { filename: "start.md", page: true } });
   api.list = async (dir) => {
     calls.push(["list", dir]);
     return [{ name: "docs", type_: "Directory", children: [
@@ -638,7 +699,7 @@ test("B180 nested explorer sections have real paths and never alter publication 
 });
 
 test("B180 Markdown and Hugo views use the same nested section mapping", async () => {
-  for (const capabilities of [{}, {tree_mode:"sections",folder:{filename:"_index.md",page:true,open_on_select:true}}]) {
+  for (const capabilities of [{}, {tree_mode:"sections",folder:{filename:"_index.md",page:true}}]) {
     const {tree,api}=fixture(capabilities,[{folder:"notes/part",label:"모음"}]);
     if (capabilities.tree_mode === "sections") {
       const list=api.list;
