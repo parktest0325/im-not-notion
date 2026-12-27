@@ -14,8 +14,25 @@ static CLIENT_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 // B195. The interval belongs to the client, independently of saved connections.
 const AUTOSAVE_KEY: &str = "autosave_seconds";
+const SAVE_ON_EXIT_KEY: &str = "save_on_exit";
 const DEFAULT_AUTOSAVE: u32 = 5;
 const AUTOSAVE_RANGE: std::ops::RangeInclusive<u32> = 1..=3600;
+
+// B195, B197. Update both controls in one local write, independently of servers.
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+pub struct SaveSettings {
+    pub autosave_seconds: u32,
+    pub save_on_exit: bool,
+}
+
+impl Default for SaveSettings {
+    fn default() -> Self {
+        Self {
+            autosave_seconds: DEFAULT_AUTOSAVE,
+            save_on_exit: false,
+        }
+    }
+}
 
 /// 클라이언트(로컬)에 저장되는 설정
 /// 일반 앱은 ~/.inn_config.json, 테스트 패키지는 실행 파일 옆 INN.local.client.json에 저장한다.
@@ -141,9 +158,11 @@ impl ClientConfig {
         if config_file_path.try_exists()? {
             let mut previous: serde_json::Value =
                 serde_json::from_reader(File::open(&config_file_path)?)?;
-            // B195. A later server edit must retain the latest local preference.
-            if let Some(interval) = previous.get(AUTOSAVE_KEY) {
-                data[AUTOSAVE_KEY] = interval.clone();
+            // B195, B197. A later server edit must retain the latest local preferences.
+            for key in [AUTOSAVE_KEY, SAVE_ON_EXIT_KEY] {
+                if let Some(value) = previous.get(key) {
+                    data[key] = value.clone();
+                }
             }
             if let Some(filters) = previous
                 .get_mut("visit_filters")
@@ -158,37 +177,41 @@ impl ClientConfig {
         Self::publish(config_file_path, &data)
     }
 
-    // B195. Read without touching the file. For an explicit edit patch just
-    // this key under the same lock as connection and filter updates.
-    pub(crate) fn autosave_seconds(update: Option<u32>) -> Result<u32> {
+    // B195, B197. Reads never rewrite a missing or malformed client file.
+    pub(crate) fn save_settings(update: Option<SaveSettings>) -> Result<SaveSettings> {
         let _guard = CLIENT_WRITE.lock().unwrap_or_else(|p| p.into_inner());
-        Self::autosave_at(Self::get_config_path()?, update)
+        Self::save_settings_at(Self::get_config_path()?, update)
     }
 
-    fn autosave_at(path: PathBuf, update: Option<u32>) -> Result<u32> {
+    fn save_settings_at(path: PathBuf, update: Option<SaveSettings>) -> Result<SaveSettings> {
         if update.is_none() && !path.try_exists()? {
-            return Ok(DEFAULT_AUTOSAVE);
+            return Ok(SaveSettings::default());
         }
-        // Opening a workspace already created the client file. Do not recreate
-        // it from an empty server list if it was removed during this session.
+        // A workspace has a client file. Never recreate an empty server list
+        // if that file disappeared while the settings dialog was open.
         let mut data: serde_json::Value = serde_json::from_reader(File::open(&path)?)?;
         anyhow::ensure!(data.is_object(), "클라이언트 설정 형식을 확인하세요.");
-        let stored = data[AUTOSAVE_KEY]
+        let seconds = data[AUTOSAVE_KEY]
             .as_u64()
             .and_then(|n| u32::try_from(n).ok())
             .filter(|n| AUTOSAVE_RANGE.contains(n));
-        let Some(seconds) = update else {
-            return Ok(stored.unwrap_or(DEFAULT_AUTOSAVE));
+        let on_exit = data[SAVE_ON_EXIT_KEY].as_bool();
+        let Some(settings) = update else {
+            return Ok(SaveSettings {
+                autosave_seconds: seconds.unwrap_or(DEFAULT_AUTOSAVE),
+                save_on_exit: on_exit.unwrap_or(false),
+            });
         };
         anyhow::ensure!(
-            AUTOSAVE_RANGE.contains(&seconds),
+            AUTOSAVE_RANGE.contains(&settings.autosave_seconds),
             "자동저장 간격은 1초부터 3600초까지 입력하세요."
         );
-        if stored != Some(seconds) {
-            data[AUTOSAVE_KEY] = seconds.into();
+        if seconds != Some(settings.autosave_seconds) || on_exit != Some(settings.save_on_exit) {
+            data[AUTOSAVE_KEY] = settings.autosave_seconds.into();
+            data[SAVE_ON_EXIT_KEY] = settings.save_on_exit.into();
             Self::publish(path, &data)?;
         }
-        Ok(seconds)
+        Ok(settings)
     }
 
     // B170. Patch only the selected preference in the latest client file.
@@ -253,15 +276,57 @@ impl ClientConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::ClientConfig;
+    use super::{ClientConfig, SaveSettings};
     use serde_json::{json, Value};
     use std::fs;
+
+    #[test]
+    fn b197_one_close_preference_is_local_and_opt_in() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("client.json");
+        let settings = |value| ClientConfig::save_settings_at(path.clone(), value);
+        assert_eq!(settings(None)?, SaveSettings::default());
+        for bad in [json!(null), json!("true"), json!(1)] {
+            let raw = serde_json::to_vec(&json!({"autosave_seconds": 45, "save_on_exit": bad}))?;
+            fs::write(&path, &raw)?;
+            assert_eq!(
+                settings(None)?,
+                SaveSettings {
+                    autosave_seconds: 45,
+                    save_on_exit: false
+                }
+            );
+            assert_eq!(fs::read(&path)?, raw);
+        }
+        fs::write(&path, r#"{"servers":[{"id":"one"}]}"#)?;
+        for save_on_exit in [true, false] {
+            let update = SaveSettings {
+                autosave_seconds: 30,
+                save_on_exit,
+            };
+            assert_eq!(settings(Some(update))?, settings(None)?);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&fs::read(&path)?)?,
+                json!({"servers":[{"id":"one"}], "autosave_seconds":30, "save_on_exit":save_on_exit})
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn b195_autosave_updates_only_its_own_local_setting() -> anyhow::Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("client.json");
-        let seconds = |value| ClientConfig::autosave_at(path.clone(), value);
+        let seconds = |value: Option<u32>| {
+            ClientConfig::save_settings_at(
+                path.clone(),
+                value.map(|autosave_seconds| SaveSettings {
+                    autosave_seconds,
+                    save_on_exit: false,
+                }),
+            )
+            .map(|s| s.autosave_seconds)
+        };
         assert_eq!(seconds(None)?, 5);
         assert!(!path.exists());
         assert!(seconds(Some(60)).is_err());
@@ -289,6 +354,7 @@ mod tests {
             assert_eq!(seconds(Some(value))?, value);
             assert_eq!(seconds(None)?, value);
             previous["autosave_seconds"] = json!(value);
+            previous["save_on_exit"] = json!(false);
             assert_eq!(
                 serde_json::from_slice::<Value>(&fs::read(&path)?)?,
                 previous

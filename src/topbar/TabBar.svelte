@@ -6,10 +6,10 @@
   import { openTabs, keepOpenTabs, relativeFilePath, selectedCursor, pushClosedTab, popClosedTab, isEditingFileName } from "../stores";
   import { registerAction, unregisterAction } from "../shortcut";
   import { session } from "../workspace/session";
-  export let confirmClose: () => Promise<boolean>;
+  export let confirmClose: (path: string) => Promise<boolean>;
   export let focusDocument: () => void;
   import { isTool, toolDefinitions } from "../workspace/toolTabs";
-  const { busy, dirty, tabs, site, tree } = session();
+  const { busy, tabs, site, tree } = session();
   const { active, opened } = tabs;
   $: selected = $active ?? $relativeFilePath;
 
@@ -31,7 +31,7 @@
     if ($busy && path !== $relativeFilePath) return;
     tabs.select(null);
     if (path === $relativeFilePath) return;
-    // 사이드바 클릭과 동일한 순서로 스토어 갱신 (unsaved 다이얼로그 흐름 재사용)
+    // B196. Select the same document as a sidebar click, keeping each tab's edits.
     selectedCursor.set(tree.cursorFor(path));
     relativeFilePath.set(path);
   }
@@ -42,8 +42,7 @@
       if (keyboard && !$active) focusDocument();
       return;
     }
-    if ($busy) return;
-    if ($dirty && path === $relativeFilePath && !await confirmClose()) return;
+    if ($busy || !await confirmClose(path)) return;
     const idx = [...$openTabs.keys()].indexOf(path);
     if (idx < 0) return;
     pushClosedTab(path); // Mod+Shift+T 복원용
@@ -135,6 +134,8 @@
   <div class="tabbar" role="tablist" aria-label="열린 탭" bind:this={tabsEl} on:wheel|nonpassive={onWheel}>
     {#each allTabs as { path: tab, name, detail, split } (tab)}
       {@const label = detail ? name + " " + detail : name}
+      {@const draft = $openTabs.get(tab)?.buffer}
+      {@const warning = draft?.conflict || draft?.error}
       <div
         class="tab"
         class:active={tab === selected}
@@ -157,8 +158,8 @@
           <span class="tab-start">{name.slice(0, split)}</span>{#if split < name.length}<span class="tab-end">{name.slice(split)}</span>{/if}
         </span>
         {#if detail}<span class="tab-detail">{detail}</span>{/if}
-        <button class="tab-close" class:modified={$dirty && tab === $relativeFilePath}
-          title={$dirty && tab === $relativeFilePath ? "저장하지 않은 변경 사항" : "탭 닫기"}
+        <button class="tab-close" class:modified={draft?.dirty || !!warning} class:warning={!!warning}
+          title={warning || (draft?.dirty ? "저장하지 않은 변경 사항" : "탭 닫기")}
           aria-label={label + " 탭 닫기"} on:click|stopPropagation={() => closeTab(tab)}>
           <X size={15}/>
         </button>
@@ -177,6 +178,8 @@
         <div class="tab-list modal-surface" role="listbox">
           {#each allTabs as { path: tab, name, detail } (tab)}
             {@const label = detail ? name + " " + detail : name}
+            {@const draft = $openTabs.get(tab)?.buffer}
+            {@const warning = draft?.conflict || draft?.error}
             <div
               class="tab-list-item"
               class:active={tab === selected}
@@ -191,7 +194,9 @@
                 <span class="tab-start">{name}</span>
                 {#if detail}<span class="tab-detail">{detail}</span>{/if}
               </button>
-              <button class="tab-list-close btn-plain" title="탭 닫기" aria-label={label + " 탭 닫기"} on:click={() => closeTab(tab)}>×</button>
+              <button class="tab-list-close btn-plain" class:modified={draft?.dirty || !!warning} class:warning={!!warning}
+                title={warning || (draft?.dirty ? "저장하지 않은 변경 사항" : "탭 닫기")}
+                aria-label={label + " 탭 닫기"} on:click={() => closeTab(tab)}><X size={14}/></button>
             </div>
           {/each}
           {#if allTabs.length === 0}
@@ -288,6 +293,8 @@
   }
   .tab:hover .tab-close, .tab.active .tab-close, .tab-close:focus-visible { opacity:1; }
   .tab-close:hover { background-color:var(--button-hover-bg-color); }
+  .tab-close.modified, .tab-list-close.modified { opacity:1; }
+  .tab-close.warning, .tab-list-close.warning { color:var(--error-color); }
   .modified:not(:hover) :global(svg) { display:none; }
   .modified:not(:hover)::before {
     content:"";
@@ -363,6 +370,10 @@
   }
   .tab-list-name .tab-start { flex: 1; }
   .tab-list-close {
+    display:grid;
+    place-items:center;
+    width:26px;
+    height:22px;
     flex-shrink: 0;
     padding: 0 6px;
     opacity: 0.5;

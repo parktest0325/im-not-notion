@@ -54,7 +54,7 @@
     if ($vimEnabled) void loadVim().catch(() => {});
     // B195. Load once before the first document can start its timer.
     void syncAutoSave()
-      .catch(() => addToast("자동저장 간격을 읽지 못해 기본값을 사용합니다."))
+      .catch(() => addToast("자동저장 설정을 읽지 못해 기본값을 사용합니다."))
       .then(() => connect());
   });
 

@@ -7,7 +7,7 @@
   import TabBar from "./TabBar.svelte";
   import { relative, describe } from "../workspace/api";
   import { session } from "../workspace/session";
-  export let confirmClose: () => Promise<boolean>;
+  export let confirmClose: (path: string) => Promise<boolean>;
   export let focusDocument: () => void;
   export let saveMetadata: (change: (text: string) => string) => Promise<boolean>;
   const { site, tree, current, busy, tools, tabs: { active: tool } } = session();

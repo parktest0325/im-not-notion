@@ -9,9 +9,9 @@ from windows_editor import BINARY, editor, expect, seed, sync_playwright, test_w
 
 def open_interval(ui, seconds):
     status = ui.page.locator(".statusbar .saved")
-    expect(status).to_have_attribute("title", re.compile(fr"자동저장 간격 설정 \({seconds}초\)"))
+    expect(status).to_have_attribute("title", re.compile(fr"자동저장 설정 \({seconds}초\)"))
     status.click()
-    dialog = ui.page.get_by_role("dialog", name="자동저장 간격")
+    dialog = ui.page.get_by_role("dialog", name="자동저장 설정")
     field = dialog.get_by_label("저장 간격", exact=True)
     expect(field).to_be_focused()
     expect(field).to_have_value(str(seconds))
@@ -55,7 +55,7 @@ def main(binary=BINARY, output=None):
                 dialog.screenshot(path=output / "auto-save.png", animations="disabled")
             field.press("Enter")
             expect(dialog).to_have_count(0)
-            assert json.loads(client.read_bytes()) == {**original, "autosave_seconds": 1}
+            assert json.loads(client.read_bytes()) == {**original, "autosave_seconds": 1, "save_on_exit": False}
             assert server.read_bytes() == config
             # A dirty document uses the new schedule immediately, including a
             # longer delay. A second timer must not survive the change.
@@ -87,7 +87,7 @@ def main(binary=BINARY, output=None):
                 dialog, field = open_interval(ui, 1)
                 field.fill("15")
                 apply.click()
-                expect(dialog.get_by_role("alert")).to_contain_text("기존 간격")
+                expect(dialog.get_by_role("alert")).to_contain_text("기존 설정")
                 ui.button("취소").click()
                 assert client.read_bytes() == b"["
             finally:

@@ -1,4 +1,5 @@
 import { get, writable } from 'svelte/store';
+import type { TabDocument } from './content/tabDocument';
 import type { ReadingPosition } from './content/readingPosition';
 
 // ---------- 상태 ----------
@@ -27,6 +28,8 @@ export const lastSavedAt = writable<Date | null>(null);
 export interface DocumentTab {
   title?: string;
   position?: ReadingPosition;
+  // B196. Only editors keep a buffer. Reading tabs remain lightweight.
+  buffer?: TabDocument;
 }
 export const openTabs = writable(new Map<string, DocumentTab>());
 

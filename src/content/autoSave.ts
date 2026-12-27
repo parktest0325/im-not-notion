@@ -6,7 +6,12 @@ import { writable } from "svelte/store";
 export const defaultSeconds = 5;
 export const autoSaveSeconds = writable(defaultSeconds);
 
-export async function syncAutoSave(seconds?: number) {
-  const saved = await invoke<number>("client_autosave_seconds", { seconds });
-  autoSaveSeconds.set(saved);
+// B197. Closing a tab, disconnecting and quitting share one preference.
+export const saveOnExit = writable(false);
+interface SaveSettings { autosave_seconds: number; save_on_exit: boolean }
+
+export async function syncAutoSave(settings?: SaveSettings) {
+  const saved = await invoke<SaveSettings>("client_save_settings", { settings });
+  autoSaveSeconds.set(saved.autosave_seconds);
+  saveOnExit.set(saved.save_on_exit);
 }

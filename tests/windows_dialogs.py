@@ -70,7 +70,10 @@ def palette(ui):
     expect(code).to_be_focused()
     assert caret(page)["bottom"] <= viewport["height"]
     code.press("Escape")
-    ui.button("저장 안 함").click()
+    # B196. Undo fully restored the original text. No close decision remains.
+    expect(page.locator(".preview-body")).to_contain_text("이 줄의 끝에서 시작")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.locator(".tab .modified")).to_have_count(0)
     print("B64 OK - selected range, below, above, right edge, resize, off-screen caret, outside click, focus")
 
 
@@ -163,8 +166,10 @@ def decisions(ui, folder):
     expect(code).to_contain_text("본문 확인 변경")
     ui.item("figure.md").click()
     unsaved = page.get_by_role("dialog", name="저장하지 않은 변경 사항")
-    expect(unsaved).to_contain_text("다른 글")
-    ui.button("취소").click()
+    expect(ui.selected).to_have_attribute("title", "/figure.md")
+    expect(unsaved).to_have_count(0)
+    page.locator('.tab[title="/entry.md"]').click()
+    expect(code).to_contain_text("본문 확인 변경")
     expect(ui.selected).to_have_attribute("title", "/entry.md")
     ui.button("한글 탭 닫기").click()
     expect(unsaved).to_contain_text("탭")
@@ -211,7 +216,11 @@ def conflict(ui, folder):
     page.keyboard.insert_text(" 편집본")
     doc.write_text(doc.read_text(encoding="utf8") + "외부 변경", encoding="utf8")
     ui.item("figure.md").click()
+    expect(ui.selected).to_have_attribute("title", "/figure.md")
+    ui.button("한글 탭 닫기").click()
     ui.button("저장").click()
+    expect(page.locator('.tab[title="/entry.md"] .warning')).to_be_visible()
+    page.locator('.tab[title="/entry.md"]').click()
     expect(code).to_contain_text("편집본")
     expect(ui.selected).to_have_attribute("title", "/entry.md")
     expect(ui.button("파일 다시 읽기")).to_be_visible()

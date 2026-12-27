@@ -137,7 +137,7 @@ def check(ui, content, output):
     expect(ui.selected.locator(".tab-detail")).to_have_count(0)
     print("B185 OK - one read per visit, separate scroll anchors, resize, tools, labels, overflow")
 
-    # Confirmed changes update the title. A cancelled switch leaves the editor focused.
+    # B196. An unconfirmed title waits in the inactive tab until it is saved.
     go(ui, "entry.md")
     preview.locator('[data-number="3"]').dblclick()
     code = page.locator(".cm-content")
@@ -146,9 +146,12 @@ def check(ui, content, output):
     expect(ui.selected).to_have_accessible_name("한글")
     ui.item("Network").click()
     ui.item("Network/intro.md").click()
-    ui.button("취소").click()
+    expect(ui.selected).to_have_attribute("title", "/Network/intro.md")
+    expect(tab(page, "entry.md").locator(".modified")).to_have_count(1)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    tab(page, "entry.md").click()
     expect(code).to_be_focused()
-    expect(tab(page, "Network/intro.md")).to_have_count(0)
+    expect(code).to_contain_text("한글 글")
     code.press("Control+s")
     ui.button("저장").click()
     expect(preview).to_be_visible()
@@ -164,7 +167,7 @@ def check(ui, content, output):
     expect(hit).to_contain_text("실험 88")
     expect(hit).to_be_in_viewport()
     ui.button("탐색기").click()
-    print("B185 OK - cancel, committed title, explicit search over a remembered location")
+    print("B185/B196 OK - background draft, committed title, explicit search over a remembered location")
 
     # Vim's read cursor and viewport have independent positions.
     page.get_by_role("switch", name="Vim 모드 전환").click()

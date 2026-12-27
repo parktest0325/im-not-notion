@@ -53,15 +53,27 @@
 
 ## B195 · 이 PC의 자동저장 간격
 
-[WorkspaceHost](../../src/workspace/WorkspaceHost.svelte)는 첫 연결 전에 [syncAutoSave](../../src/content/autoSave.ts)로 저장 간격을 읽는다. [상태바](../../src/component/StatusBar.svelte)에서 연 [간격 설정](../../src/content/AutoSaveSettings.svelte)이 적용할 때는 초를 전달한다. [client_autosave_seconds](../../src-tauri/src/commands/config_command.rs)가 [ClientConfig::autosave_seconds](../../src-tauri/src/types/config/client_config.rs)를 백그라운드에서 호출한다. `CLIENT_WRITE`로 잠그고 최신 JSON의 `autosave_seconds`만 수정해 같은 폴더의 임시 파일을 교체한다. 연결을 저장할 때도 직전 간격을 보존한다.
+[WorkspaceHost](../../src/workspace/WorkspaceHost.svelte)는 첫 연결 전에 [syncAutoSave](../../src/content/autoSave.ts)로 `autosave_seconds`와 `save_on_exit`를 읽는다. [상태바](../../src/component/StatusBar.svelte)에서 여는 [자동저장 설정](../../src/content/AutoSaveSettings.svelte)이 두 값을 전달한다. [client_save_settings](../../src-tauri/src/commands/config_command.rs)가 [ClientConfig::save_settings](../../src-tauri/src/types/config/client_config.rs)를 호출한다. `CLIENT_WRITE`로 잠그고 최신 JSON에서 두 키만 갱신한 뒤 임시 파일로 교체한다. 연결을 저장할 때도 두 값을 보존한다.
 
-기본값은 5초이고 1~3600초를 허용한다. 쓰기가 성공한 뒤에만 [MainContent](../../src/content/MainContent.svelte)의 `rescheduleAutoSave`가 실행 중인 타이머를 교체한다. 충돌, 저장 확인, 읽기와 innk 폴더 정책에 대한 기존 중지 규칙은 그대로다. [실제 타이머와 재시작](../../tests/windows_autosave.py)
+간격은 1~3600초로 기본값은 5초다. 쓰기 성공 후에만 [MainContent](../../src/content/MainContent.svelte)의 `rescheduleAutoSave`가 타이머를 교체한다. [실제 타이머와 재시작 검사](../../tests/windows_autosave.py)
+
+## B196 · 탭별 편집과 자동저장
+
+[openTabs](../../src/stores.ts)의 `DocumentTab.buffer`가 [TabDocument](../../src/content/tabDocument.ts)를 보유한다. `switchToFile`에서 `rememberPosition`과 `detachEditor`로 위치와 CodeMirror 상태를 남기고 화면을 정리한다. `getFileContent`가 미저장 탭을 복원할 때는 다시 읽지 않는다. 저장된 탭은 리비전과 경로가 일치할 때만 편집 상태를 재사용한다.
+
+`startAutoSave`는 작업 공간에 타이머 한 개를 둔다. `autoSaveBatch`가 변경된 탭을 순서대로 확인하고 `persist`가 소유 탭의 리비전과 변경분으로 `TabDocument.save`를 호출한다. 응답 대기 중 추가된 변경은 다음 저장에 남긴다. 실패하면 보낸 변경을 다시 합친다. 충돌, 첨부 동기화 오류, innk 폴더 정책은 자동 저장에서 건너뛴다. [탐색기](../../src/workspace/contentTree.ts)의 `write`와 `saveFolder`는 영향을 받는 비활성 탭까지 확인한다.
+
+## B197 · 닫을 때 자동 저장
+
+[TabBar.closeTab](../../src/topbar/TabBar.svelte)은 `confirmLeave(path)`로 문서 하나를, [App.allowLeave](../../src/App.svelte)는 `confirmLeave()`로 연결 전체를 검사한다. 진행 중인 저장 응답을 기다리고 `modifiedTabs`로 남은 대상을 고른다. 기본값 `save_on_exit: false`이면 경로 목록을 한 번에 확인한다. 켜면 `closeChanges`에서 일반 글을 `manual=false`로 저장한다. 직접 확인해 저장한 경우에만 `manual=true`를 전달한다. 실패, 충돌, 동기화 오류 또는 저장 중 새 입력이 있으면 편집본을 유지한다.
+
+[변경분과 경로 보호 테스트](../../tests/content-tree.test.mjs), [Windows의 전환·저장·종료 시나리오](../../tests/windows_tab_saves.py)
 
 ## CMS-16 · B49 글 속성과 저장 상태
 
 [MainContent](../../src/content/MainContent.svelte)는 문서의 `fields`가 비어 있지 않을 때만 탭의 글 작업 영역에 **글 속성**을 표시한다. `toggleProperties`는 읽기 중이면 `editFromStart`로 편집을 시작하고 [속성 패널](../../src/workspace/Properties.svelte)을 연다. 편집 중에는 패널만 전환한다. `applyProperties`가 바뀐 범위를 CodeMirror에 반영한다. `exitEditMode`에서 패널을 닫는다.
 
-`handlePaste`는 클립보드의 이미지 파일을 `attach`에 넘긴다. 변경 내용은 설정한 간격으로 `saveContent(false, currentFilePath)`에 전달한다. `Ctrl+S`로 저장을 확인하면 `saveContent(true, currentFilePath)`를 호출한다. [StatusBar](../../src/component/StatusBar.svelte)는 저장 여부와 시각을 표시한다. 충돌과 자동 저장 오류는 본문 위에서 안내한다. [App](../../src/App.svelte)이 본문의 코드 블록 유무를 상태바에 전달하며 `codeWrap`은 읽기와 편집에 함께 적용한다.
+`handlePaste`는 클립보드의 이미지 파일을 `attach`에 넘긴다. 변경 내용은 설정한 간격으로 `autoSaveBatch`가 저장한다. `Ctrl+S`로 저장을 확인하면 `saveContent(true, currentFilePath)`를 호출한다. [StatusBar](../../src/component/StatusBar.svelte)는 저장 여부와 시각을 표시한다. 충돌과 자동 저장 오류는 본문 위에서 안내한다. [App](../../src/App.svelte)이 본문의 코드 블록 유무를 상태바에 전달하며 `codeWrap`은 읽기와 편집에 함께 적용한다.
 
 [Windows 앱 검사](../../tests/windows_editor.py)의 `check_editor`는 읽기·편집 상태에서 글 속성을 열고 닫고, 붙여넣은 PNG의 표시와 저장된 원문을 확인한다. 일반 Markdown은 글 작업 버튼이 없으므로 본문 키보드 편집과 상태바의 줄 바꿈도 검사한다.
 
@@ -79,7 +91,7 @@
 
 - **B173** [vimSettings](../../src/content/vimSettings.ts)의 `readSettings`는 이 WebView의 `inn-vim`에서 `enabled`와 `keys`를 읽는다. 기본값은 꺼짐이다. 켜져 있을 때만 [WorkspaceHost](../../src/workspace/WorkspaceHost.svelte)가 연결과 함께 [Vim 확장](../../src/content/vimEditor.ts)을 불러온다. [MainContent](../../src/content/MainContent.svelte)는 `vimKeys.reconfigure`로 현재 편집기와 실행 취소 기록을 유지한다. `runFileCommand`는 `:w`와 `:wq`에 기존 `saveContent(true, path)`를 사용한다. 저장 성공 후 같은 글에서 추가 변경이 없을 때만 읽기 화면으로 전환하거나 탭을 닫는다. `:q!`는 미저장 첨부 정리를 기다린다. 이미 자동 저장된 내용은 유지한다.
 - **B174** [VimSettings](../../src/content/VimSettings.svelte)에서 `eventToString`으로 키를 기록한다. `defaultOwner`가 기존 편집 키와 활성 연결의 단축키를 INN에 우선 배정한다. `routeKey`는 편집 본문에서만 동작한다. INN이 맡은 키는 `runScopeHandlers`와 [handleShortcutEvent](../../src/shortcut.ts) 순으로 전달하고 처리되지 않은 복사·붙여넣기 등은 브라우저에 맡긴다. 입력 모드와 한글 조합 중에는 물리 키를 이동 명령으로 변환하지 않는다.
-- **B175** [TabBar.closeTab](../../src/topbar/TabBar.svelte)은 `close-tab` 단축키와 닫기 버튼, Vim 종료 명령의 공통 경로다. 도구 탭은 [App](../../src/App.svelte)에서 터미널이 입력을 받기 전에 현재 탭 닫기만 처리한다. 미저장 글은 `confirmLeave(true)`를 거친다. 키보드로 탭을 닫고 다시 열 때 `focusDocument`와 `focusLoadedPreview`가 포커스를 넘긴다.
+- **B175** [TabBar.closeTab](../../src/topbar/TabBar.svelte)은 `close-tab` 단축키와 닫기 버튼, Vim 종료 명령의 공통 경로다. 도구 탭은 [App](../../src/App.svelte)에서 터미널이 입력을 받기 전에 현재 탭 닫기만 처리한다. 문서 탭은 `confirmLeave(path)`에서 해당 글의 변경 사항과 닫기 설정을 확인한다. 키보드로 탭을 닫고 다시 열 때 `focusDocument`와 `focusLoadedPreview`가 포커스를 넘긴다.
 - **B176** Vim이 해석한 `move` 명령의 0부터 시작하는 줄 값을 원문에 맞게 제한한다. 들여쓰기 뒤의 첫 문자로 이동하고 명령 처리가 끝난 직후 `EditorView.scrollIntoView`로 가운데에 표시한다. [buildCodeBlockDecorations](../../src/content/markdownEditor.ts)는 문법 분석이 아직 끝나지 않은 화면에서 기존 펜스 정보를 사용해 첫 커서 측정 전에 코드 여백을 적용한다. 편집기가 닫히면 이전 글을 가리키는 이동 기록을 지운다.
 - **B177** [MainContent](../../src/content/MainContent.svelte)의 `focusLoadedPreview`는 읽기 화면에서 Vim을 켰을 때 [vimReader](../../src/content/vimReader.ts)를 연결한다. `renderedRow`가 텍스트 노드와 그림을 가시 문자로 묶고 `report`로 원문 오프셋과 줄·열을 보낸다. 커서는 현재 행의 가상 요소로 표시한다. `editFromCursor`가 입력 방향에 맞는 원문 위치에서 편집기를 열고 `firstKey`에 명령을 전달한다. `exitEditMode`는 저장 후 `seek`와 `reveal`로 읽기 위치를 복원한다. `destroy`에서 행 관찰과 이벤트를 해제한다.
 - **B178** [vimReader](../../src/content/vimReader.ts)의 `keydown`이 `y` 양쪽의 횟수를 곱한다. [motionRange](../../src/content/vimReadSelection.ts)는 위아래 이동에 시작·끝 행을 모두 포함하고 `yankSource`는 줄 끝 개행을 보존한다. `rowHighlight`는 바뀐 줄만 갱신한다. [yankBlock](../../src/content/vimBlock.ts)은 표시 열을 원문 오프셋으로 바꿔 직사각형을 복사한다. [vimEditorSelection](../../src/content/vimEditorSelection.ts)의 `yank`와 `pasteRegister`가 같은 연결에서 레지스터를 공유한다. `put`은 `editFromCursor`로 편집기를 열고 [firstKey](../../src/content/vimEditor.ts)가 편집 명령 또는 `blockPut`의 변경 목록을 전달한다. `applyEdit`은 줄마다 다른 원문 위치를 함께 반영하고 `resumeVisual`은 `Enter`로 넘어온 선택의 두 끝점을 복원한다. `Ctrl+V`는 `defaultOwner`에서 입력 모드와 기존 키 할당을 구별한다.
@@ -228,7 +240,7 @@ python tests/windows_capabilities.py
 ## CMS-31 · B65 저장·삭제와 도구 창
 
 - [Popup](../../src/component/Popup.svelte)의 `showModal`과 [present](../../src/component/dialogs.ts)는 포커스와 알림 위치를 관리한다. [ConfirmModal](../../src/component/ConfirmModal.svelte)은 작업 이름, 대상, 설명과 버튼을 표시한다. 저장은 저장 버튼, 되돌리기 어려운 작업은 취소 버튼에 초점을 둔다.
-- [MainContent](../../src/content/MainContent.svelte)의 `decide`가 자동 저장을 멈춘다. `finishDecision`은 원래 경로로 저장하고 성공한 경우에만 대기 중이던 동작을 끝낸다. [TabBar](../../src/topbar/TabBar.svelte)와 [App](../../src/App.svelte)은 `confirmLeave`의 결과를 기다린다. 취소나 실패 시 이동하지 않고 `cancelDecision`으로 상태를 복구한다. 충돌 중에는 새 저장을 막는다.
+- [MainContent](../../src/content/MainContent.svelte)의 `decide`가 자동 저장을 멈춘다. `finishDecision`은 원래 경로로 저장하고 성공한 경우에만 대기 중이던 동작을 끝낸다. [TabBar](../../src/topbar/TabBar.svelte)와 [App](../../src/App.svelte)은 `confirmLeave`의 결과를 기다린다. 취소나 실패 시 닫기를 중단하고 편집본을 유지한다. 충돌한 글의 자동저장은 멈춘다.
 - [Windows 앱 검사](../../tests/windows_dialogs.py)는 실제 커서 좌표, 선택 영역 교체, 창 크기, 바깥 클릭, 원격 응답 지연, 저장 대기, 글 전환, 종료 취소, 충돌과 삭제를 검증한다. [B65 구현과 화면](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b65.md)
 
 ## CMS-32 · B66 이모지 미리보기와 시작 탭

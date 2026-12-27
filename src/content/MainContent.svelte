@@ -1,10 +1,10 @@
 <script lang="ts">
   import { isConnected, relativeFilePath, selectedCursor, isEditingContent, addToast, gotoLine, lastSavedAt,
-    openDocumentTab, type DocumentTab } from "../stores";
+    openDocumentTab, openTabs, setTabTitle, type DocumentTab } from "../stores";
   import { readingPosition, restoreReadingPosition, type ReadingPosition } from "./readingPosition";
   import { Settings2 } from "lucide-svelte";
   import { session } from "../workspace/session";
-  import { encodeChanges } from "./documentChanges";
+  import { TabDocument, modifiedTabs, propertyChange, type SaveResult } from "./tabDocument";
   import FolderProperties from "../workspace/FolderProperties.svelte";
   import { parentPath } from "../workspace/contentTree";
   import { bodyStart, imageChange } from "../workspace/frontmatter";
@@ -27,7 +27,7 @@
   import LogoSVG from "../resource/LogoSVG.svelte";
   import { registerAction, unregisterAction } from "../shortcut";
   import { loadVim, vimEnabled, vimRuntime } from "./vimSettings";
-  import { autoSaveSeconds } from "./autoSave";
+  import { autoSaveSeconds, saveOnExit } from "./autoSave";
   import { vimReader, type ReaderCommand } from "./vimReader";
   import type { FileCommand } from "./vimEditor";
 
@@ -43,9 +43,7 @@
 
   const { api, site, tree, folderDialog, current, busy, dirty, properties, cursor: cursorPosition, tabs: { active: tool } } = session();
   let protectionButton: PostProtection | undefined;
-  let conflictMessage = "";
-  let autoSaveError = "";
-  let fileContent: string = "";
+  let buffer = new TabDocument();
   let editable: boolean = false;
   let contentDiv: HTMLDivElement;
   let editorContainer: HTMLDivElement;
@@ -53,18 +51,13 @@
   let targetLine: number = 0;
   let targetYFraction: number = 0;
 
-  let isContentChanged: boolean = false;
-  // 저장 await 중의 타이핑을 감지하기 위한 변경 세대 카운터
-  let changeGen: number = 0;
-  // B53. Compose with respect to the last confirmed snapshot, even across autosaves.
-  let pending = ChangeSet.empty(0);
   // B88. A slow upload belongs to the original paste position, even after typing.
   let pasteTarget: { editor: EditorView; range: SelectionRange } | undefined;
   // 파일 전환 경합 방지: 마지막 로드 요청만 유효
   let loadSeq: number = 0;
   let autoSaveTimer: number | null = null;
+  let autoRun: Promise<void> | undefined;
   // B195. An interval change only restarts an already running timer.
-  // This never resumes a paused save decision or an unresolved conflict.
   $: rescheduleAutoSave($autoSaveSeconds);
 
   // Search highlight
@@ -76,12 +69,12 @@
   let resume: ReadingPosition | undefined;
   type Decision =
     | { kind: "save" | "exit" | "reload" }
-    | { kind: "switch"; path: string; cursor: string }
-    | { kind: "leave" | "tab"; resolve: (ok: boolean) => void };
+    | { kind: "leave" | "tab"; targets: TabDocument[]; resolve: (ok: boolean) => void };
   let decision: Decision | null = null;
 
   // CodeMirror
   let view: EditorView | null = null;
+  let editorScroll: ReturnType<EditorView["scrollSnapshot"]> | undefined;
   const editableCompartment = new Compartment();
   const vimKeys = new Compartment();
   let topBar: TopBar;
@@ -106,6 +99,23 @@
     cursorPosition.set({ line: line.number, column: countColumn(line.text, state.tabSize, head - line.from) + 1 });
   }
 
+  // B196. Notify the tab strip only on a status transition, never per key.
+  function publishTab() {
+    openTabs.update(tabs => tabs);
+  }
+
+  function changeDocument(changes: ChangeSet, text: string) {
+    const wasDirty = buffer.dirty;
+    buffer.change(changes, text);
+    buffer = buffer;
+    if (wasDirty !== buffer.dirty && documentTab) {
+      documentTab = openDocumentTab(currentFilePath);
+      documentTab.buffer = buffer;
+      publishTab();
+      if (buffer.dirty) startAutoSave();
+    }
+  }
+
   function createEditorView() {
     if (view) {
       view.destroy();
@@ -114,11 +124,14 @@
     if (!editorContainer) return;
 
     // B52. Select the destination before the first layout, even far down the article.
-    const doc = Text.of(fileContent.split("\n"));
-    pending = ChangeSet.empty(doc.length);
+    editorScroll = undefined;
+    const cached = buffer.suspended;
+    buffer.suspended = undefined;
+    if (documentTab) documentTab.buffer = buffer;
+    const doc = cached?.state.doc ?? Text.of(buffer.text.split("\n"));
     const anchor = startOffset !== undefined ? Math.min(startOffset, doc.length)
-      : targetLine < 0 ? bodyStart(fileContent) : doc.line(Math.min(targetLine + 1, doc.lines)).from;
-    const state = EditorState.create({
+      : targetLine < 0 ? bodyStart(buffer.text) : doc.line(Math.min(targetLine + 1, doc.lines)).from;
+    let state = cached?.state ?? EditorState.create({
       doc,
       selection: { anchor },
       extensions: [
@@ -150,10 +163,8 @@
             if (pasteTarget?.editor === update.view) {
               pasteTarget.range = pasteTarget.range.map(update.changes, -1);
             }
-            pending = pending.compose(update.changes);
-            fileContent = update.state.doc.toString();
-            isContentChanged = true;
-            changeGen++;
+            if (editorScroll) editorScroll = editorScroll.map(update.changes);
+            changeDocument(update.changes, update.state.doc.toString());
           }
         }),
         // 이미지 붙여넣기
@@ -163,19 +174,21 @@
       ],
     });
 
+    if (cached && cached.vim !== $vimEnabled)
+      state = state.update({ effects: vimKeys.reconfigure(vimBindings($vimEnabled)) }).state;
     updateCursor(state);
     view = new EditorView({
       state,
       parent: editorContainer,
       dispatchTransactions: dispatchWithFences,
-      scrollTo: EditorView.scrollIntoView(anchor, targetLine < 0 ? {} : {
+      scrollTo: cached?.scroll ?? EditorView.scrollIntoView(cached ? state.selection.main.head : anchor, cached || targetLine < 0 ? {} : {
         y: "start", yMargin: Math.max(0, targetYFraction) * editorContainer.clientHeight,
       }),
     });
   }
 
   // --- Edit mode transitions ---
-  // NOTE: view, fileContent must NOT appear directly
+  // NOTE: view, buffer.text must NOT appear directly
   //       in `$:` blocks — Svelte tracks them as reactive dependencies
   //       and would cause infinite re-runs when createEditorView sets `view`.
 
@@ -241,18 +254,20 @@
 
   function enterEditMode() {
     isEditingContent.set(true);
+    const seq = loadSeq;
     tick().then(async () => {
       if ($vimEnabled && !vimRuntime) {
         try { await loadVim(); }
         catch {
+          if (seq !== loadSeq) return;
           addToast("Vim을 불러오지 못했습니다. 글을 읽기 화면에 유지합니다.");
           editable = false;
           return;
         }
       }
-      if (!editable || !editorContainer?.isConnected) return;
+      if (seq !== loadSeq || !editable || !editorContainer?.isConnected) return;
       createEditorView();
-      view?.focus();
+      if (!$tool && !decision) view?.focus();
       if (view && startKey && $vimEnabled) vimRuntime?.firstKey(view, startKey);
       startKey = undefined;
       startOffset = undefined;
@@ -268,8 +283,8 @@
     $properties = false;
     cursorPosition.set(null);
     isEditingContent.set(false);
-    stopAutoSave();
     if (!view) return;
+    if (documentTab && !buffer.dirty) documentTab.buffer = undefined;
     // B185. Switching away destroyed the editor's document. It may not write
     // its text or schedule a scroll against the following preview.
     if (!$current || $current.path !== relative(currentFilePath)) {
@@ -278,7 +293,7 @@
       return;
     }
     const seq = loadSeq;
-    fileContent = view.state.doc.toString();
+    buffer.text = view.state.doc.toString();
     // 커서가 있는 줄 번호와 뷰포트 내 상대 위치 저장
     previewCursor = view.state.selection.main.head;
     targetLine = previewLine(view.state.field(fenceLayout).blocks, view.state.doc.lineAt(previewCursor).number - 1);
@@ -305,51 +320,21 @@
 
   // --- Unsaved changes ---
 
-  $: $dirty = isContentChanged;
-
-  // Replace only the changed range so Ctrl+Z and the cursor remain useful.
-  function propertyChange(old: string, next: string) {
-    let start = 0, end = 0;
-    const common = Math.min(old.length, next.length);
-    while (start < common && old[start] === next[start]) start++;
-    while (end < common - start && old[old.length-end-1] === next[next.length-end-1]) end++;
-    return { from: start, to: old.length-end, insert: next.slice(start, next.length-end) };
-  }
+  $: $dirty = buffer.dirty;
 
   function applyProperties(next: string) {
-    const old = view?.state.doc.toString() ?? fileContent;
+    const old = view?.state.doc.toString() ?? buffer.text;
     if (old === next) return;
     const change = propertyChange(old, next);
     if (view) view.dispatch({ changes: change });
-    else {
-      pending = pending.compose(ChangeSet.of(change, old.length));
-      fileContent = next;
-      isContentChanged = true;
-      changeGen++;
-    }
+    else changeDocument(ChangeSet.of(change, old.length), next);
   }
 
   // B69/B79. Stage toolbar changes outside the editor until the revision-checked save succeeds.
   async function saveMetadata(change: (text: string) => string) {
-    if (!$current || $busy || conflictMessage || decision || isContentChanged) return false;
-    const next = change(fileContent);
-    return next !== fileContent && await saveContent(true, currentFilePath, next) !== "save_failed";
-  }
-
-  // B79/B80. A remote save may finish after the author resumed typing in the body.
-  // Rebase only disjoint body edits. A simultaneous header change must be reviewed.
-  function mergeSavedHeader(before: string, after: string) {
-    if (!view || pending.length !== before.length) return false;
-    const body = bodyStart(before);
-    if (!body || before.slice(body) !== after.slice(bodyStart(after))) return false;
-    let overlaps = false;
-    pending.iterChangedRanges(from => { if (from < body) overlaps = true; });
-    if (overlaps) return false;
-    const saved = ChangeSet.of(propertyChange(before, after), before.length);
-    const later = pending.map(saved);
-    view.dispatch({ changes: saved.map(pending), annotations: Transaction.addToHistory.of(false) });
-    pending = later;
-    return true;
+    if (!$current || $busy || buffer.conflict || decision || buffer.dirty) return false;
+    const next = change(buffer.text);
+    return next !== buffer.text && await saveContent(true, currentFilePath, next) !== "save_failed";
   }
 
   function decide(next: Decision) {
@@ -358,20 +343,13 @@
   }
 
   function requestSave() {
-    if (!editable || decision || $busy || conflictMessage || targetImage || palette) return;
+    if (!editable || decision || $busy || buffer.conflict || targetImage || palette) return;
     decide({ kind: "save" });
-  }
-
-  // B65. Tabs, closing INN and leaving a connection share the same save/cancel semantics.
-  export function confirmLeave(tab = false): Promise<boolean> {
-    if (decision || $busy) return Promise.resolve(false);
-    if (!isContentChanged) return Promise.resolve(true);
-    return new Promise(resolve => decide({ kind: tab ? "tab" : "leave", resolve }));
   }
 
   function tryExitEdit() {
     if ($busy || decision) return;
-    if (isContentChanged) decide({ kind: "exit" });
+    if (buffer.dirty) decide({ kind: "exit" });
     else editable = false;
   }
 
@@ -383,19 +361,14 @@
       return;
     }
 
-    if (editable && isContentChanged) {
-      decide({ kind: "switch", path: newPath, cursor: get(selectedCursor) });
-      relativeFilePath.set(currentFilePath);
-      selectedCursor.set(currentFilePath);
-    } else {
-      switchToFile(newPath);
-    }
+    switchToFile(newPath);
   }
 
-  // B185. Sample on departure only, after any save/cancel decision. A tool
-  // hides the pane, so take the measurement before that DOM update as well.
+  // B185, B196. A tool hides the document. Capture before that DOM change,
+  // since a hidden scroller reports zero if another article is opened next.
   function rememberPosition() {
-    if (!documentTab || !$current || resume || (editable && (!view || !pending.empty)) ||
+    if (view?.scrollDOM.clientHeight) editorScroll = view.scrollSnapshot();
+    if (!documentTab || !$current || resume || (editable && (!view || !buffer.pending.empty)) ||
         !contentDiv?.clientHeight) return;
     documentTab.position = readingPosition($current, contentDiv, view, previewCursor);
   }
@@ -410,67 +383,139 @@
     restoreReadingPosition(contentDiv, position);
   }
 
-  function switchToFile(path: string, cursor?: string) {
+  function detachEditor() {
+    if (view && documentTab) {
+      // B196. Snapshot CodeMirror before destroying the single visible view.
+      // An untouched editor uses the ordinary read-only position on return.
+      if (buffer.generation || buffer.dirty) {
+        buffer.suspended = { state: view.state, scroll: editorScroll, properties: $properties, vim: $vimEnabled };
+        documentTab.buffer = buffer;
+      } else documentTab.buffer = undefined;
+    }
+    view?.destroy();
+    view = null;
+    editorScroll = undefined;
+    $properties = false;
+    editable = false;
+    isEditingContent.set(false);
+    cursorPosition.set(null);
+    targetImage = null;
+    palette = null;
+  }
+
+  function switchToFile(path: string) {
     rememberPosition();
+    detachEditor();
     documentTab = openDocumentTab(path);
     if (get(gotoLine)?.path !== path) gotoLine.set(null);
-    targetImage = null;
     currentFilePath = path;
-    relativeFilePath.set(path);
-    if (cursor) selectedCursor.set(cursor);
     highlightLine = 0;
-    getFileContent(path, documentTab.position);
     contentDiv?.scrollTo(0, 0);
-    editable = false;
+    void getFileContent(path, documentTab.position, documentTab.buffer);
+  }
+
+  // B197. A real close waits for the current write. Selecting another tab
+  // never comes through here. One preference covers all three close paths.
+  export async function confirmLeave(path?: string): Promise<boolean> {
+    if (decision || $busy) return false;
+    if (path && !get(openTabs).get(path)?.buffer?.dirty) return true;
+    stopAutoSave();
+    $busy = true;
+    let approved = false;
+    try {
+      await autoRun;
+      const targets = modifiedTabs(get(openTabs), path);
+      if ($saveOnExit) {
+        // Save ordinary posts first, then ask only about manual policies.
+        const automatic = targets.filter(canAutoSave);
+        if (!await closeChanges(automatic, false, false)) return false;
+      }
+      const remaining = modifiedTabs(get(openTabs), path);
+      $busy = false;
+      approved = !remaining.length || await new Promise<boolean>(resolve => {
+        decide({ kind: path ? "tab" : "leave", targets: remaining, resolve });
+      });
+      return approved;
+    } finally {
+      $busy = false;
+      if (path || !approved) startAutoSave();
+    }
   }
 
   function cancelDecision() {
-    const resumeEditor = decision?.kind === "switch" || decision?.kind === "tab";
+    const resumeEditor = decision?.kind === "tab";
     if (decision && "resolve" in decision) decision.resolve(false);
     gotoLine.set(null);
     decision = null;
-    if (editable) startAutoSave();
+    startAutoSave();
     if (resumeEditor) void focusDocument();
   }
 
-  async function discardPendingImages() {
-    if (!$current || tree.isPolicy($current.path) || site.profile !== WorkspaceProfile.Innk) return true;
-    $busy = true;
-    try { await api.discardImages($current.path); return true; }
+  async function discardPendingImages(target: TabDocument) {
+    const doc = target.doc;
+    if (!doc || tree.isPolicy(doc.path) || site.profile !== WorkspaceProfile.Innk) return true;
+    try { await api.discardImages(doc.path); return true; }
     catch (error) { addToast("미저장 이미지 정리 실패 · " + describe(error)); return false; }
-    finally { $busy = false; }
+  }
+
+  async function closeChanges(targets: TabDocument[], discard: boolean, manual: boolean) {
+    for (const target of targets) {
+      if (!target.dirty) continue;
+      if (discard) {
+        if (!await discardPendingImages(target)) return false;
+        continue;
+      }
+      const result = await persist(target, manual);
+      if (result !== "ok") {
+        const reason = target.conflict || target.error || "저장할 수 없습니다.";
+        addToast(target.doc!.path + " · " + reason);
+        return false;
+      }
+    }
+    if (!discard && targets.some(target => target.dirty)) {
+      addToast("저장 중 새로 입력한 내용이 있어 탭을 유지합니다.", "info");
+      return false;
+    }
+    return true;
   }
 
   async function finishDecision(discard = false) {
     const next = decision;
     if (!next || $busy) return;
-    if (discard || next.kind === "reload") await discardPendingImages();
-    if (!discard && next.kind !== "reload") {
+    if ("resolve" in next) {
+      $busy = true;
+      try {
+        const ok = await closeChanges(next.targets, discard, true);
+        if (decision !== next) return;
+        decision = null;
+        next.resolve(ok);
+      } finally { $busy = false; }
+      return;
+    }
+    if (discard || next.kind === "reload") {
+      $busy = true;
+      try {
+        await autoRun;
+        if (!await discardPendingImages(buffer)) return cancelDecision();
+      } finally { $busy = false; }
+      view?.destroy();
+      view = null;
+      if (documentTab) documentTab.buffer = undefined;
+      publishTab();
+    } else {
       const result = await saveContent(true, currentFilePath);
       if (decision !== next) return;
-      if (result === "save_failed" || isContentChanged) {
-        cancelDecision();
-        return;
-      }
+      if (result === "save_failed" || buffer.dirty) return cancelDecision();
       if (result === "sync_failed") {
         addToast("글을 저장했지만 이미지 동기화에 실패했습니다.", "info");
-        cancelDecision();
-        return;
+        return cancelDecision();
       }
       addToast(tree.isFolderFile(currentFilePath) ? "폴더 파일을 저장했습니다." : "글을 저장했습니다.", "success");
     }
-
     decision = null;
-    if ("resolve" in next) {
-      if (next.kind === "tab") isContentChanged = false;
-      next.resolve(true);
-    } else if (next.kind === "switch") {
-      isContentChanged = false;
-      switchToFile(next.path, next.cursor);
-    } else {
-      editable = false;
-      if (discard || next.kind === "reload") await getFileContent(currentFilePath);
-    }
+    editable = false;
+    if (discard || next.kind === "reload") await getFileContent(currentFilePath);
+    startAutoSave();
   }
 
   // --- Reactive ---
@@ -478,34 +523,28 @@
   $: if ($relativeFilePath) {
     handleFilePathChange($relativeFilePath);
   } else if (currentFilePath) {
-    // 열려있던 파일이 삭제된 경우 등 — 에디터를 정리하고 자동저장을 멈춘다
-    // (방치하면 자동저장이 삭제된 파일을 서버에 되살린다)
+    // A deleted or closed document must never be revived by a timer.
     handleFileCleared();
   }
 
   function handleFileCleared() {
     clearPreviews();
-    targetImage = null;
-    stopAutoSave();
+    detachEditor();
     loadSeq++; // 진행 중인 로드 응답 무효화
     currentFilePath = "";
     documentTab = undefined;
     gotoLine.set(null);
     resume = undefined;
     $current = null;
-    conflictMessage = "";
-    autoSaveError = "";
-    fileContent = "";
-    isContentChanged = false;
-    editable = false;
+    buffer = new TabDocument();
+    lastSavedAt.set(null);
     if (decision && "resolve" in decision) decision.resolve(false);
     decision = null;
-    syncEditorContent();
   }
 
   // 같은 파일 내에서 검색 결과 라인 클릭 시 (relativeFilePath 변경 없이 gotoLine만 변경)
   // B46. Do not consume the requested line before the new file has finished loading.
-  $: if ($gotoLine?.path === currentFilePath && $current && currentFilePath === $relativeFilePath && !decision) {
+  $: if ($gotoLine?.path === currentFilePath && $current && currentFilePath === $relativeFilePath && !decision && (!editable || view)) {
     const lineNumber = $gotoLine.line;
     gotoLine.set(null);
     if (editable && view) {
@@ -513,25 +552,15 @@
       view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: "center" }) });
       view.focus();
     } else {
-      highlightLine = previewLine(codeFences(fileContent), lineNumber - 1) + 1;
+      highlightLine = previewLine(codeFences(buffer.text), lineNumber - 1) + 1;
       scrollToHighlight();
     }
   }
 
-  $: if (editable) {
+  $: if (editable && currentFilePath) {
     enterEditMode();
   } else {
     exitEditMode();
-  }
-
-  // fileContent가 외부에서 바뀌었을 때 (getFileContent 호출 등) 에디터에 반영
-  function syncEditorContent() {
-    if (view && view.state.doc.toString() !== fileContent) {
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: fileContent },
-      });
-    }
-    pending = ChangeSet.empty(fileContent.length);
   }
 
   // --- 프리뷰 이미지 렌더링 (옵시디언처럼 ![..](..) 를 실제 이미지로) ---
@@ -587,7 +616,7 @@
   // B49. The status bar controls wrapping for both preview and edit mode.
   export let codeWrap: boolean;
   export let hasCode = false;
-  $: hasCode = /^[ \t]*(?:`{3,}|~{3,})/m.test(fileContent);
+  $: hasCode = /^[ \t]*(?:`{3,}|~{3,})/m.test(buffer.text);
 
   // --- 프리뷰 마크다운 하이라이팅 (에디트 모드와 동일한 모습) ---
   // 에디터가 쓰는 innHighlight를 마크다운 파서로 정적 적용한다 —
@@ -763,7 +792,7 @@
         addToast("글을 저장했지만 이미지 동기화에 실패했습니다.");
         return;
       }
-      if (isContentChanged) {
+      if (buffer.dirty) {
         addToast("저장 중 새로 입력한 내용이 있어 편집을 계속합니다.", "info");
         return;
       }
@@ -773,10 +802,16 @@
         editable = false;
         return focusDocument();
       }
-    } else if (command === "discard" && isContentChanged) {
-      const before = changeGen;
-      if (!await discardPendingImages() || !currentEditor() || before !== changeGen) return;
-      isContentChanged = false;
+    } else if (command === "discard" && buffer.dirty) {
+      // :q! is an explicit discard even with save_on_exit enabled.
+      $busy = true;
+      try {
+        await autoRun;
+        const before = buffer.generation;
+        if (!await discardPendingImages(buffer) || !currentEditor() || before !== buffer.generation) return;
+        buffer.dirty = false;
+        publishTab();
+      } finally { $busy = false; }
     }
     // Let the command line close and propagate the latest dirty flag to the tab strip.
     await tick();
@@ -798,45 +833,47 @@
 
   // --- File operations ---
 
-  async function getFileContent(filePath: string, position?: ReadingPosition) {
+  async function getFileContent(filePath: string, position?: ReadingPosition, cached?: TabDocument) {
     resume = undefined;
     previewCursor = undefined;
     startKey = undefined;
     startOffset = undefined;
-    // B95. Reload even when a file with the same path changed outside INN.
     clearPreviews();
     const seq = ++loadSeq;
     $current = null;
     lastSavedAt.set(null);
-    conflictMessage = "";
-    autoSaveError = "";
-    fileContent = "";
+    buffer = new TabDocument();
     try {
-      const doc = await api.read(relative(filePath));
-      // 응답 대기 중 다른 파일로 전환됐으면 폐기 (다른 파일에 덮어쓰기 방지)
+      // B196. Never replace a local draft with a read. A clean tab still
+      // validates its revision so external changes cannot be hidden.
+      const name = relative(filePath);
+      const local = cached?.dirty && cached.doc?.path === name ? cached.doc : null;
+      const doc = local ?? await api.read(name);
       if (seq !== loadSeq) return;
+      if (!local) isConnected.set(true);
       $current = doc;
-      fileContent = doc.text.replace(/\r\n/g, "\n");
-      isConnected.set(true);
-      syncEditorContent();
-      // syncEditorContent의 dispatch가 updateListener를 태우므로 이후에 초기화
-      isContentChanged = false;
-
-      // 검색 결과에서 라인 점프 요청이 있으면 강조
+      if (cached?.doc?.path === name && cached.doc.revision === doc.revision && (cached.suspended || local)) {
+        buffer = cached;
+        buffer.doc = doc;
+        lastSavedAt.set(buffer.savedAt);
+        $properties = cached.suspended?.properties ?? false;
+        editable = true;
+        return;
+      }
+      if (documentTab) documentTab.buffer = undefined;
+      buffer = new TabDocument(doc);
       const destination = get(gotoLine);
       if (destination?.path === filePath) {
-        highlightLine = previewLine(codeFences(fileContent), destination.line - 1) + 1;
+        highlightLine = previewLine(codeFences(buffer.text), destination.line - 1) + 1;
         gotoLine.set(null);
         scrollToHighlight();
       } else if (position && (position.revision === doc.revision || position.path !== doc.path)) {
         // B185. A move can rewrite attachment links without changing line numbers.
-        // Reuse a character offset only for an exact revision.
         if (position.revision === doc.revision) previewCursor = position.cursor;
         if (position.scroll || previewCursor !== undefined) resume = position;
       }
     } catch (error) {
       if (seq !== loadSeq) return;
-      isContentChanged = false;
       gotoLine.set(null);
       addToast(describe(error));
       relativeFilePath.set("");
@@ -844,7 +881,7 @@
   }
 
   // The workspace owner may fail to close a remote session after the user chose to leave.
-  export function resumeEditing() { if (editable) startAutoSave(); }
+  export function resumeEditing() { startAutoSave(); }
 
   function rescheduleAutoSave(seconds: number) {
     if (autoSaveTimer === null) return;
@@ -852,15 +889,15 @@
     startAutoSave(seconds);
   }
 
+  // B195, B196. A workspace has one clock. Switching tabs never resets it.
   function startAutoSave(seconds = $autoSaveSeconds) {
-    // B189. A partially edited policy could accidentally lift a restriction
-    // on an entire subtree. Only an explicit save may publish it.
-    if (tree.isPolicy(currentFilePath)) return;
-    if (autoSaveTimer === null && !conflictMessage && !decision) {
-      autoSaveTimer = window.setInterval(() => {
-        saveContent(false, currentFilePath);
-      }, seconds * 1000);
-    }
+    if (autoSaveTimer !== null || decision || (!editable && !modifiedTabs(get(openTabs)).length)) return;
+    autoSaveTimer = window.setInterval(() => {
+      if (autoRun || $busy || decision) return;
+      const targets = modifiedTabs(get(openTabs));
+      if (!targets.length && !editable) return stopAutoSave();
+      if (targets.length) autoRun = autoSaveBatch(targets).finally(() => { autoRun = undefined; });
+    }, seconds * 1000);
   }
 
   function stopAutoSave() {
@@ -870,65 +907,60 @@
     }
   }
 
-  // "ok" = 저장+동기화 성공, "sync_failed" = 저장은 됐지만 이미지 동기화 실패,
-  // "save_failed" = 저장 자체가 실패 (SSH 끊김 등)
-  type SaveResult = "ok" | "sync_failed" | "save_failed";
+  // B189. A partially edited innk policy must never publish automatically.
+  // A failed attachment sync also requires an explicit retry.
+  function canAutoSave(target: TabDocument) {
+    return target.dirty && !target.conflict && !target.needsSync && target.doc && !tree.isPolicy(target.doc.path);
+  }
 
-  async function saveContent(manual: boolean = false, savePath?: string, metadata?: string): Promise<SaveResult> {
-    if (!manual && !isContentChanged) return "ok";
-    const doc = $current;
-    if (!doc || doc.path !== relative(savePath ?? currentFilePath) || $busy || conflictMessage) return "save_failed";
-    if (view) fileContent = view.state.doc.toString();
-    const genAtSave = changeGen;
-    const seq = loadSeq;
-    const before = fileContent;
-    const sent = metadata === undefined ? pending
-      : ChangeSet.of(propertyChange(before, metadata), before.length);
-    if (metadata === undefined) pending = ChangeSet.empty(sent.newLength);
+  async function autoSaveBatch(targets: TabDocument[]) {
+    for (const target of targets) {
+      if ($busy || decision || autoSaveTimer === null) return;
+      if (!canAutoSave(target) || get(openTabs).get("/" + target.doc!.path)?.buffer !== target) continue;
+      await persist(target, false);
+    }
+  }
+
+  // Explicit saves wait for a pending timer write before using its new revision.
+  async function saveContent(manual: boolean, path: string, metadata?: string): Promise<SaveResult> {
+    if ($busy || !$current || $current.path !== relative(path)) return "save_failed";
     $busy = true;
     try {
-      const changes = encodeChanges(doc.text, sent, metadata ?? fileContent);
-      const { document, synced } = await api.save(doc, changes, manual);
-      if (seq !== loadSeq) return "save_failed";
-      $current = document;
-      autoSaveError = "";
-      if (changeGen === genAtSave) {
-        fileContent = document.text.replace(/\r\n/g, "\n");
-        if (metadata !== undefined && view) {
-          // A later undo of body edits must never silently undo a saved lock or visibility change.
-          view.dispatch({ changes: propertyChange(view.state.doc.toString(), fileContent),
-            annotations: Transaction.addToHistory.of(false) });
-        } else if (metadata !== undefined && previewCursor !== undefined) {
-          // B177. Map the reading cursor through a header-only toolbar save.
-          previewCursor = sent.mapPos(previewCursor, 1);
-        }
-        syncEditorContent();
-        isContentChanged = false;
-      } else if (metadata !== undefined
-          ? !mergeSavedHeader(before, document.text.replace(/\r\n/g, "\n"))
-          : changes.input !== document.text) {
-        conflictMessage = "저장 중 원문이 바뀌었습니다. 편집본을 복사한 뒤 파일을 다시 읽으세요.";
-        stopAutoSave();
-      }
-      isConnected.set(true);
-      lastSavedAt.set(new Date());
-      if (tree.isFolderFile(document.path) && doc.revision !== document.revision)
-        await tree.refreshFolder(relative(parentPath("/" + document.path)));
-      if (!manual && !synced) autoSaveError = "글을 저장했지만 첨부 파일을 정리하지 못했습니다.";
-      return synced ? "ok" : "sync_failed";
-    } catch (error) {
-      if (seq !== loadSeq) return "save_failed";
-      // A failed toolbar action must never be retried by autosave.
-      if (metadata === undefined) pending = sent.compose(pending);
-      if (conflict(error)) {
-        conflictMessage = describe(error);
-        stopAutoSave();
-      } else {
-        autoSaveError = describe(error);
-        if (manual) addToast(autoSaveError);
-      }
-      return "save_failed";
+      await autoRun;
+      return await persist(buffer, manual, metadata);
     } finally { $busy = false; }
+  }
+
+  async function persist(target: TabDocument, manual: boolean, metadata?: string): Promise<SaveResult> {
+    if (target === buffer) target.doc = $current;
+    const before = target.doc;
+    if (!before || target.conflict) return "save_failed";
+    const result = await target.save(api, manual, changes => {
+      if (target !== buffer) return;
+      if (view) view.dispatch({ changes, annotations: Transaction.addToHistory.of(false) });
+      else if (previewCursor !== undefined) previewCursor = changes.mapPos(previewCursor, 1);
+    }, metadata);
+    const doc = target.doc!;
+    const saved = doc !== before;
+    if (target === buffer) {
+      buffer = target;
+      if (saved) {
+        $current = doc;
+        lastSavedAt.set(target.savedAt);
+      }
+    } else if (saved) {
+      // Updating the current document would steal focus and overwrite its status.
+      setTabTitle("/" + doc.path, doc.title);
+      tree.updatePublication(doc, before);
+    }
+    publishTab();
+    if (saved) {
+      isConnected.set(true);
+      if (tree.isFolderFile(doc.path) && before.revision !== doc.revision)
+        await tree.refreshFolder(relative(parentPath("/" + doc.path)));
+    }
+    if (manual && result === "save_failed" && target.error) addToast(target.error);
+    return result;
   }
 
   // B59. Scope edits to a single verified source range, including duplicate images.
@@ -940,7 +972,7 @@
   } | null = null;
 
   function editImage(token: InlineImage, from: number, target: HTMLElement) {
-    if (!$current || tree.isPolicy($current.path) || $busy || conflictMessage) return;
+    if (!$current || tree.isPolicy($current.path) || $busy || buffer.conflict) return;
     targetImage = { token, from, path: currentFilePath, anchor: target.getBoundingClientRect() };
   }
 
@@ -950,16 +982,19 @@
   }
 
   async function applyImage(fields: ImageFields | null, replacement?: File) {
-    const selected = targetImage, doc = $current;
-    if (!selected || !doc || $busy || conflictMessage) return;
+    const selected = targetImage;
+    if (!selected || !$current || $busy || buffer.conflict) return;
     const { token, from, path } = selected;
     const to = from + token.raw.length;
     const unchanged = () => selected === targetImage && currentFilePath === path
-      && fileContent.slice(from, to) === token.raw;
+      && buffer.text.slice(from, to) === token.raw;
     if (!unchanged()) throw new Error("본문이 변경됐습니다. 이미지를 다시 선택하세요.");
     $busy = true;
     try {
-      const link = replacement ? await api.attach(doc, replacement) : undefined;
+      await autoRun;
+      if (buffer.conflict || !$current || !unchanged()) return;
+      const link = replacement ? await api.attach($current, replacement) : undefined;
+      if (link && site.profile === WorkspaceProfile.Innk) buffer.uploads = true;
       const insert = fields ? imageMarkdown(token, fields, link) : "";
       if (insert === token.raw) return closeImageTools();
       if (!view || !unchanged()) throw new Error("본문이 변경됐습니다. 이미지를 다시 선택하세요.");
@@ -972,8 +1007,8 @@
     } catch (error) {
       if (conflict(error)) {
         closeImageTools();
-        conflictMessage = describe(error);
-        stopAutoSave();
+        buffer.conflict = describe(error);
+        publishTab();
       } else throw new Error(describe(error));
     } finally {
       $busy = false;
@@ -981,13 +1016,15 @@
   }
 
   async function attach(files: File[], editor: EditorView) {
-    const doc = $current;
-    if (!doc || $busy || conflictMessage) return;
-    if (tree.isPolicy(doc.path)) { addToast("폴더 설정 파일에는 이미지를 첨부할 수 없습니다.", "info"); return; }
+    if (!$current || $busy || buffer.conflict) return;
+    if (tree.isPolicy($current.path)) { addToast("폴더 설정 파일에는 이미지를 첨부할 수 없습니다.", "info"); return; }
     $busy = true;
     const target = { editor, range: editor.state.selection.main };
     pasteTarget = target;
     try {
+      await autoRun;
+      const doc = $current;
+      if (!doc || buffer.conflict || editor !== view) return;
       const uploaded: string[] = [];
       for (const file of files) {
         try { uploaded.push(await api.attach(doc, file)); }
@@ -998,6 +1035,7 @@
         }
       }
       if (editor !== view || doc.path !== $current?.path) return;
+      if (uploaded.length && site.profile === WorkspaceProfile.Innk) buffer.uploads = true;
       const { from, to } = target.range;
       const changes = imageChange(editor.state.doc.toString(), from, to, uploaded);
       editor.dispatch({
@@ -1008,7 +1046,7 @@
       });
       editor.focus();
     } catch (error) {
-      if (conflict(error)) { conflictMessage = describe(error); stopAutoSave(); }
+      if (conflict(error)) { buffer.conflict = describe(error); publishTab(); }
       else addToast(describe(error));
     } finally { pasteTarget = undefined; $busy = false; }
   }
@@ -1036,7 +1074,6 @@
           cmView.dispatch({
             changes: { from: pos, insert: synced },
           });
-          isContentChanged = true;
           addToast("이미지 링크를 동기화했습니다.", "success");
         } catch (e) {
           // sync 실패 시 원본 텍스트 그대로 삽입
@@ -1045,7 +1082,6 @@
           cmView.dispatch({
             changes: { from: pos, insert: pastedText },
           });
-          isContentChanged = true;
         }
       })();
       return true;
@@ -1105,24 +1141,28 @@
 {#if decision}
   {@const manual = decision.kind === "save"}
   {@const reload = decision.kind === "reload"}
+  {@const targets = "targets" in decision ? decision.targets : [buffer]}
+  {@const blocked = targets.some(target => !!target.conflict)}
+  {@const policy = targets.some(target => target.doc && tree.isPolicy(target.doc.path))}
+  {@const retry = targets.some(target => target.needsSync)}
   <ConfirmModal
     title={manual ? (tree.isFolderFile(currentFilePath) ? "폴더 파일 저장" : "글 저장") : reload ? "파일 다시 읽기" : "저장하지 않은 변경 사항"}
-    message={manual && tree.isPolicy(currentFilePath) ? "공개 범위를 변경하면 하위 글에도 적용됩니다. 폴더 설정을 저장할까요?"
+    message={reload ? "편집 내용을 버리고 저장된 파일을 다시 읽을까요?"
+      : blocked ? "원본이 변경된 글이 있습니다. 취소하고 충돌한 글을 확인하세요. 저장 안 함을 누르면 아래 편집본을 모두 버립니다."
+      : retry ? "첨부 파일 동기화가 끝나지 않았습니다. 다시 저장할까요?"
+      : policy ? "공개 범위를 변경하면 하위 글에도 적용됩니다. 폴더 설정을 포함해 저장할까요?"
       : manual ? "변경 내용을 저장하고 읽기 모드로 돌아갈까요?"
-      : reload ? "편집 내용을 버리고 저장된 파일을 다시 읽을까요?"
-      : conflictMessage ? "원본이 변경되어 저장할 수 없습니다. 편집 내용을 버리거나 취소하고 복사하세요."
-      : decision.kind === "switch" ? "다른 글을 열기 전에 변경 내용을 저장할까요?"
       : decision.kind === "tab" ? "이 탭을 닫기 전에 변경 내용을 저장할까요?"
-      : decision.kind === "leave" ? "현재 작업을 마치기 전에 변경 내용을 저장할까요?"
+      : decision.kind === "leave" ? (targets.length > 1 ? targets.length + "개 탭의 변경 내용을 저장할까요?" : "현재 작업을 마치기 전에 변경 내용을 저장할까요?")
       : "편집을 마치기 전에 변경 내용을 저장할까요?"}
-    target={currentFilePath} danger={reload} busy={$busy} allowConfirm={reload || !conflictMessage}
+    target={targets.map(target => (target.conflict ? "[충돌] " : "") + "/" + target.doc?.path).join("\n")} danger={reload} busy={$busy} allowConfirm={reload || !blocked}
     confirmLabel={reload ? "다시 읽기" : "저장"} discardLabel={manual || reload ? "" : "저장 안 함"}
     on:confirm={() => finishDecision()} on:discard={() => finishDecision(true)} on:cancel={cancelDecision}
   />
 {/if}
 
 <!-- B49/B79. Keep document actions together on the right of the tab strip. -->
-<TopBar bind:this={topBar} {saveMetadata} {focusDocument} confirmClose={() => confirmLeave(true)}>
+<TopBar bind:this={topBar} {saveMetadata} {focusDocument} confirmClose={confirmLeave}>
   {#if $current && tree.isFolderFile($current.path)}
     <button class="editor-icon" aria-label="폴더 속성" title="폴더 속성" aria-haspopup="dialog" disabled={$busy}
       on:click={() => $folderDialog = relative(parentPath(currentFilePath))}><Settings2 size={15}/></button>
@@ -1150,10 +1190,10 @@
 {/await}
 
 {#if !$tool && $current}
-  {#if conflictMessage || autoSaveError}
+  {#if buffer.conflict || buffer.error}
     <div class="save-warning" role="alert">
-      {conflictMessage || autoSaveError}
-      {#if conflictMessage}<button on:click={() => decide({ kind: "reload" })}>파일 다시 읽기</button>{/if}
+      {buffer.conflict || buffer.error}
+      {#if buffer.conflict}<button on:click={() => decide({ kind: "reload" })}>파일 다시 읽기</button>{/if}
     </div>
   {/if}
 {/if}
@@ -1191,7 +1231,7 @@
       role="button"
       class="preview-body"
       class:vim-reading={$vimEnabled}
-      use:focusLoadedPreview={{ enabled: $vimEnabled, text: fileContent, hlVersion, codeWrap }}
+      use:focusLoadedPreview={{ enabled: $vimEnabled, text: buffer.text, hlVersion, codeWrap }}
       on:dblclick={handlePreviewDblClick}
       on:keydown={(event) => {
         if (!$vimEnabled && !event.isComposing && event.key === "Enter") {
@@ -1200,7 +1240,7 @@
         }
       }}
     >
-      {#each toPreviewBlocks(fileContent) as block}
+      {#each toPreviewBlocks(buffer.text) as block}
         {#if block.kind === "code"}
           {@const tokenLines = highlightTokens(block, hlVersion)}
           <div class="preview-code-frame">
@@ -1232,8 +1272,8 @@
 
 {#if editable && $properties && $current && $current.fields.length}
   <div class="inspector">
-    <Properties {site} path={$current.path} keys={$current.fields} text={fileContent} apply={applyProperties}
-      editPassword={() => protectionButton?.editIndividual()} disabled={!!conflictMessage || $busy}/>
+    <Properties {site} path={$current.path} keys={$current.fields} text={buffer.text} apply={applyProperties}
+      editPassword={() => protectionButton?.editIndividual()} disabled={!!buffer.conflict || $busy}/>
   </div>
 {/if}
 </div>

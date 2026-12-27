@@ -191,7 +191,7 @@
     }
 
     async function create(dir: string, createType: "File" | "Directory") {
-        if (!canChange()) return;
+        if (!tree.canCreate()) return;
         if (!tree.usesSections) {
             await dialog.promptPath(createType === "Directory" ? "directory" : "file", dir);
             return;

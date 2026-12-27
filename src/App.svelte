@@ -28,6 +28,7 @@
   export let change: (action: ConnectionAction) => Promise<void>;
 
   let leaving = false;
+  let closingSession = false;
   let hasCode = false;
   let codeWrap = false;
   let content: MainContent;
@@ -48,7 +49,8 @@
   async function allowLeave() {
     if (!workspace) return true;
     if (get(workspace.busy)) { addToast("진행 중인 작업이 끝난 뒤 다시 시도하세요.", "info"); return false; }
-    return !get(workspace.dirty) || await content.confirmLeave();
+    // B197. Inactive documents can still have unsaved changes.
+    return content.confirmLeave();
   }
 
   // B45. Inspecting connection settings does not close the current document.
@@ -57,9 +59,16 @@
     leaving = true;
     try {
       if (!await allowLeave()) return false;
-      if (workspace) await workspace.api.close();
+      if (workspace) {
+        // B197. Do not accept more input while a slow disconnect is completing.
+        closingSession = true;
+        workspace.busy.set(true);
+        await workspace.api.close();
+      }
       return true;
     } catch (e) {
+      closingSession = false;
+      workspace?.busy.set(false);
       content?.resumeEditing();
       addToast(describe(e));
       return false;
@@ -142,18 +151,18 @@
 
 <!-- B175. Tool panes own their keys except for the workbench's close-tab shortcut. -->
 <svelte:window on:keydown|capture={(event) => {
-  if (opened && $activeTool && !managing && !$frontDialog && !event.defaultPrevented &&
+  if (!closingSession && opened && $activeTool && !managing && !$frontDialog && !event.defaultPrevented &&
       $resolvedMap.get(eventToString(event)) === "close-tab") {
     handleShortcutEvent(event, find);
     if (event.defaultPrevented) event.stopPropagation();
   }
 }} on:keydown={(event) => {
-  if (opened && !$activeTool && !managing && !$frontDialog && !event.defaultPrevented) handleShortcutEvent(event, find);
+  if (!closingSession && opened && !$activeTool && !managing && !$frontDialog && !event.defaultPrevented) handleShortcutEvent(event, find);
 }} />
 
 <!-- B65. showModal() blocks the background. An explicit inert here would also
      disable a nested save prompt when changing connections from Settings. -->
-<div class="flex flex-col h-screen">
+<div class="flex flex-col h-screen" inert={closingSession}>
   <div class="flex flex-1 min-h-0">
     <Sidebar bind:this={sidebar} leaveWorkspace={change} {menu} site={opened?.site} />
     <div class="flex-grow flex flex-col bg-maincontent min-w-0">

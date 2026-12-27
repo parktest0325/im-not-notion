@@ -30,7 +30,7 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 
 | 설정 명령 | 매개변수 | 결과와 처리 |
 | --- | --- | --- |
-| `client_autosave_seconds` | `seconds?` | B195. 인수를 생략하면 이 PC의 간격을 읽는다. 1~3600 사이의 정수를 지정하면 로컬 JSON의 `autosave_seconds`만 갱신한다. 결과는 초 단위 정수이며 기본값은 5다. |
+| `client_save_settings` | `settings?` | B195, B197. 생략하면 로컬 설정을 읽는다. `{autosave_seconds: number, save_on_exit: boolean}`을 보내면 두 키만 한 번에 갱신하고 같은 형식을 반환한다. 초는 1~3600 사이 정수이며 기본값은 5, 닫을 때 자동 저장은 기본값이 `false`다. |
 | `load_config` | 없음 | 설정 창용 `AppConfig`를 읽는다. SSH 연결을 시작하지 않는다. |
 | `save_servers` | `servers` | PC의 등록 목록을 저장하고 `AppConfig`를 돌려준다. SSH 항목의 `remote_site_dir`은 SFTP 홈 기준의 선택적 설정 폴더다. |
 | `inspect_site` | `entry` | B68. 선택한 접속 정보로 임시 SSH 연결을 열고 `{token, site}`를 받는다. 작업 중인 연결은 그대로 둔다. |

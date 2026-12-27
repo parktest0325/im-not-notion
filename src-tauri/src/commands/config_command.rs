@@ -3,7 +3,9 @@ use crate::services::config_service::{
     self, get_download_path as get_dl_path, save_download_path as save_dl_path,
     save_plugin_local_path as save_plugin_path,
 };
-use crate::types::config::{AppConfig, ClientConfig, ServerConfig, ServerEntry};
+use crate::types::config::{
+    client_config::SaveSettings, AppConfig, ClientConfig, ServerConfig, ServerEntry,
+};
 use crate::utils::IntoInvokeError;
 use tauri::{command, ipc::InvokeError};
 
@@ -84,10 +86,10 @@ pub fn save_plugin_local_path(path: String) -> Result<(), InvokeError> {
     save_plugin_path(path).into_invoke_err()
 }
 
-// B195. The editor can change its local interval with any workspace open.
+// B195, B197. Save preferences apply to every workspace on this client.
 #[command]
-pub async fn client_autosave_seconds(seconds: Option<u32>) -> Response<u32> {
-    background(move || ClientConfig::autosave_seconds(seconds)).await
+pub async fn client_save_settings(settings: Option<SaveSettings>) -> Response<SaveSettings> {
+    background(move || ClientConfig::save_settings(settings)).await
 }
 
 /// 다운로드 경로 저장

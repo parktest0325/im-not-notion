@@ -2,22 +2,22 @@
   // B161, B162, B163, B189. The document editor stays open while the directory is edited.
   import { onMount, tick } from "svelte";
   import { Folder, LockKeyhole, EyeOff, Globe } from "lucide-svelte";
-  import { addToast, relativeFilePath, selectedCursor } from "../stores";
+  import { addToast, openTabs, relativeFilePath, selectedCursor } from "../stores";
   import Popup from "../component/Popup.svelte";
   import FolderSummary from "./FolderSummary.svelte";
   import { session } from "./session";
-  import { describe, conflict, relative } from "./api";
+  import { describe, conflict } from "./api";
   import { folderValues, saveFolderValues, folderSource, folderScope, type FolderValues } from "./folderProperties";
   import { FolderField, type FolderDocument } from "../types/generated";
 
   export let directory: string;
   export let close: () => void;
   export let saved: (path: string) => Promise<void>;
-  const { api, site, tree, tabs, dirty, current } = session();
+  const { api, site, tree, tabs } = session();
   const name = directory.split("/").pop() || site.content_dir;
   const path = tree.folderFile(directory);
   const spec = site.capabilities.folder!;
-  $: editingSource = $dirty && $current?.path === relative(path);
+  $: editingSource = !!$openTabs.get(path)?.buffer?.dirty;
   let loading = false;
   let saving = false;
   let error = "";

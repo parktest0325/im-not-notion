@@ -19,6 +19,138 @@ const { folderSections, hugoSections, hugoPaths, splitLayout } = await vite.ssrL
 const { documentLabels } = await vite.ssrLoadModule("/src/topbar/tabLabels.ts");
 const { newPost } = await vite.ssrLoadModule("/src/workspace/newPost.ts");
 
+const { TabDocument, modifiedTabs } = await vite.ssrLoadModule("/src/content/tabDocument.ts");
+const { ChangeSet, EditorState } = await import("@codemirror/state");
+
+function editTab(tab, text) {
+  tab.change(ChangeSet.of({from:tab.text.length, insert:text}, tab.text.length), tab.text + text);
+}
+
+test("B196 each pending diff belongs to a single revision, including input during a failed request", async () => {
+  const tab = new TabDocument({path:"a.md", revision:"a", text:"첫 줄\r\n"});
+  editTab(tab, "A");
+  let reject;
+  const offline = tab.save({save: () => new Promise((_, fail) => { reject = fail; })}, false, assert.fail);
+  editTab(tab, "B");
+  reject(new Error("offline"));
+  assert.equal(await offline, "save_failed");
+  assert.equal(tab.error, "offline");
+  assert.equal(tab.doc.revision, "a");
+  const retry = tab.save({save: async (doc, changes, manual) => {
+    assert.equal(doc.path, "a.md");
+    assert.equal(doc.revision, "a");
+    assert.equal(manual, false);
+    assert.deepEqual(changes.edits, [[9, 9, "AB"]]);
+    assert.equal(changes.input, "첫 줄\r\nAB");
+    return {document:{...doc, revision:"b", text:changes.input}, synced:true};
+  }}, false, assert.fail);
+  editTab(tab, "C");
+  assert.equal(await retry, "ok");
+  assert.equal(tab.text, "첫 줄\nABC");
+  assert.equal(tab.error, "");
+  assert.ok(tab.dirty);
+  await tab.save({save:async(doc, changes) => {
+    assert.equal(doc.revision, "b");
+    assert.deepEqual(changes.edits, [[11, 11, "C"]]);
+    return {document:{...doc, revision:"c", text:changes.input}, synced:true};
+  }}, true, assert.fail);
+  assert.ok(!tab.dirty && tab.pending.empty);
+});
+
+test("B196 undo returns to clean unless an upload or unconfirmed write is pending", async () => {
+  const tab = new TabDocument({path:"a.md", revision:"old", text:"body"});
+  const undo = () => tab.change(ChangeSet.of({from:4, to:5}, 5), "body");
+  editTab(tab, "A");
+  undo();
+  assert.ok(!tab.dirty && tab.pending.empty);
+  tab.uploads = true;
+  editTab(tab, "A");
+  undo();
+  assert.ok(tab.dirty);
+  const success = {save:async(doc, changes) => ({document:{...doc, text:changes.input}, synced:true})};
+  await tab.save(success, false, assert.fail);
+  assert.ok(!tab.uploads && !tab.dirty);
+  editTab(tab, "A");
+  const write = tab.save(success, false, assert.fail);
+  undo();
+  assert.ok(tab.dirty);
+  await write;
+  assert.ok(tab.dirty);
+  assert.equal(tab.doc.text, "bodyA");
+  assert.equal(tab.text, "body");
+  await tab.save(success, false, assert.fail);
+  assert.ok(!tab.dirty);
+  assert.equal(tab.doc.text, "body");
+});
+
+test("B196 a generated ID maps through a suspended editor without losing later body edits", async () => {
+  const text = "---\ntitle: Old\n---\nbody";
+  const tab = new TabDocument({path:"entry.md", revision:"a", text});
+  editTab(tab, "A");
+  const submit = tab.save({save: async (doc, changes) => ({
+    document:{...doc, revision:"b", text:changes.input.replace("title:", "id: generated\ntitle:")}, synced:true
+  })}, false, assert.fail);
+  editTab(tab, "B");
+  tab.suspended = {state:EditorState.create({doc:tab.text, selection:{anchor:tab.text.length}})};
+  assert.equal(await submit, "ok");
+  assert.equal(tab.text, "---\nid: generated\ntitle: Old\n---\nbodyAB");
+  assert.equal(tab.suspended.state.doc.toString(), tab.text);
+  assert.equal(tab.suspended.state.selection.main.head, tab.text.length);
+  assert.ok(tab.dirty);
+  await tab.save({save:async(doc, changes) => {
+    assert.deepEqual(changes.edits, [[doc.text.length, doc.text.length, "B"]]);
+    return {document:{...doc, revision:"c", text:changes.input}, synced:true};
+  }}, false, assert.fail);
+  assert.ok(!tab.dirty);
+});
+
+test("B197 close targets include hidden tabs, conflicts and incomplete synchronization", async () => {
+  const a = new TabDocument({path:"a.md", text:"a"});
+  const b = new TabDocument({path:"b.md", text:"b"});
+  const tabs = new Map([["/a.md",{buffer:a}], ["/b.md",{buffer:b}], ["/clean.md",{}]]);
+  assert.deepEqual(modifiedTabs(tabs), []);
+  editTab(a, "1");
+  editTab(b, "2");
+  assert.deepEqual(modifiedTabs(tabs, "/b.md"), [b]);
+  assert.deepEqual(modifiedTabs(tabs, "/clean.md"), []);
+  assert.equal(await a.save({save:async() => { throw {conflict:true,message:"changed"}; }}, true, assert.fail), "save_failed");
+  assert.equal(a.conflict, "changed");
+  assert.equal(a.text, "a1");
+  assert.equal(a.doc.text, "a");
+  const incomplete = {save:async(doc, changes) => ({document:{...doc, text:changes.input}, synced:false})};
+  assert.equal(await b.save(incomplete, true, assert.fail), "sync_failed");
+  assert.ok(b.needsSync);
+  assert.deepEqual(modifiedTabs(tabs), [a, b]);
+});
+
+test("B196 an inactive edit protects its file and ancestors, without blocking unrelated creation", async () => {
+  setTabs([]);
+  const {tree, api, current, calls} = fixture({folder:{filename:"info.md", page:false}});
+  try {
+    await tree.refreshList();
+    const tab = new TabDocument({path:"notes/part/test.md", text:"file"});
+    editTab(tab, "1");
+    openDocumentTab("/notes/part/test.md").buffer = tab;
+    await assert.rejects(tree.move("/notes","/other"), /변경 사항/);
+    await assert.rejects(tree.remove("/notes/part/test.md",false), /변경 사항/);
+    await assert.rejects(tree.setHidden("/notes/part/test.md",false), /변경 사항/);
+    await assert.rejects(tree.batch(["/post.md","/notes"]), /변경 사항/);
+    await assert.rejects(tree.move("/post.md","/notes/part/test.md"), /변경 사항/);
+    assert.ok(calls.every(([kind]) => kind === "list"));
+    openDocumentTab("/notes/info.md").buffer = {dirty:true};
+    await assert.rejects(tree.saveFolder("notes", "a", ""), /원문/);
+    assert.equal(get(current).path, "post.md");
+    api.create = async path => path;
+    await tree.create("other.md", false);
+    assert.equal(get(relativeFilePath), "/other.md");
+    assert.equal(get(openTabs).get("/notes/part/test.md").buffer, tab);
+  } finally {
+    tree.dispose();
+    setTabs([]);
+    relativeFilePath.set("");
+  }
+});
+
 test("B193 the folder is independent and only the last .md is optional", () => {
   for (const folder of ["blog/_메모/", "/blog/_메모", "blog/_메모"]) {
     for (const input of ["메모.v2", " 메모.v2.md ", "메모.v2.MD"]) {

@@ -27,7 +27,7 @@
   }
 
   export function promptPath(mode: typeof action, target: string, folder = false) {
-    if (!tree.canChange()) return;
+    if (mode === "move" ? !tree.canChange() : !tree.canCreate()) return;
     group = [];
     action = mode;
     source = target;
@@ -40,7 +40,7 @@
   }
 
   async function submit() {
-    if (!tree.canChange()) return;
+    if (action === "move" ? !tree.canChange() : !tree.canCreate()) return;
     // B193. Moves keep their single path field. Only creation separates
     // the selected parent from the initial, empty filename selection.
     let name = action === "file" ? post.path : path.trim();

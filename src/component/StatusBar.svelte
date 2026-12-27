@@ -5,7 +5,7 @@
   import { addToast, isConnected, activeServerName, isEditingContent, lastSavedAt } from "../stores";
 
   import { selection } from "../sidebar/treeSelection";
-  import { autoSaveSeconds } from "../content/autoSave";
+  import { autoSaveSeconds, saveOnExit } from "../content/autoSave";
   import AutoSaveSettings from "../content/AutoSaveSettings.svelte";
   let changeInterval = false;
   import { resolvedMap } from "../shortcut";
@@ -82,8 +82,9 @@
   {#if hasDocument}
     <!-- B195. Keep the existing compact save indicator and Vim feedback. -->
     <button type="button" class="item saved wrap" class:feedback={!!feedback} aria-live="polite"
-      aria-label={saveStatus + " · 자동저장 간격 설정"} aria-haspopup="dialog"
-      title={saveStatus + (manualSave ? " · 수동 저장 전용" : "") + " · 자동저장 간격 설정 (" + $autoSaveSeconds + "초)"}
+      aria-label={saveStatus + " · 자동저장 설정"} aria-haspopup="dialog"
+      title={saveStatus + (manualSave ? " · 수동 저장 전용" : "") + " · 자동저장 설정 (" + $autoSaveSeconds + "초)"
+        + (!manualSave && $saveOnExit ? " · 닫을 때 자동 저장" : "")}
       on:mousedown|preventDefault on:click={() => changeInterval = true}>
       {#if feedback}
         <span class="read-feedback">{feedback}</span>

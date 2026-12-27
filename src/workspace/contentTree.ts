@@ -1,7 +1,7 @@
 import { header, protection, publicationOf } from "./frontmatter";
 // B46/B47, CMS-13/14. One sidebar and one set of actions for each opened connection.
 import { get, writable, type Writable } from "svelte/store";
-import { addToast, isConnected, keepOpenTabs, closeTabsUnder, relativeFilePath, renameOpenTabs, selectedCursor } from "../stores";
+import { addToast, isConnected, openTabs, keepOpenTabs, closeTabsUnder, relativeFilePath, renameOpenTabs, selectedCursor } from "../stores";
 import { folderFilesVisible } from "./folderFiles";
 import { NodeType, PostLock, TreeMode, type ExplorerRoot, type ExplorerSection, type FileSystemNode, type WorkspaceDocument, type WorkspaceInfo, type WorkspaceMatch } from "../types/generated";
 import { describe, relative, type WorkspaceApi } from "./api";
@@ -200,7 +200,9 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
         if (version !== generation) return;
         sectionFiles.clear();
         walk(data, "/", (node, path) => { if (node.type_ === NodeType.File) sectionFiles.add(path); });
-        keepOpenTabs(tab => sectionFiles.has(tab));
+        // B196. A file deleted externally still owns its unsaved local draft.
+        const opened = get(openTabs);
+        keepOpenTabs(tab => sectionFiles.has(tab) || !!opened.get(tab)?.buffer?.dirty);
         directoryStructure.set(grouped ? project(data) : data);
       } else {
         if (reset) cache.clear();
@@ -299,7 +301,8 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
 
   async function saveFolder(directory: string, revision: string, text: string) {
     if (closed || get(busy)) throw new Error("현재 작업을 마친 뒤 다시 시도하세요.");
-    if (get(dirty) && spec && get(current)?.path === relative(folderFile(directory)))
+    if (spec && (get(openTabs).get(folderFile(directory))?.buffer?.dirty ||
+        (get(dirty) && get(current)?.path === relative(folderFile(directory)))))
       throw new Error("먼저 편집 중인 폴더 원문을 저장하세요.");
     busy.set(true);
     try {
@@ -308,15 +311,23 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     } finally { busy.set(false); }
   }
 
+  function canCreate() { return !closed && !get(busy); }
+
   function canChange() {
-    if (closed || get(busy)) return false;
+    if (!canCreate()) return false;
     if (!get(dirty)) return true;
     addToast("열린 글을 저장한 뒤 다시 시도하세요.", "info");
     return false;
   }
 
-  async function write<T>(action: () => Promise<T>): Promise<T> {
-    if (!canChange()) throw new Error("현재 작업을 마친 뒤 다시 시도하세요.");
+  // B196. A move, removal or replacement may affect a whole subtree.
+  // Check every source and destination before the first write in a batch.
+  async function write<T>(paths: string[], action: () => Promise<T>, creating = false): Promise<T> {
+    if (!(creating ? canCreate() : canChange())) throw new Error("현재 작업을 마친 뒤 다시 시도하세요.");
+    for (const [path, tab] of get(openTabs)) {
+      if (tab.buffer?.dirty && paths.some(parent => below(path, parent)))
+        throw new Error(path + "의 변경 사항을 먼저 저장하세요.");
+    }
     busy.set(true);
     try { return await action(); }
     finally { busy.set(false); }
@@ -332,7 +343,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   }
 
   async function create(path: string, directory: boolean, title?: string) {
-    const result = await write(() => api.create(path, directory, title));
+    const result = await write(["/" + relative(path)], () => api.create(path, directory, title), true);
     const next = "/" + result;
     reveal(next);
     selectedCursor.set(directory && isFolderFile(next) ? parentPath(next) : next);
@@ -363,7 +374,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     if (isFolderFile(dst)) throw new Error("폴더 설정 파일 이름은 사용할 수 없습니다.");
     const folder = get(current)?.path === relative(src) ? false : isDirectory(src);
     if (below(dst, src)) throw new Error("자기 폴더 아래로 이동할 수 없습니다.");
-    await write(async () => {
+    await write([src, dst], async () => {
       await api.move(relative(src), relative(dst), folder, await revisionFor(src, folder));
     });
     // MainContent rejects navigation while a save/move is in progress. Publish
@@ -396,7 +407,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     const done: typeof plan = [];
     let failure = "";
     try {
-      await write(async () => {
+      await write(plan.flatMap(({src, dst}) => dst ? [src, dst] : [src]), async () => {
         if (moving) {
           const names = new Set<string>();
           const key = (path: string) => !site.remote && typeof navigator !== "undefined" &&
@@ -454,7 +465,7 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
 
   async function remove(path: string, directory: boolean) {
     protectRoots([path]);
-    await write(async () => {
+    await write([path], async () => {
       await api.remove(relative(path), directory, await revisionFor(path, directory));
       expanded.update(set => new Set([...set].filter(dir => !below(dir, path))));
     });
@@ -471,27 +482,35 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
   // Remember just its last saved flags so the next save can invalidate matching results too.
   type Flags = Pick<FileSystemNode, "is_hidden" | "is_draft" | "lock">;
   let previous: { path: string; flags: Flags } | undefined;
-  const stopPublication = current.subscribe(doc => {
-    if (!site.capabilities.metadata_visibility || !doc || isFolderFile(doc.path)) { previous = undefined; return; }
-    const path = "/" + doc.path;
-    const dir = parentPath(path);
-    const item = cache.get(dir)?.find(node => childPath(dir, node.name) === path);
-    const old = item ?? (previous?.path === path ? previous.flags : undefined);
+  function publicationFlags(doc: WorkspaceDocument): Flags {
     const front = header(doc.text);
     const mode = protection(front);
-    const flags: Flags = {
+    return {
       is_hidden: doc.hidden,
       is_draft: publicationOf(front) === "draft",
       lock: mode === "individual" ? PostLock.Individual : mode === "shared" ? PostLock.Shared : undefined,
     };
-    previous = { path, flags };
+  }
+
+  function updatePublication(doc: WorkspaceDocument | null, inactiveBefore?: WorkspaceDocument) {
+    if (!site.capabilities.metadata_visibility || !doc || isFolderFile(doc.path)) {
+      if (!inactiveBefore) previous = undefined;
+      return;
+    }
+    const path = "/" + doc.path;
+    const dir = parentPath(path);
+    const item = cache.get(dir)?.find(node => childPath(dir, node.name) === path);
+    const old = item ?? (inactiveBefore ? publicationFlags(inactiveBefore) : previous?.path === path ? previous.flags : undefined);
+    const flags = publicationFlags(doc);
+    if (!inactiveBefore) previous = { path, flags };
     if (!old || (old.is_hidden === flags.is_hidden && old.is_draft === flags.is_draft && old.lock === flags.lock)) return;
     if (item) {
       Object.assign(item, flags);
       directoryStructure.update(value => value);
     }
     changes.update(n => n + 1);
-  });
+  }
+  const stopPublication = current.subscribe(doc => updatePublication(doc));
 
   function dispose() {
     stopPublication();
@@ -501,11 +520,11 @@ export function createContentTree(site: WorkspaceInfo, api: WorkspaceApi,
     sectionFiles.clear();
   }
 
-  return { directoryStructure, expanded, loading, changes, refreshList, expand, selectNode, expandAll, reveal, canChange,
+  return { directoryStructure, expanded, loading, changes, refreshList, expand, selectNode, expandAll, reveal, canChange, canCreate, updatePublication,
     create, move, remove, batch, progress, search, dispose, usesSections, sectionOf, inBlog, cursorFor, label, createLabel, grouped, showSection, saveFolder,
     isFolderFile, isPolicy, folderFile, refreshFolder,
     // B48. A legacy Hugo hide/show moves the backing file without changing its tab path.
-    setHidden: (path: string, state: boolean) => write(async () => {
+    setHidden: (path: string, state: boolean) => write([path], async () => {
       await api.setHidden(relative(path), state);
       const doc = get(current);
       if (doc?.path !== relative(path)) return;
