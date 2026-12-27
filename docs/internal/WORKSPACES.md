@@ -439,6 +439,12 @@ Windows MSVC 빌드에서 [Cargo 설정](../../.cargo/config.toml)이 libssh2의
 
 [로컬과 Markdown 정렬](../../src-tauri/tests/workspace.rs) · [느린 응답과 요청 횟수](../../tests/content-tree.test.mjs) · [Windows 탐색기](../../tests/windows_folders.py) · [SSH와 숨김 글](../../tests/windows_agent.py)
 
+## B191 innk에서 밑줄로 시작하는 폴더
+
+1. [`validate_path`](../../src-tauri/src/workspace/profile/innk.rs)는 폴더 경로의 각 요소를 [`content_directory`](../../inn-agent/src/folder.rs)로 검사하고 글의 마지막 파일 이름만 `article_name`으로 판정한다. 영역 설정의 [`valid_folder`](../../src-tauri/src/workspace/profile/innk/sections.rs)에도 같은 디렉터리 규칙을 적용한다.
+2. [`move_directory`와 `deletion_plan`](../../src-tauri/src/workspace/entries.rs)은 글 파일을 현재 연결의 규칙으로 판정한다. `_note.md`는 상위 폴더를 옮길 때 함께 옮긴다. 이런 파일이 남아 있으면 일괄 삭제를 거부한다. `_index.md`는 기존 폴더 설정 처리와 삭제 순서를 따른다.
+3. [`inn-agent`의 `walk`와 `Publications`](../../inn-agent/src/main.rs)는 파일 종류를 확인하고 재귀 검색과 정렬을 처리한다. [워크스페이스](../../src-tauri/tests/workspace.rs), [원격 검색과 정렬](../../tests/loopback_agent.py), [폴더 생성과 이름 변경](../../tests/windows_folders.py), [블로그 영역의 글 생성](../../tests/windows_section_paths.py), [사이트 열기](../../tests/windows_agent.py)에서 확인한다.
+
 ## B161–B163 폴더 속성
 
 `Layout::resolve`가 사이트를 열 때 `innk::folder_navigation`으로 활성 테마만 한 번 읽어 글 속성의 `category` 표시 여부를 정합니다. [폴더 편집](../../src/workspace/FolderProperties.svelte)은 `folder`가 있는 연결에서 제공하며 저장할 수 있는 항목은 `FolderDocument.fields`를 따릅니다. `workspace_folder`와 `workspace_save_folder`가 [Workspace::folder와 save_folder](../../src-tauri/src/workspace/folders.rs)를 호출합니다.

@@ -60,7 +60,7 @@ fn b53_agent_workspace() -> anyhow::Result<()> {
                 .iter()
                 .map(|(e, _)| e.name.as_str())
                 .collect::<Vec<_>>(),
-            ["zeta", "alpha", "post.md"]
+            ["zeta", "_alpha", "post.md"]
         );
         let flags = entries[2].1.unwrap();
         assert!(flags.protected && flags.individual == Some(false));
@@ -69,6 +69,10 @@ fn b53_agent_workspace() -> anyhow::Result<()> {
             inn_agent::frontmatter::Publication::Private
         );
     }
+    // B191. Distinguish a leading underscore on a directory from one on a file.
+    let hits = site.search("Mark191", &[], false)?;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].file_path, "_work/__deep/post.md");
     drop(basic);
     assert_eq!(session.timeout(), 5000);
     let doc = site.read("한글/long.md")?;

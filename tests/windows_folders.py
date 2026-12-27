@@ -1,4 +1,4 @@
-"""B161, B162, B163, B189, B190. A disposable INN workbench, never a user's active connection."""
+"""B161, B162, B163, B189, B190, B191. A disposable INN workbench, never a user's active connection."""
 from pathlib import Path
 import sys
 import re
@@ -34,6 +34,18 @@ def exercise(ui, content, directory=None):
         assert rows.evaluate_all("items => items.map(e => e.dataset.treePath)") == ["/" + p for p in paths]
 
     order("archive", "notes", "entry.md")
+    # B191. A literal underscore is a normal directory, even at the root.
+    ui.button("새 폴더").click()
+    ui.field("폴더 경로").fill("_")
+    ui.button("만들기").click()
+    expect(ui.item("_")).to_be_visible()
+    assert (content / "_").is_dir()
+    ui.item("_").click(button="right")
+    ui.button("삭제").click()
+    ui.button("삭제").click()
+    expect(ui.item("_")).to_have_count(0)
+    assert not (content / "_").exists()
+    ui.item("entry.md").click()
     open_properties("notes")
     assert not policy.exists()
     expect(ui.button("공개")).to_have_attribute("aria-pressed", "true")
@@ -199,13 +211,14 @@ def exercise(ui, content, directory=None):
     ui.item("entry.md").click()
     ui.item("notes").click(button="right")
     ui.button("이름 변경").click()
-    ui.field("이름 변경").fill("renamed")
+    # B191. The same folder, settings and article survive an underscore rename.
+    ui.field("이름 변경").fill("_renamed")
     ui.field("이름 변경").press("Enter")
-    expect(ui.item("renamed")).to_be_visible()
-    assert (content / "renamed/_index.md").read_text(encoding="utf8") == result
-    assert (content / "renamed/example.md").read_bytes() == original
-    assert (content / "renamed/child/_index.md").is_file()
-    order("renamed", "archive")
+    expect(ui.item("_renamed")).to_be_visible()
+    assert (content / "_renamed/_index.md").read_text(encoding="utf8") == result
+    assert (content / "_renamed/example.md").read_bytes() == original
+    assert (content / "_renamed/child/_index.md").is_file()
+    order("_renamed", "archive")
     ui.choose("Hugo")
     ui.connected("Hugo")
     # B189. The same view setting applies to Hugo. Its folder file is also a page.
@@ -245,7 +258,7 @@ def exercise(ui, content, directory=None):
     expect(ui.item("archive/_index.md")).to_be_visible()
     expect(ui.selected).to_have_attribute("title", "/archive/_index.md")
     assert "visibility" not in (hugo / "archive/_index.md").read_text(encoding="utf8")
-    assert (content / "renamed/example.md").read_bytes() == original
+    assert (content / "_renamed/example.md").read_bytes() == original
     # The section heading owns the content root, including an empty relative path.
     ui.tree.locator(".section-header").first.click(button="right")
     menu.get_by_role("button", name="폴더 속성").click()
@@ -299,4 +312,4 @@ if __name__ == "__main__":
                 option.check()
                 expect(ui.item("_index.md")).to_have_count(1)
                 assert ui.page.evaluate("localStorage.getItem('inn.tree.folderFiles')") == "on"
-    print("B161/B162/B168/B189/B190 INN folders, raw source, inheritance, conflict, visibility and Hugo pages OK")
+    print("B161/B162/B168/B189/B190/B191 INN folders, raw source, inheritance, conflict, visibility and Hugo pages OK")

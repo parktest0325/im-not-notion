@@ -7,6 +7,18 @@ use std::io::Read;
 // B189. Shared with INN's innk profile. No file names come from a request.
 pub const FILENAME: &str = "_index.md";
 
+// B191. A leading underscore is special on files, not on directories.
+// Callers still validate relative path syntax and reject symlinks.
+pub fn content_directory(name: &str) -> bool {
+    !name.starts_with('.')
+        && !name.eq_ignore_ascii_case(FILENAME)
+        && !name.to_ascii_lowercase().ends_with(".assets")
+}
+
+pub fn article_name(name: &str) -> bool {
+    !name.starts_with(['.', '_']) && name.ends_with(".md")
+}
+
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Visibility {

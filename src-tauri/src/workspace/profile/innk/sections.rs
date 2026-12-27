@@ -52,9 +52,8 @@ fn valid_folder(path: &str) -> bool {
     path.split('/').all(|part| {
         !part.is_empty()
             && part.trim() == part
-            && !part.starts_with(['.', '_'])
+            && inn_agent::folder::content_directory(part)
             && !part.ends_with('.')
-            && !part.to_ascii_lowercase().ends_with(".assets")
             && !part
                 .chars()
                 .any(|c| c.is_control() || "\\:*?\"<>|".contains(c))

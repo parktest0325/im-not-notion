@@ -1,4 +1,4 @@
-"""B187. Dedicated roots, a nested ordinary archive and a Wayback store in INN."""
+"""B187, B191. Dedicated roots, a nested ordinary archive and a Wayback store in INN."""
 import json
 from pathlib import Path
 import sys
@@ -40,6 +40,22 @@ def explore(ui, name, origin, screenshot=None):
         ui.page.locator(".popup-close").click()
     ui.item("blog/index.md").click()
     ui.check_site(origin + "/blog/index/")
+    # B191. Create a normal folder and article inside a configured section.
+    ui.button("블로그 새 폴더").click()
+    ui.field("폴더 경로").fill("blog/_memo")
+    ui.button("만들기").click()
+    expect(ui.item("blog/_memo")).to_be_visible()
+    ui.page.locator('.section-header[data-drop-dir="/blog"]').get_by_role("button", name="새 글", exact=True).click()
+    ui.field("제목").fill("B191")
+    ui.field("파일 경로").fill("blog/_memo/day.md")
+    ui.button("만들기").click()
+    expect(ui.selected).to_have_attribute("title", "/blog/_memo/day.md")
+    ui.check_site(origin + "/blog/_memo/day/")
+    ui.item("blog/index.md").click()
+    ui.item("blog/_memo").click(button="right")
+    ui.button("삭제").click()
+    ui.button("삭제").click()
+    expect(ui.item("blog/_memo")).to_have_count(0)
     ui.item("blog/archive").click()
     ui.item("blog/archive/loose.md").click()
     ui.check_site(origin + "/blog/archive/loose/")
@@ -101,7 +117,7 @@ def main(binary=BINARY, screenshot=None):
                 rows(ui, PAIRS[:1])
                 ui.page.locator(".popup-close").click()
         assert all(p.read_bytes() == original for p, original in files.items())
-    print("B187 Windows OK: local + SSH, folder-only layout, both archives, real paths, saved views and restart")
+    print("B187/B191 Windows OK: local + SSH, folder-only layout, both archives, real paths, saved views and restart")
 
 
 if __name__ == "__main__":

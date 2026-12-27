@@ -412,6 +412,11 @@ pub(super) trait BlogEngine: Send + Sync {
     fn page_path(&self, _path: &str, _text: &str) -> Option<String> {
         None
     }
+    // B191. Non-article files may travel with a directory, but are never
+    // treated as posts by the rename or deletion plan.
+    fn article_name(&self, name: &str) -> bool {
+        name.ends_with(".md")
+    }
     fn validate_path(&self, _path: &str, _folder: bool) -> Result<()> {
         Ok(())
     }

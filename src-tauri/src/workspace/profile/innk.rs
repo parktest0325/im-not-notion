@@ -203,11 +203,17 @@ impl BlogEngine for InnkEngine {
         Ok(format!("---\n{id}{common}visibility: draft\n---\n\n"))
     }
 
+    fn article_name(&self, name: &str) -> bool {
+        inn_agent::folder::article_name(name)
+    }
+
     fn validate_path(&self, path: &str, folder: bool) -> Result<()> {
+        // B191. Parent paths can begin with '_'. Only the article name
+        // is checked as a file. Folder settings have their own read/write path.
+        let (parents, file) = if folder { (path, "") } else { split(path) };
         ensure!(
-            !path
-                .split('/')
-                .any(|part| part.starts_with('_') || part.to_ascii_lowercase().ends_with(".assets")),
+            (parents.is_empty() || parents.split('/').all(inn_agent::folder::content_directory))
+                && (folder || self.article_name(file)),
             "innk에서 글로 읽지 않는 경로입니다."
         );
         if folder {

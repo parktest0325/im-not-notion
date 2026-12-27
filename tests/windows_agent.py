@@ -39,13 +39,16 @@ def check_remote(ui, site, port):
     ui.register("변경분", port, agent=True)
     expect(page.locator(".transport")).to_have_text("inn-agent")
     expect(page.locator(".transport")).to_have_attribute("title", "/site/inn-agent · 변경분 저장 및 검색")
-    # B190. Exercise a lazy network folder with a real policy and a normal post.
-    ui.item("notes").click()
-    expect(ui.selected).to_have_attribute("title", "/notes/_index.md")
+    # B190/B191. A real policy, normal post and ignored file over SSH.
+    ui.item("_notes").click()
+    expect(ui.selected).to_have_attribute("title", "/_notes/_index.md")
     expect(page.locator(".preview-body")).to_contain_text("weight: 41")
-    assert ui.tree.locator('[data-tree-path^="/notes/"]').evaluate_all(
+    assert ui.tree.locator('[data-tree-path^="/_notes/"]').evaluate_all(
         "rows => rows.map(row => row.dataset.treePath)"
-    ) == ["/notes/test.md", "/notes/_index.md"]
+    ) == ["/_notes/test.md", "/_notes/_index.md"]
+    ui.find("Entry191")
+    expect(ui.selected).to_have_attribute("title", "/_notes/test.md")
+    ui.check_site("https://remote.example/blog/_notes/test/")
     observe_saves(page)
     ui.item("long.md").click()
     preview = page.locator(".preview-body")
@@ -166,9 +169,10 @@ def main():
         hidden_size = (legacy / "site/content/unlisted/blog/hidden.md").stat().st_size
         long = remote / "site/content/long.md"
         long.write_bytes(large_post())
-        (long.parent / "notes").mkdir()
-        (long.parent / "notes/_index.md").write_bytes(b"---\nweight: 41\n---\n")
-        (long.parent / "notes/test.md").write_bytes(b"---\ntitle: Test\n---\nPost")
+        (long.parent / "_notes").mkdir()
+        (long.parent / "_notes/_index.md").write_bytes(b"---\nweight: 41\n---\n")
+        (long.parent / "_notes/test.md").write_bytes(b"---\ntitle: Test\n---\nEntry191")
+        (long.parent / "_notes/_ignore.md").write_bytes(b"---\ntitle: Ignored\n---\nEntry191")
         innk, hugo = AgentFixture(remote, binary), AgentFixture(legacy, binary)
         with fixture(remote, account=innk.account) as port, fixture(legacy, account=hugo.account) as legacy_port, sync_playwright() as pw:
             with editor(pw, folder) as ui:

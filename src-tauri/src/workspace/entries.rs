@@ -114,8 +114,9 @@ impl Workspace {
                 let dest = join(&new, &name);
                 if kind == Kind::Directory {
                     pending.push((path, dest));
-                } else if name.ends_with(".md") && self.policy_directory(&path).is_none() {
-                    // B161. A directory rename already carries its settings intact.
+                } else if self.engine.article_name(&name) {
+                    // B161/B191. A directory rename carries the settings and
+                    // ignored files intact, without treating them as articles.
                     self.engine.path(&path, false)?;
                     self.engine.validate_move(&path, &dest)?;
                     self.check_new_path(&dest)?;
@@ -198,7 +199,7 @@ impl Workspace {
                         self.check_directory(&path)?;
                     }
                     pending.push((path.clone(), images || owned));
-                } else if !images && name.ends_with(".md") {
+                } else if !images && self.engine.article_name(&name) {
                     self.engine.path(&path, false)?;
                 } else {
                     ensure!(

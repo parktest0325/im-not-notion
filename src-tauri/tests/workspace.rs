@@ -37,6 +37,15 @@ fn b169_visited_addresses_round_trip_through_the_innk_engine() {
         workspace.visit_candidates("/blog/notes/index/").unwrap(),
         ["notes/index/index.md"]
     );
+    // B191. An underscore-prefixed URL can be a bundle, never _index.md.
+    for name in ["_index", "_memo", "_"] {
+        assert_eq!(
+            workspace
+                .visit_candidates(&format!("/blog/{name}/"))
+                .unwrap(),
+            [format!("{name}/index.md")]
+        );
+    }
     for invalid in [
         "/",
         "/blog/",
@@ -53,7 +62,7 @@ fn b169_visited_addresses_round_trip_through_the_innk_engine() {
         "/blog/a//b/",
         "/blog/a/?pw=x",
         "/blog/a/#x",
-        "/blog/_index/",
+        "/blog/_index.md/page/",
         "/blog/entry.assets/pic/",
         "/blog/./",
         "//blog/entry/",
@@ -1723,6 +1732,85 @@ fn b189_hugo_local_and_registered_folder_pages_share_fields_and_keep_body() -> a
     registered.save_folder("blog", &first.revision, page)?;
     assert_eq!(registered.read("blog/_index.md")?.text, page);
     assert_eq!(local.folder("blog/notes")?.inherited, "public");
+    Ok(())
+}
+
+// B191. An underscore on an ancestor is distinct from one on a file.
+#[test]
+fn b191_underscore_folders_support_settings_move_search_and_section_roots() -> anyhow::Result<()> {
+    let (root, editor) = site();
+    let content = root.path().join("articles");
+    editor.create_directory("_work")?;
+    editor.create_directory("_work/__nested")?;
+    let doc = editor.folder("_work")?;
+    editor.save_folder(
+        "_work",
+        &doc.revision,
+        "---\nvisibility: private\nweight: 3\n---\n",
+    )?;
+    assert_eq!(editor.folder("_work/__nested")?.inherited, "private");
+    let post = editor.create("_work/__nested/read.md", "VisibleExample191")?;
+    let id = post
+        .text
+        .lines()
+        .find(|line| line.starts_with("id:"))
+        .unwrap();
+    fs::write(content.join("_work/_ignore.md"), "VisibleExample191")?;
+    for path in ["_work/.hidden", "_work/_index.md", "_work/_pictures.assets"] {
+        assert!(editor.create_directory(path).is_err(), "{path}");
+    }
+    for path in [
+        "_work/_secret.md",
+        "_work/_index.md",
+        "_work/__nested/_test.md",
+    ] {
+        assert!(editor.create(path, "Bad").is_err(), "{path}");
+    }
+    assert!(editor.read("_work/_ignore.md").is_err());
+    let hits = editor.search("VisibleExample191", &[], false)?;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].file_path, post.path);
+    let entries = editor.editor_entries("_work")?;
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].0.name, "__nested");
+    assert_eq!(entries[1].0.name, "_index.md");
+    editor.move_directory("_work", "_renamed")?;
+    let path = "_renamed/__nested/read.md";
+    assert_eq!(
+        fs::read_to_string(content.join("_renamed/_ignore.md"))?,
+        "VisibleExample191"
+    );
+    assert!(editor.remove_entry("_renamed", true, None).is_err());
+    assert!(content.join("_renamed/_ignore.md").exists());
+    assert!(editor.read(path)?.text.contains(id));
+    assert_eq!(editor.folder("_renamed/__nested")?.inherited, "private");
+    assert!(editor
+        .visit_candidates("/blog/_renamed/__nested/read/")?
+        .contains(&path.to_owned()));
+    editor.move_directory("_renamed/__nested", "_renamed/normal")?;
+    editor.move_directory("_renamed/normal", "_renamed/__nested")?;
+    let cfg = root.path().join("config.toml");
+    let open = || Workspace::open(Store::local(root.path())?, Innk, None);
+    let text = r#"
+content_dir="articles"
+base_url="https://example.org/"
+sections=[{id="blog",label="Blog",folder="_renamed",paths=[
+ {folder="__nested",url="/blog/notes/"}
+]}]
+"#;
+    fs::write(&cfg, text)?;
+    let named = open()?;
+    assert_eq!(
+        named.read(path)?.page_url.as_deref(),
+        Some("https://example.org/blog/notes/read/")
+    );
+    assert!(named
+        .visit_candidates("/blog/notes/read/")?
+        .contains(&path.to_owned()));
+    for bad in [".private", "_index.md", "_backup.assets"] {
+        fs::write(&cfg, text.replace("_renamed", bad))?;
+        assert!(open().is_err(), "{bad}");
+    }
     Ok(())
 }
 

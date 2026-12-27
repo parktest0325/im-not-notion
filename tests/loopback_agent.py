@@ -104,7 +104,8 @@ def main():
         theme.mkdir(parents=True)
         (theme / "theme.toml").write_text("folder_navigation=true\n", encoding="utf8")
         for parent in ("menu", "plain-order", "legacy-order", "stale-order"):
-            for name, label in (("alpha", "Zulu"), ("zeta", "Alpha")):
+            # B191. Exercise accelerated ordering and both SFTP fallbacks.
+            for name, label in (("_alpha", "Zulu"), ("zeta", "Alpha")):
                 sub = content / parent / name
                 sub.mkdir(parents=True)
                 (sub / "_index.md").write_text(
@@ -117,7 +118,11 @@ def main():
         (content / "old.md").write_bytes(large_post().replace(b"id: 26de4429-4134-42da-8ae3-37efcc34b058\r\n", b""))
         (content / "hidden/posts").mkdir(parents=True)
         (content / "hidden/posts/note.md").write_bytes(b'+++\ntags = ["TOML"]\n+++\nHugo contents')
-        for directory in ("_skip", "long.assets", ".cache"):
+        scope = content / "_work/__deep"
+        scope.mkdir(parents=True)
+        for name in ("post.md", "_local.md", "_index.md"):
+            (scope / name).write_bytes(b"---\ntitle: Test\n---\nMark191")
+        for directory in ("long.assets", ".cache", "_skip.assets"):
             (content / directory).mkdir()
             (content / directory / "no.md").write_bytes("---\ntags: [Rust, 기술]\n---\n고침".encode())
 
@@ -135,15 +140,15 @@ def main():
         assert patch < 350, patch
         print(f"B189: Hugo page {read} B, one download and {patch} B metadata patch OK")
         menu = [(req, reply) for req,reply,*_ in remote.requests if req.get("directory") == "content/menu"]
-        assert len(menu) == 1 and menu[0][0]["folders"] == ["alpha", "zeta"]
-        assert menu[0][1]["folder_order"] == ["zeta", "alpha"]
+        assert len(menu) == 1 and menu[0][0]["folders"] == ["_alpha", "zeta"]
+        assert menu[0][1]["folder_order"] == ["zeta", "_alpha"]
         assert not any(op == "read" and "/content/menu/" in path for op, path, _ in remote.traffic)
         legacy = [req for req,*_ in remote.requests if req.get("directory") == "content/legacy-order"]
         assert [bool(req.get("folders")) for req in legacy] == [True, False, False], legacy
         assert all(0 < sum(n for op, path, n in remote.traffic
                            if op == "read" and f"/{parent}/" in path and path.endswith("/_index.md")) < 102400
                    for parent in ("plain-order", "stale-order", "legacy-order"))
-        print("B168: one metadata request, zero menu file downloads, SFTP and old agent fallback OK")
+        print("B168/B191: underscore ordering with one metadata request, no menu file downloads, SFTP and old agent fallback OK")
         assert not list(content.rglob(".inn-*"))
         assert remote.commands[:2] == [b"'/denied/inn-agent' --stdio", b"'/old/inn-agent' --stdio"]
         assert all(cmd == b"'/site/inn-agent' --stdio" for cmd in remote.commands[2:])

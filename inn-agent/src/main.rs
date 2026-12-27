@@ -130,9 +130,7 @@ fn walk(
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
             };
-            if validate(&name).is_err()
-                || (innk && (name.starts_with('_') || name.ends_with(".assets")))
-            {
+            if validate(&name).is_err() {
                 continue;
             }
             let path = entry.path();
@@ -146,9 +144,12 @@ fn walk(
             }
             let relative = format!("{prefix}{name}");
             if meta.is_dir() {
+                if innk && !inn_agent::folder::content_directory(&name) {
+                    continue;
+                }
                 visit(&path, &relative, true)?;
                 pending.push((path, format!("{relative}/"), depth.map(|d| d - 1)));
-            } else if name.ends_with(".md") {
+            } else if name.ends_with(".md") && (!innk || inn_agent::folder::article_name(&name)) {
                 visit(&path, &relative, false)?;
             }
         }
@@ -241,8 +242,7 @@ fn execute(root: &Path, request: Request) -> Result<Reply> {
                     validate(name)?;
                     ensure!(
                         !name.contains('/')
-                            && !name.starts_with('_')
-                            && !name.to_ascii_lowercase().ends_with(".assets")
+                            && inn_agent::folder::content_directory(name)
                             && seen.insert(name),
                         "expected distinct child folders"
                     );
