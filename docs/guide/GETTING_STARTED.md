@@ -48,7 +48,7 @@ npm run tauri dev
 
 ### Windows 디버그 독립 실행과 아이콘
 
-디버그 빌드는 INN 로고 오른쪽 아래에 **빨간 몬스터**가 붙습니다. 릴리스 빌드는 기존 흑백 아이콘을 유지합니다. 파일명을 `INN.local.exe`로 바꿔도 아이콘은 그대로입니다.
+디버그 빌드는 INN 로고 오른쪽 아래에 **빨간 몬스터**가 붙습니다. 릴리스 빌드는 기존 흑백 아이콘을 유지합니다. 로컬 테스트 패키지의 `INN.local.exe`도 복사한 앱의 아이콘을 유지합니다.
 
 개발 서버 없이 실행할 디버그 파일은 아래 명령으로 만듭니다.
 
@@ -57,7 +57,12 @@ npm run build:debug
 .\src-tauri\target\standalone-debug\im_not_notion.exe
 ```
 
-바로가기도 `src-tauri\target\standalone-debug\im_not_notion.exe`에 연결하세요. `cargo test`와 `npm run tauri dev`는 `target\debug`의 실행 파일을 다시 만들 수 있습니다. 그 파일을 복사해 쓰면 개발 서버가 꺼져 있을 때 `localhost:5573` 연결이 거부될 수 있습니다. 이때는 `npm run build:debug`로 다시 빌드하고 바로가기 대상을 확인하세요.
+바로가기를 `src-tauri\target\standalone-debug\im_not_notion.exe`에 연결하세요. 이 파일은 옆의 `current.txt`를 읽어 `payloads\<빌드 ID>\im_not_notion.exe`를 실행하는 고정 런처입니다. 런처만 다른 폴더에 복사하면 앱을 찾을 수 없습니다.
+
+- 앱을 켜 둔 채 `npm run build:debug`를 실행해도 현재 창과 편집 내용은 그대로입니다. 작업을 저장하고 창을 닫은 다음 같은 바로가기를 열면 새 버전이 적용됩니다.
+- 현재 버전과 직전 버전을 보관합니다. 더 오래된 버전이 실행 중이면 종료한 뒤 다음 빌드가 성공할 때 정리합니다.
+- 예전 단일 실행 파일을 처음 교체할 때 파일 잠금 오류가 나면 기존 창을 한 번 닫고 다시 빌드하세요. 이후에는 창을 닫지 않아도 됩니다.
+- `cargo test`와 `npm run tauri dev`가 사용하는 `target\debug`의 앱은 `localhost:5573`을 찾을 수 있습니다. 개발 서버 없이 쓰려면 위의 고정 런처를 사용하세요.
 
 [아이콘 미리보기와 검증 방법](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b76.md)
 
@@ -105,7 +110,7 @@ xattr -d com.apple.quarantine /path/to/im-not-notion.app
 | `cargo test --locked --manifest-path src-tauri/Cargo.toml` | 공통 편집기와 기존 설정의 회귀 검사 |
 | `python tests/loopback_sftp.py` | 임시 SFTP 서버에서 파일 교체와 서버 전환 확인 |
 | `npm run tauri build -- --no-bundle` | 설치 패키지 없이 릴리스 실행 파일 빌드 |
-| `npm run build:debug` | 화면을 내장한 디버그 실행 파일을 `target/standalone-debug`에 빌드 |
+| `npm run build:debug` | Windows에서 앱을 켜 둔 채 디버그 버전을 빌드하고 다음 실행에 적용 |
 | `npm run icon:debug` | 로고나 폴더 원본을 바꾼 뒤 디버그 아이콘 재생성 |
 
 [검증 환경과 별도 통합 테스트](../internal/WORKSPACES.md)를 참고하세요. SFTP 테스트는 Python과 `paramiko`를 사용하며 Windows 창 아이콘 테스트에는 `playwright`도 필요합니다. 타입 재생성에는 `typeshare-cli`가 필요합니다.

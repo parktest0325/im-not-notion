@@ -59,7 +59,7 @@ innk 글에서는 탭 오른쪽의 [공개 범위](https://git.dongkim.dev/blog/
 
 [서버 연결과 글 작성](./docs/guide/WORKSPACES.md) · [설치와 실행](./docs/guide/GETTING_STARTED.md) · [편집기 구조와 테스트](./docs/internal/WORKSPACES.md)
 
-Windows에서 개발 서버 없이 INN을 디버그 모드로 사용하려면 `npm run build:debug`를 실행하고 [독립 실행 파일](./docs/guide/GETTING_STARTED.md#windows-디버그-독립-실행과-아이콘) `src-tauri\target\standalone-debug\im_not_notion.exe`를 엽니다.
+Windows에서는 `npm run build:debug`로 화면을 내장한 앱을 만들고 [디버그 런처](./docs/guide/GETTING_STARTED.md#windows-디버그-독립-실행과-아이콘) `src-tauri\target\standalone-debug\im_not_notion.exe`를 엽니다. 앱을 켜 둔 채 다시 빌드할 수 있습니다. 작업을 저장하고 창을 닫은 뒤 같은 바로가기를 열면 새 버전이 실행됩니다.
 
 Windows에서 두 엔진을 비교하려면 [INN 로컬 테스트 패키지](https://git.dongkim.dev/blog/innk/-/blob/master/tools/local_preview/template/README.md)의 `start.cmd`를 실행하세요. 처음에는 innk가 열립니다. 테스트용 `INN.local.exe`도 연결 추가와 관리를 지원합니다. 목록과 최근 연결은 실행 파일 옆 `INN.local.client.json`에 저장합니다. 추가한 SSH 서버에 저장하면 실제 원격 파일이 변경됩니다.
 

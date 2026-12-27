@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import sys
 
-from windows_editor import BINARY, editor, expect, fixture, seed, sync_playwright, test_workspace
+from windows_editor import BINARY, editor, editor_binary, expect, fixture, seed, sync_playwright, test_workspace
 from windows_archives import add, edit, save, seed_archive
 
 
@@ -175,12 +175,12 @@ def main(binary=BINARY, screenshot=None, old=None):
                 ui.connected("innk")
                 snapshot = remote(ui, port, home, screenshot)
             if old:
-                shutil.copy2(old, folder / "INN.local.exe")
+                shutil.copy2(editor_binary(old), folder / "INN.local.exe")
                 with editor(pw, folder, profile=folder / "old") as ui:
                     ui.connected("기존 서버")
                     headers(ui, ["블로그", "프로젝트", "아카이브"])
                 assert (home / ".inn_server_config.json").read_bytes() == snapshot
-                shutil.copy2(binary, folder / "INN.local.exe")
+                shutil.copy2(editor_binary(binary), folder / "INN.local.exe")
             with editor(pw, folder, profile=folder / "again") as ui:
                 ui.connected("기존 서버")
                 reorder(ui)

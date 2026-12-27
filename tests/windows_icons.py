@@ -1,11 +1,11 @@
-"""B76. Run after build:debug, a release build and cargo test, with Vite stopped."""
+"""B76/B198. Run after build:debug, a release build and cargo test, with Vite stopped."""
 import ctypes as c
 from ctypes import wintypes as w
 import struct
 
 from playwright.sync_api import sync_playwright
 
-from windows_editor import ROOT, editor, seed, test_workspace
+from windows_editor import ROOT, editor, editor_binary, seed, test_workspace
 
 user = c.windll.user32
 gdi = c.windll.gdi32
@@ -61,6 +61,9 @@ if __name__ == "__main__":
             shell = shell_icon(binary)
             assert shell == shell_icon(ROOT / "src-tauri/icons" / source), profile
             check_badge(shell, debug)
+            if debug:
+                app = editor_binary(binary)
+                assert app != binary and shell_icon(app) == shell, "Debug launcher and payload icons differ"
             # Both processes have the same name and local manifest. Only the Cargo profile differs.
             with test_workspace() as folder:
                 seed(folder, binary=binary)

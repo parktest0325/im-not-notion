@@ -348,6 +348,14 @@ python tests/windows_capabilities.py
 
 [개발 안내](../guide/GETTING_STARTED.md)의 `npm run build:debug`와 `npm run tauri build -- --no-bundle`을 실행한 뒤 `cargo test --locked --manifest-path src-tauri/Cargo.toml`을 실행한다. Vite를 끄고 Windows에서 `python tests/windows_icons.py`를 실행한다. [테스트](../../tests/windows_icons.py)는 실행 파일에서 추출한 아이콘을 각각의 원본과 비교한 뒤 같은 이름의 두 테스트 앱을 따로 실행해 내장 주소 `tauri.localhost`에서 글을 찾고 창 아이콘의 빨간 배지 위치를 검사한다.
 
+### B198 · Windows에서 실행 중인 디버그 앱 갱신
+
+[빌드 진입점](../../tools/build-debug.mjs)은 Windows에서 [전용 도구](../../tools/debug-app/Cargo.toml)를 `target/debug-tools`에 빌드한다. [inn-debug-build](../../tools/debug-app/src/bin/inn-debug-build.rs)의 `main`은 `.build.lock`을 독점하고 자식 Tauri에만 `CARGO_TARGET_DIR=src-tauri/target/embedded`의 절대 경로를 넘긴다. `publish`는 빌드 성공 후에 새 `standalone-debug/payloads/<ID>`에 실행 파일을 복사하고, 런처 파일이 바뀐 경우에만 설치한 다음 `current.txt`를 같은 폴더의 임시 파일로 교체한다. `prune`은 새 ID와 직전 ID를 남기고 `.inn-debug`로 소유권을 확인한 구버전만 정리한다. 잠긴 버전은 다음 빌드에서 다시 확인한다.
+
+[고정 런처](../../tools/debug-app/src/bin/inn-debug-launcher.rs)는 [current_app](../../tools/debug-app/src/lib.rs)으로 자기 옆의 13자리 ID를 확인하고 실행 인자를 그대로 새 프로세스에 전달한 뒤 종료한다. `INN.local.exe`가 필요한 테스트에서는 [editor_binary](../../tests/windows_editor.py)로 실제 앱을 찾는다. 릴리스 빌드와 Tauri 개발 서버는 이 과정을 사용하지 않는다.
+
+검증할 때 `cargo test --locked --manifest-path tools/debug-app/Cargo.toml --target-dir src-tauri/target/debug-tools`와 [`python tests/windows_debug_launcher.py`](../../tests/windows_debug_launcher.py)를 실행한다. 후자는 NTFS에서 실 앱을 별도 로컬 테스트 이름으로 실행하고, 두 번 빌드한 뒤 같은 PID와 글을 확인한다. 종료 후 한 번 더 빌드해 두 버전만 보존되는지 검사한다.
+
 ## CMS-43 · B77 탐색기에서 폴더 펼치기와 접기
 
 [TreeNode.onFileClick](../../src/sidebar/TreeNode.svelte)은 경로와 폴더 여부를 [createContentTree.selectNode](../../src/workspace/contentTree.ts)에 전달한다. `selectedCursor`를 변경하기 전에 같은 항목이 선택돼 있었는지 확인한다. 이미 선택된 폴더가 펼쳐져 있으면 `expand(path, false)`로 접고 글 전환 없이 끝낸다. 접힌 폴더를 누르면 `expand(path, true)`로 펼친다. 화살표는 계속 `expand(path, !opened)`만 호출한다.

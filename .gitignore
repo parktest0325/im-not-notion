@@ -29,6 +29,7 @@ dist-ssr
 # Tauri build artifacts
 /src-tauri/gen/**
 /src-tauri/target/**
+/tools/debug-app/target/
 __pycache__/
 
 # config

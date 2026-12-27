@@ -25,8 +25,21 @@ ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / "src-tauri/target/release/im_not_notion.exe"
 
 
-def seed(folder, *, binary=BINARY):
-    shutil.copy2(binary, folder / "INN.local.exe")
+def editor_binary(binary):
+    # B198. A portable test app needs the embedded image, not a launcher without its pointer.
+    binary = Path(binary)
+    pointer = binary.parent / "current.txt"
+    if binary.parent.name != "standalone-debug" or binary.name != BINARY.name or not pointer.exists():
+        return binary
+    build = pointer.read_text(encoding="ascii").strip()
+    if not re.fullmatch(r"[0-9]{13}", build):
+        raise ValueError(f"Invalid INN debug pointer: {pointer}")
+    return binary.parent / "payloads" / build / binary.name
+
+
+def seed(folder, *, binary=BINARY, link_binary=False):
+    app = editor_binary(binary)
+    (os.link if link_binary else shutil.copy2)(app, folder / "INN.local.exe")
     sites = [
         dict(id="hugo", name="Hugo", root="hugo", config="hugo.toml", port=1313),
         dict(id="innk", name="innk", root="innk", config="config.toml", port=8082),
