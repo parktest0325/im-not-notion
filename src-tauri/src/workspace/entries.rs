@@ -14,7 +14,7 @@ impl Workspace {
         let path = path.trim_start_matches('/');
         self.engine.path(path, false)?;
         ensure!(
-            self.info.capabilities.section_index.as_deref() != Some(split(path).1),
+            !self.is_folder_index(split(path).1),
             "섹션 인덱스는 숨길 수 없습니다."
         );
         let dir = self
@@ -74,6 +74,7 @@ impl Workspace {
     }
 
     fn check_directory(&self, path: &str) -> Result<()> {
+        self.check_independent_path(path)?;
         ensure!(!self.uses_sections(), "등록된 Hugo 섹션 작업을 사용하세요.");
         self.engine.path(path, true)?;
         self.engine.validate_directory_change(path)?;
@@ -113,7 +114,7 @@ impl Workspace {
                 let dest = join(&new, &name);
                 if kind == Kind::Directory {
                     pending.push((path, dest));
-                } else if name.ends_with(".md") && !self.is_folder_index(&name) {
+                } else if name.ends_with(".md") && self.policy_directory(&path).is_none() {
                     // B161. A directory rename already carries its settings intact.
                     self.engine.path(&path, false)?;
                     self.engine.validate_move(&path, &dest)?;
@@ -177,14 +178,11 @@ impl Workspace {
                 .any(|(n, k)| n == "index.md" && *k == Kind::File);
             // B162. Delete a restrictive policy only after all descendants.
             // The plan is reversed before execution.
-            if !images
-                && self.info.capabilities.folder_settings
-                && entries
-                    .iter()
-                    .any(|(n, k)| self.is_folder_index(n) && *k == Kind::File)
-            {
-                let index = self.full(&join(&folder, "_index.md"));
-                super::profile::folder_visibility(&self.store.read(&index)?)?;
+            if let Some(filename) = self.folder_filename().filter(|name| {
+                !images && entries.iter().any(|(n, k)| n == name && *k == Kind::File)
+            }) {
+                let index = self.full(&join(&folder, filename));
+                self.engine.folder_visibility(&self.store.read(&index)?)?;
                 plan.push((index, Kind::File));
             }
             for (name, kind) in entries {
@@ -219,6 +217,7 @@ impl Workspace {
 
     pub fn remove_entry(&self, path: &str, directory: bool, revision: Option<&str>) -> Result<()> {
         ensure!(!self.uses_sections(), "등록된 Hugo 섹션 작업을 사용하세요.");
+        self.check_independent_path(path)?;
         let plan = if directory {
             self.check_directory(path)?;
             self.deletion_plan(path, false)?

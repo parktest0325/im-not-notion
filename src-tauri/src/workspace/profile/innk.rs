@@ -1,8 +1,8 @@
 //! CMS-06, B43. Keep innk-specific defaults and invariants beside one another.
 mod sections;
 use super::{
-    assets, read_dir, split, yaml_title_date, BlogEngine, ContentSection, Layout, PostField,
-    WorkspaceCapabilities, WorkspaceProfile,
+    assets, read_dir, split, yaml_title_date, BlogEngine, ContentSection, FolderField, FolderSpec,
+    Layout, PostField, WorkspaceCapabilities, WorkspaceProfile,
 };
 use anyhow::{bail, ensure, Context, Result};
 use argon2::{
@@ -133,7 +133,11 @@ impl BlogEngine for InnkEngine {
             image_syntax: super::ImageSyntax::Attributes,
             plugins: true,
             metadata_visibility: true,
-            folder_settings: true,
+            folder: Some(FolderSpec {
+                filename: inn_agent::folder::FILENAME.into(),
+                page: false,
+                open_on_select: false,
+            }),
             folder_navigation: self.folder_navigation,
             server_restart: true,
             visitor_stats: true,
@@ -141,6 +145,21 @@ impl BlogEngine for InnkEngine {
             notifications: true,
             ..WorkspaceCapabilities::default()
         }
+    }
+
+    fn folder_fields(&self, path: &str) -> Vec<FolderField> {
+        use FolderField::*;
+        if self.section(path).is_some_and(|s| s.blog) {
+            vec![Title, Weight, Description, Visibility]
+        } else {
+            vec![Visibility]
+        }
+    }
+
+    // B161, B162, B168. Validate the full policy even when only its visibility is needed.
+    fn folder_visibility(&self, text: &str) -> Result<&'static str> {
+        let (yaml, _) = frontmatter(text)?;
+        inn_agent::folder::visibility(yaml)
     }
 
     fn fields(&self, path: &str) -> Vec<PostField> {
@@ -161,8 +180,15 @@ impl BlogEngine for InnkEngine {
     }
 
     // B168. Registered section roots and their contents have their own ordering.
-    fn menu_folder(&self, path: &str) -> bool {
-        self.folder_navigation && !self.is_root(path) && self.section(path).is_some_and(|s| s.blog)
+    fn folder_order(&self, path: &str) -> super::FolderOrder {
+        if self.folder_navigation
+            && !self.is_root(path)
+            && self.section(path).is_some_and(|s| s.blog)
+        {
+            super::FolderOrder::Menu
+        } else {
+            super::FolderOrder::Name
+        }
     }
 
     // B48. Keep this in sync with innk's posts::post_path and posts::parse.
@@ -352,12 +378,6 @@ enum Visibility {
     Draft,
     Public,
     Private,
-}
-
-// B161, B162, B168. Validate the full policy even when only its visibility is needed.
-pub(crate) fn folder_visibility(text: &str) -> Result<&'static str> {
-    let (yaml, _) = frontmatter(text)?;
-    inn_agent::folder::visibility(yaml)
 }
 
 fn frontmatter(text: &str) -> Result<(&str, usize)> {

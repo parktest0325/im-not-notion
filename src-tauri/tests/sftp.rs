@@ -39,6 +39,17 @@ fn sftp_workspace() -> anyhow::Result<()> {
     assert!(ssh
         .save_folder("분류", &checkpoint.revision, original)
         .is_err());
+    // B189. The raw editor uses the very same protected replacement path.
+    let raw = site.read("분류/_index.md")?;
+    assert!(raw.fields.is_empty());
+    assert!(site
+        .save(&raw.path, &raw.revision, original.into())
+        .is_err());
+    assert_eq!(site.read(&raw.path)?.text, updated);
+    let result = ssh.save(&raw.path, &raw.revision, original.into())?;
+    assert_eq!(result.text, original);
+    assert_eq!(ssh.folder("분류")?.revision, result.revision);
+    ssh.save_folder("분류", &result.revision, &updated)?;
     drop(ssh);
     let draft = site.create("분류/first.md", "첫 글")?;
     let body = draft

@@ -82,7 +82,7 @@
   if (tree) registerAction("rename", () => {
     const chosen = get(selection);
     const cursor = chosen ? (chosen.size === 1 ? [...chosen][0] : "") : get(selectedCursor);
-    if (cursor && !get(isEditingFileName) && !get(isEditingContent)) {
+    if (cursor && !tree.isFolderFile(cursor) && !get(isEditingFileName) && !get(isEditingContent)) {
       renamingPath.set(cursor);
     }
   });
@@ -178,7 +178,8 @@
       {/if}
     </div>
   </div>
-  <StatusBar openPalette={() => content?.openPalette()} site={opened?.site} root={opened?.root} hasDocument={!$activeTool && !!$current} dirty={!!$dirty} cursor={$cursor ?? null} {hasCode} bind:codeWrap />
+  <StatusBar openPalette={() => content?.openPalette()} site={opened?.site} root={opened?.root} hasDocument={!$activeTool && !!$current}
+    manualSave={!!$current && !!tree?.isPolicy($current.path)} dirty={!!$dirty} cursor={$cursor ?? null} {hasCode} bind:codeWrap />
 </div>
 
 <Toast />

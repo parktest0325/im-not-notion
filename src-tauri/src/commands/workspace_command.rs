@@ -354,6 +354,7 @@ pub async fn workspace_save(
         // B53. The webview and workspace both retain the submitted text on success.
         let (mut document, submitted, mut synced) = w.save_with_images(&path, &revision, edits)?;
         if manual
+            && w.policy_directory(&path).is_none()
             && w.info.remote
             && (w.info.capabilities.sync_images || w.info.capabilities.plugins)
         {

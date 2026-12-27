@@ -1,8 +1,12 @@
-"""B161, B162, B163. A disposable INN workbench, never a user's active connection."""
+"""B161, B162, B163, B189. A disposable INN workbench, never a user's active connection."""
 from pathlib import Path
 import sys
+import re
 from playwright.sync_api import expect, sync_playwright
 from windows_editor import BINARY, editor, seed, test_workspace
+
+
+HUGO = "---\r\ntitle: Notes\r\nweight: 55 # order\r\ndraft: false\r\ncustom: [a, b]\r\n---\r\nHugo introduction\r\n"
 
 
 def exercise(ui, content, directory=None):
@@ -19,7 +23,7 @@ def exercise(ui, content, directory=None):
     save = dialog.get_by_role("button", name="저장")
     def open_properties(path):
         ui.item(path).click(button="right")
-        ui.button("폴더 속성").click()
+        page.locator(".tree-context-menu").get_by_role("button", name="폴더 속성", exact=True).click()
         expect(dialog).to_be_visible()
         expect(save).to_be_enabled(timeout=10000)
 
@@ -49,7 +53,7 @@ def exercise(ui, content, directory=None):
     order("notes", "archive", "entry.md")
     expect(ui.selected).to_have_attribute("title", "/entry.md")
     ui.item("notes").click()
-    expect(ui.item("notes/_index.md")).to_have_count(0)
+    expect(ui.item("notes/_index.md")).to_be_visible()
     order("notes/before", "notes/child", "notes/example.md")
     open_properties("notes/child")
     expect(dialog).to_contain_text("상위 폴더 설정에 따라 비공개")
@@ -87,6 +91,65 @@ def exercise(ui, content, directory=None):
     expect(dialog).not_to_be_visible()
     result = policy.read_text(encoding="utf8")
     assert 'visibility: "public"' in result and 'aliases: [Former]' in result and result.endswith("notes\n")
+    # B189. Source edits and the properties dialog reflect each other.
+    preview = page.locator(".preview-body")
+    code = page.locator(".cm-content")
+    source = ui.item("notes/_index.md")
+    source.click()
+    expect(ui.selected).to_have_attribute("title", "/notes/_index.md")
+    expect(ui.button("사이트 보기")).to_be_disabled()
+    expect(ui.button("글 속성")).to_have_count(0)
+    expect(preview).to_contain_text("weight: -2")
+    source.click(button="right")
+    menu = page.locator(".tree-context-menu")
+    expect(menu.get_by_role("button", name="삭제")).to_have_count(0)
+    expect(menu.get_by_role("button", name="이름 변경")).to_have_count(0)
+    menu.get_by_role("button", name="원문 열기").click()
+    preview.get_by_text("weight: -2", exact=True).dblclick()
+    expect(code).to_be_focused()
+    code.press("Control+End")
+    page.keyboard.insert_text("raw note")
+    expect(page.get_by_text("변경 사항 있음 · 수동 저장", exact=True)).to_be_visible()
+    # Deliberately cross one full 5-second autosave interval.
+    page.wait_for_timeout(5300)
+    assert policy.read_text(encoding="utf8") == result
+    ui.button("폴더 속성").click()
+    expect(save).to_be_disabled()
+    expect(dialog).to_contain_text("원문을 먼저 저장")
+    dialog.get_by_role("button", name="취소").click()
+    code.press("Control+s")
+    ui.button("저장").click()
+    expect(preview).to_contain_text("raw note")
+    result += "raw note"
+    assert policy.read_text(encoding="utf8") == result
+    ui.button("폴더 속성").click()
+    expect(ui.field("순서")).to_have_value("-2")
+    ui.field("순서").fill("-3")
+    save.click()
+    expect(dialog).not_to_be_visible()
+    expect(preview).to_contain_text("weight: -3")
+    result = result.replace("weight: -2", "weight: -3")
+    assert policy.read_text(encoding="utf8") == result
+    if directory:
+        expect(page.locator(".toast")).to_have_count(0, timeout=12000)
+        page.screenshot(path=directory / "folder-source.png")
+
+    # Switch off visibility, then still reach the source from the folder form.
+    def toggle(visible):
+        ui.tree.locator(".section-header").first.click(button="right")
+        option = menu.get_by_role("menuitemcheckbox", name=re.compile("폴더 설정 파일 표시"))
+        expect(option).to_have_attribute("aria-checked", str(not visible).lower())
+        option.click()
+        assert page.evaluate("localStorage.getItem('inn.tree.folderFiles')") == ("on" if visible else "off")
+
+    toggle(False)
+    expect(source).to_have_count(0)
+    expect(ui.selected).to_have_attribute("title", "/notes/_index.md")
+    ui.item("entry.md").click()
+    open_properties("notes")
+    dialog.get_by_role("button", name="원문 열기").click()
+    expect(preview).to_contain_text("raw note")
+    ui.item("entry.md").click()
     ui.item("notes").click(button="right")
     ui.button("이름 변경").click()
     ui.field("이름 변경").fill("renamed")
@@ -98,8 +161,51 @@ def exercise(ui, content, directory=None):
     order("renamed", "archive")
     ui.choose("Hugo")
     ui.connected("Hugo")
-    ui.item("notes").click(button="right")
-    expect(ui.button("폴더 속성")).to_have_count(0)
+    # B189. The same view setting applies to Hugo. Its folder file is also a page.
+    ui.item("notes").click()
+    expect(ui.item("notes/_index.md")).to_have_count(0)
+    toggle(True)
+    expect(ui.item("notes/_index.md")).to_be_visible()
+    order("guide", "notes", "archive")
+    ui.item("notes/_index.md").click()
+    expect(preview).to_contain_text("Hugo introduction")
+    ui.check_site("http://127.0.0.1:1313/notes/")
+    open_properties("notes")
+    expect(ui.field("표시 이름")).to_have_value("Notes")
+    expect(ui.button("비공개")).to_have_count(0)
+    expect(ui.field("순서")).to_have_value("55")
+    ui.field("순서").fill("-4")
+    dialog.get_by_role("checkbox", name="초안").check()
+    if directory:
+        dialog.screenshot(path=directory / "hugo-folder.png")
+    save.click()
+    expect(dialog).not_to_be_visible()
+    expect(preview).to_contain_text("weight: -4")
+    order("notes", "guide", "archive")
+    hugo = content.parent.parent / "hugo/content"
+    assert (hugo / "notes/_index.md").read_bytes() == HUGO.replace("55 #", "-4 #").replace("draft: false", "draft: true").encode()
+    open_properties("archive")
+    expect(dialog.get_by_role("button", name="원문 열기")).to_have_count(0)
+    assert not (hugo / "archive/_index.md").exists()
+    ui.field("표시 이름").fill("Archive")
+    save.click()
+    expect(dialog).not_to_be_visible()
+    ui.item("archive").click()
+    expect(ui.item("archive/_index.md")).to_be_visible()
+    assert "visibility" not in (hugo / "archive/_index.md").read_text(encoding="utf8")
+    assert (content / "renamed/example.md").read_bytes() == original
+    # The section heading owns the content root, including an empty relative path.
+    ui.tree.locator(".section-header").first.click(button="right")
+    menu.get_by_role("button", name="폴더 속성").click()
+    expect(save).to_be_enabled()
+    assert not (hugo / "_index.md").exists()
+    ui.field("표시 이름").fill("Home")
+    save.click()
+    expect(dialog).not_to_be_visible()
+    expect(ui.item("_index.md")).to_be_visible()
+    assert 'title: "Home"' in (hugo / "_index.md").read_text(encoding="utf8")
+    toggle(False)
+    expect(ui.item("_index.md")).to_have_count(0)
     assert not errors, errors
 
 
@@ -108,6 +214,11 @@ if __name__ == "__main__":
     output = Path(sys.argv[2]) if len(sys.argv) > 2 else None
     with test_workspace() as folder:
         seed(folder, binary=binary)
+        hugo = folder / "hugo/content"
+        (hugo / "notes/_index.md").write_bytes(HUGO.encode())
+        (hugo / "archive").mkdir()
+        (hugo / "guide").mkdir()
+        (hugo / "guide/_index.md").write_text("---\nweight: 2\n---\n", encoding="utf8")
         content = folder / "innk/content"
         (content / "archive").mkdir()
         (content / "notes/before").mkdir()
@@ -117,6 +228,21 @@ if __name__ == "__main__":
         (theme / "theme.toml").write_text("folder_navigation=true\n", encoding="utf8")
         with (folder / "innk/config.toml").open("a", encoding="utf8") as cfg:
             cfg.write("\ntheme = 'sidewalk'\n")
-        with sync_playwright() as pw, editor(pw, folder) as ui:
-            exercise(ui, content, output)
-    print("B161/B162 INN folder settings, inheritance, conflict, rename, Hugo separation OK")
+        with sync_playwright() as pw:
+            with editor(pw, folder) as ui:
+                exercise(ui, content, output)
+            # The presentation choice survives a fresh process. Both controls
+            # change only the webview preference, even before saving a site.
+            with editor(pw, folder) as ui:
+                ui.connected("Hugo")
+                expect(ui.item("archive")).to_be_visible()
+                expect(ui.item("_index.md")).to_have_count(0)
+                ui.button("연결 관리").click()
+                ui.button("Hugo 수정").click()
+                ui.button("사이트").click()
+                option = ui.page.get_by_role("checkbox", name=re.compile("폴더 설정 파일 표시"))
+                expect(option).not_to_be_checked()
+                option.check()
+                expect(ui.item("_index.md")).to_have_count(1)
+                assert ui.page.evaluate("localStorage.getItem('inn.tree.folderFiles')") == "on"
+    print("B161/B162/B168/B189 INN folders, raw source, inheritance, conflict, visibility and Hugo pages OK")

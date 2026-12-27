@@ -11,7 +11,7 @@ export function resetSelection() {
 }
 selectedCursor.subscribe(resetSelection);
 
-const rows = (panel: HTMLElement) => Array.from(panel.querySelectorAll<HTMLElement>("[data-tree-path]"));
+const rows = (panel: HTMLElement) => Array.from(panel.querySelectorAll<HTMLElement>("[data-tree-path]:not([data-folder-file])"));
 export const paths = (panel: HTMLElement) => rows(panel).map(row => row.dataset.treePath!);
 // Keep only independent roots. Descendants can appear later through lazy SFTP loading.
 export function owner(path: string, selected: Set<string> | null) {

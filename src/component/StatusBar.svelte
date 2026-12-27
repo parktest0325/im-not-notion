@@ -16,6 +16,7 @@
   export let root: string | undefined;
   export let hasDocument: boolean;
   export let dirty: boolean;
+  export let manualSave = false;
   export let hasCode: boolean;
   export let codeWrap: boolean;
   export let cursor: { line: number; column: number } | null;
@@ -23,7 +24,7 @@
   // B179. The switch is global. The mode belongs to the active article only.
   $: mode = $vimEnabled && hasDocument && cursor ? ($isEditingContent ? $vimMode : $vimReading.mode) : "";
   $: feedback = $vimEnabled && !$isEditingContent ? $vimReading.detail : "";
-  $: saved = dirty ? "변경 사항 있음" : "저장됨";
+  $: saved = dirty ? (manualSave ? "변경 사항 있음 · 수동 저장" : "변경 사항 있음") : "저장됨";
   $: stamp = !dirty && $lastSavedAt ? fmtTime($lastSavedAt) : "";
   $: saveStatus = feedback || (stamp ? saved + " · " + stamp : saved);
   async function toggleVim() {

@@ -153,6 +153,27 @@ fn b53_agent_workspace() -> anyhow::Result<()> {
         "hidden",
         "static",
     )?;
+    // B189. The page can be large and can live under the hidden root.
+    // Opening the form after the tab must only check its hash.
+    let index = "posts/_index.md";
+    let body = format!("---\ntitle: Page\nweight: 12\n---\n{}", "x".repeat(100_000));
+    fs::write(disk.join("hidden").join(index), &body)?;
+    let raw = hugo.read(index)?;
+    assert!(raw.hidden && raw.fields.is_empty());
+    let form = hugo.folder("posts")?;
+    assert_eq!(form.text.as_deref(), Some(body.as_str()));
+    let updated = body.replace("weight: 12", "weight: -7");
+    hugo.save_folder("posts", &form.revision, &updated)?;
+    assert_eq!(hugo.read(index)?.text, updated);
+    assert!(!disk.join(index).exists());
+    assert_eq!(
+        fs::read_to_string(disk.join("hidden").join(index))?,
+        updated
+    );
+    assert!(hugo
+        .save(index, &raw.revision, body)
+        .unwrap_err()
+        .is::<Conflict>());
     let hidden = hugo.read("posts/note.md")?;
     assert!(hidden.hidden);
     hugo.toggle_hugo_hidden(&hidden.path, true)?;

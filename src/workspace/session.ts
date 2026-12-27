@@ -39,6 +39,8 @@ export function provideSession(opened: OpenedWorkspace) {
     dirty,
     busy,
     properties: writable(false),
+    // B189. An empty directory is the content root. Null closes the dialog.
+    folderDialog: writable<string | null>(null),
     cursor: writable<{ line: number; column: number } | null>(null),
   };
   setContext(key, session);

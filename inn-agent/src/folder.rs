@@ -4,6 +4,9 @@ use anyhow::{ensure, Result};
 use serde::Deserialize;
 use std::io::Read;
 
+// B189. Shared with INN's innk profile. No file names come from a request.
+pub const FILENAME: &str = "_index.md";
+
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Visibility {

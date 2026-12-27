@@ -14,6 +14,8 @@ impl Workspace {
             !self.uses_sections(),
             "서버의 Hugo 메뉴에서 글을 이동하세요."
         );
+        self.check_independent_path(path)?;
+        self.check_independent_path(dest)?;
         let (source, current) = self.check_revision(path, revision)?;
         self.check_new_path(dest)?;
         self.engine.validate_move(path, dest)?;

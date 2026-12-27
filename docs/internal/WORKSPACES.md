@@ -115,7 +115,7 @@
 1. [open_server](../../src-tauri/src/services/workspace_service.rs)가 연결 설정에서 루트와 저장소를 고른다. [Layout](../../src-tauri/src/workspace/profile.rs)은 [Markdown](../../src-tauri/src/workspace/profile/markdown.rs), [Hugo](../../src-tauri/src/workspace/profile/hugo.rs), [innk](../../src-tauri/src/workspace/profile/innk.rs) 중 하나의 `BlogEngine`을 보관한다. `WorkspaceProfile`은 연결 선택과 표시용이다. 초안, 필드, URL, 이동 제한과 저장 검사는 해당 구현에 위임한다.
 2. [Store](../../src-tauri/src/workspace/store.rs)는 경로와 파일 종류, 생성·교체 조건을 공통으로 확인한다. `Storage`의 [LocalStorage](../../src-tauri/src/workspace/store/local.rs)와 [SftpStorage](../../src-tauri/src/workspace/store/sftp.rs)가 실제 파일 작업을 수행한다. `Store::confirmed`와 `Store::update`는 B53의 선택적 에이전트가 있을 때 해시와 패치를 사용한다. 에이전트가 없어도 동일한 글 규칙이 적용된다.
 3. `Layout::capabilities`가 엔진 설정과 실제 접속 방식을 합친다. [세션](../../src/workspace/session.ts)은 `site.capabilities`와 작업 ID를 공유한다. [속성 양식](../../src/workspace/frontmatter.ts)은 `workspace_read`가 반환한 `fields`에서 표시 순서와 입력 방식을 정한다. Hugo의 `timestamp`와 innk의 `date`는 원문의 같은 `date` 키를 쓴다. innk의 추가 영역은 카테고리·시리즈 필드를 받지 않는다. 일반 Markdown에는 양식이 없다.
-4. [workspaceApi](../../src/workspace/api.ts)는 목록·생성·이동·삭제를 같은 명령으로 요청한다. [with_tree](../../src-tauri/src/services/tree_service.rs)는 `section_index`를 기준으로 `Folders` 또는 `Sections`를 선택한다. 폴더 생성과 글 생성의 차이는 `directory`로 전달한다. 반환받은 실제 경로를 기준으로 트리와 탭을 갱신한다.
+4. [workspaceApi](../../src/workspace/api.ts)는 목록·생성·이동·삭제를 같은 명령으로 요청한다. [with_tree](../../src-tauri/src/services/tree_service.rs)는 `tree_mode`를 기준으로 `Folders` 또는 `Sections`를 선택한다. 폴더 생성과 글 생성의 차이는 `directory`로 전달한다. 반환받은 실제 경로를 기준으로 트리와 탭을 갱신한다.
 5. [serverTools](../../src/workspace/serverTools.ts)는 작업 ID를 보관한다. [with_tool](../../src-tauri/src/commands/workspace_command.rs)이 현재 ID와 기능을 작업 잠금 안에서 확인한다. SSH의 터미널·원격 탐색기·플러그인·예약과 지원하는 innk·Hugo의 재시작은 각각 독립된 플래그다. 플러그인의 질문에는 질문 ID로 별도 응답한다. 터미널을 닫고 다시 열 때 시작·종료 순서를 유지하고 [이전 창의 이벤트](../../src/sidebar/TerminalPane.svelte)를 무시한다. [PTY 서비스](../../src-tauri/src/services/pty_service.rs)는 입력과 종료 대상의 작업 ID를 대조한다. 연결을 닫으면 해당 터미널과 SSH 세션을 정리하고 [재시작 상태 확인](../../src/sidebar/RebootPopup.svelte)의 타이머도 취소한다.
 
 설정 파일과 에이전트 프로토콜은 그대로 사용한다. 내부 IPC 인자와 반환 형식이 바뀌었으므로 WebView와 Rust 실행 파일은 함께 빌드한다. [트리 명령 테스트](../../src-tauri/src/services/tree_service.rs), [엔진 계약 테스트](../../src-tauri/tests/workspace.rs), [지연 응답과 터미널 테스트](../../tests/content-tree.test.mjs)가 이 경계를 검증한다.
@@ -326,7 +326,7 @@ python tests/windows_capabilities.py
 
 [TreeNode.onFileClick](../../src/sidebar/TreeNode.svelte)은 경로와 폴더 여부를 [createContentTree.selectNode](../../src/workspace/contentTree.ts)에 전달한다. `selectedCursor`를 변경하기 전에 같은 항목이 선택돼 있었는지 확인한다. 이미 선택된 폴더가 펼쳐져 있으면 `expand(path, false)`로 접고 글 전환 없이 끝낸다. 접힌 폴더를 누르면 `expand(path, true)`로 펼친다. 화살표는 계속 `expand(path, !opened)`만 호출한다.
 
-등록된 섹션의 경우 `refreshList`가 탭을 정리할 때 만든 파일 경로 집합을 `sectionFiles`에 유지한다. `selectNode`는 `section_index`로 계산한 파일이 이 집합에 있어야 글 경로를 반환한다. 태그를 걸어도 실제 섹션 글 유무는 바뀌지 않는다. 글 경로가 없으면 현재 글과 도구 탭을 유지한다. 좁은 화면에서 폴더를 선택해도 탐색기가 닫히지 않도록 파일을 직접 선택할 때만 `open`을 보낸다.
+등록된 섹션의 경우 `refreshList`가 탭을 정리할 때 만든 파일 경로 집합을 `sectionFiles`에 유지한다. `selectNode`는 `folder.open_on_select`와 이 기기의 표시 옵션이 켜져 있고 `folder.filename`으로 만든 경로가 이 집합에 있을 때만 글 경로를 반환한다. 태그를 걸어도 실제 섹션 글 유무는 바뀌지 않는다. 글 경로가 없으면 현재 글과 도구 탭을 유지한다. 좁은 화면에서 폴더를 선택해도 탐색기가 닫히지 않도록 파일을 직접 선택할 때만 `open`을 보낸다.
 
 [트리 검사](../../tests/content-tree.test.mjs) · [실제 앱의 check_section_folder](../../tests/windows_editor.py) · [입력과 예외 처리](https://git.dongkim.dev/blog/innk/-/blob/master/docs/implementation/b77.md)
 
@@ -415,16 +415,26 @@ Windows MSVC 빌드에서 [Cargo 설정](../../.cargo/config.toml)이 libssh2의
 
 ## B168 블로그 폴더 순서
 
-[Workspace::editor_entries](../../src-tauri/src/workspace/mod.rs)는 [InnkEngine::menu_folder](../../src-tauri/src/workspace/profile/innk.rs)가 선택한 형제 폴더가 두 개 이상일 때만 순서를 요청합니다. 별도 콘텐츠 영역, 일반 파일, 검색용 `Workspace::list`에는 적용하지 않습니다. [정렬 함수](../../inn-agent/src/folder.rs)는 로컬, SFTP와 SSH 도우미가 공유합니다. `weight == 0`, `weight`, 소문자 표시 이름, 실제 이름 순의 키는 innk의 형제 정렬과 같습니다.
+[Workspace::editor_entries](../../src-tauri/src/workspace/mod.rs)는 [InnkEngine::folder_order](../../src-tauri/src/workspace/profile/innk.rs)가 선택한 형제 폴더가 두 개 이상일 때만 순서를 요청합니다. 별도 콘텐츠 영역, 일반 파일, 검색용 `Workspace::list`에는 적용하지 않습니다. [정렬 함수](../../inn-agent/src/folder.rs)는 로컬, SFTP와 SSH 도우미가 공유합니다. `weight == 0`, `weight`, 소문자 표시 이름, 실제 이름 순의 키는 innk의 형제 정렬과 같습니다.
 
-[Agent::publications](../../src-tauri/src/workspace/agent.rs)는 글 상태와 폴더 순서를 한 번에 받습니다. 이전 도우미가 추가 필드를 거부하면 그 연결에서는 기존 요청을 사용합니다. [order_menu_folders](../../src-tauri/src/workspace/folders.rs)는 응답이 요청한 이름의 순열인지 확인합니다. 순서가 누락되거나 잘못되면 직계 폴더의 `_index.md` 머리말을 직접 읽습니다. [contentTree.saveFolder](../../src/workspace/contentTree.ts)는 저장 성공 후 부모의 목록 캐시만 비우고 현재 펼침 상태로 다시 그립니다.
+[Agent::publications](../../src-tauri/src/workspace/agent.rs)는 글 상태와 폴더 순서를 한 번에 받습니다. 이전 도우미가 추가 필드를 거부하면 그 연결에서는 기존 요청을 사용합니다. [order_menu_folders](../../src-tauri/src/workspace/folders.rs)는 응답이 요청한 이름의 순열인지 확인합니다. 순서가 누락되거나 잘못되면 직계 폴더의 `_index.md` 머리말을 직접 읽습니다. [contentTree.saveFolder](../../src/workspace/contentTree.ts)는 저장 성공 후 부모의 목록 캐시를 비웁니다. 처음 폴더 파일이 생긴 경우 해당 폴더도 갱신하며 현재 펼침 상태를 유지합니다.
 
 [로컬](../../src-tauri/tests/workspace.rs) · [원격 왕복과 이전 도우미](../../tests/loopback_agent.py) · [탐색기 캐시](../../tests/content-tree.test.mjs) · [실제 앱](../../tests/windows_folders.py)
 
+## B189 폴더 파일 규칙
+
+[BlogEngine](../../src-tauri/src/workspace/profile.rs)은 사이트의 글과 폴더 형식을 해석한다. 로컬 디스크, SFTP, SSH 에이전트는 동일한 파일 규칙을 사용한다. 서버 이름이나 주소로 규칙을 고르지 않는다.
+
+1. `WorkspaceCapabilities.tree_mode`가 트리 조회를 결정한다. `folder: Option<FolderSpec>`는 파일명, 웹 페이지 여부, 폴더를 선택할 때 열지 여부를 따로 준다. 일반 Markdown에는 명세가 없다. [createContentTree](../../src/workspace/contentTree.ts)와 탭은 이 명세를 공유한다. [visibleFiles](../../src/workspace/folderFiles.ts)는 원래 트리를 보존한 채 `inn.tree.folderFiles`를 화면에 반영한다.
+2. [folder_snapshot](../../src-tauri/src/workspace/folders.rs)은 디렉터리와 연결에 정의된 파일명을 합친다. `folder_fields`에서 편집 항목을 받고, `Visibility`가 있는 경우만 상위 공개 범위를 조회한다. 경로, 상위 공개 범위, 파일 존재 여부와 내용을 조합해 폼의 버전을 정한다.
+3. innk 원문은 `read_policy`와 `update_policy`로 진입해 폼과 같은 검증과 교체 절차를 따른다. 사용자가 직접 저장한다. Hugo 페이지 원문은 기존 편집기 API를 유지한다. 소개 글 속성을 저장할 때도 에이전트가 있으면 `Store::update`가 변경분을 보낸다. 한쪽에서 저장한 뒤 다른 쪽의 과거 버전을 쓰면 충돌로 처리한다.
+4. 로컬 Hugo와 SFTP만 허용하는 등록 사이트는 `page_folder_order`로 폴더 소개 글의 순서와 날짜를 읽는다. 에이전트나 셸이 제공하는 일괄 정렬 정보가 있으면 개별 파일을 다시 읽지 않는다. [sort_tree](../../src-tauri/src/services/file_service.rs)는 파일마다 정렬 키를 한 번만 만든다.
+5. [Windows 시나리오](../../tests/windows_folders.py)가 두 연결을 번갈아 열어 원문, 폼, 파일 표시와 재정렬을 검증한다. [SSH 테스트](../../tests/loopback_agent.py)에서 소개 페이지의 재다운로드와 전체 재전송을 검사한다.
+
 ## B161–B163 폴더 속성
 
-`Layout::resolve`가 사이트를 열 때 `innk::folder_navigation`으로 활성 테마만 한 번 읽어 글 속성의 `category` 표시 여부를 정합니다. [폴더 편집](../../src/workspace/FolderProperties.svelte)은 `folder_settings`가 있는 연결에서만 제공하고 기존 Hugo의 `section_index`와 분리합니다. `workspace_folder`와 `workspace_save_folder`가 [Workspace::folder와 save_folder](../../src-tauri/src/workspace/folders.rs)를 호출합니다.
+`Layout::resolve`가 사이트를 열 때 `innk::folder_navigation`으로 활성 테마만 한 번 읽어 글 속성의 `category` 표시 여부를 정합니다. [폴더 편집](../../src/workspace/FolderProperties.svelte)은 `folder`가 있는 연결에서 제공하며 저장할 수 있는 항목은 `FolderDocument.fields`를 따릅니다. `workspace_folder`와 `workspace_save_folder`가 [Workspace::folder와 save_folder](../../src-tauri/src/workspace/folders.rs)를 호출합니다.
 
-상위 공개 범위와 원본으로 만든 버전을 재검사하고 [설정 원문](../../src/workspace/folderProperties.ts)의 해당 값만 바꿉니다. `_index.md` 생성·교체에는 첨부나 글 ID 생성 처리가 들어가지 않습니다. SFTP v3에서 덮어쓰기가 거부되면 [replace_policy](../../src-tauri/src/sftp_file.rs)가 기존 SSH 세션의 `mv -fT`로 같은 폴더 안에서 교체합니다. 이것도 불가능하면 기존 문서를 옮기지 않고 중단합니다. 폴더 삭제 계획에서도 정책 파일을 하위 항목보다 늦게 제거합니다.
+innk에서는 상위 공개 범위와 원본으로 만든 버전을 재검사하고 [설정 원문](../../src/workspace/folderProperties.ts)의 해당 값만 바꿉니다. `_index.md` 생성·교체에는 첨부나 글 ID 생성 처리가 들어가지 않습니다. SFTP v3에서 덮어쓰기가 거부되면 [replace_policy](../../src-tauri/src/sftp_file.rs)가 기존 SSH 세션의 `mv -fT`로 같은 폴더 안에서 교체합니다. 이것도 불가능하면 기존 문서를 옮기지 않고 중단합니다. 폴더 삭제 계획에서도 정책 파일을 하위 항목보다 늦게 제거합니다.
 
 `npm test`와 `cargo test --manifest-path src-tauri/Cargo.toml --locked --test workspace`에서 필드 보존, 이름 변경, 삭제, 잘못된 입력과 충돌을 확인합니다. `python tests/loopback_sftp.py`에서 원격 성공·실패를, `python tests/windows_folders.py`에서 실제 창을 검증합니다. 서버와의 호환성은 innk의 [check_workspace.py](https://git.dongkim.dev/blog/innk/-/blob/master/tools/check_workspace.py)로 확인합니다.

@@ -248,7 +248,11 @@ fn execute(root: &Path, request: Request) -> Result<Reply> {
                     );
                 }
                 inn_agent::folder::sort(&mut folders, |name| {
-                    let path = markdown(root, &format!("{directory}/{name}/_index.md")).ok()??;
+                    let path = markdown(
+                        root,
+                        &format!("{directory}/{name}/{}", inn_agent::folder::FILENAME),
+                    )
+                    .ok()??;
                     File::open(path).ok()
                 });
                 Some(folders)

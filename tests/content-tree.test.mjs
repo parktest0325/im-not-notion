@@ -26,7 +26,7 @@ test("B185 only ambiguous titles and filenames need a qualifier", () => {
     ["/draft/post.md", {}], ["/public/post.md", {}],
     ["/guide/_index.md", {}], ["/to/index.md", {}], ["/some.md", {title: "요약"}],
   ]);
-  const compact = () => documentLabels(tabs).map(({ name, detail }) => [name, detail]);
+  const compact = () => documentLabels(tabs, "_index.md").map(({ name, detail }) => [name, detail]);
   assert.deepEqual(compact(), [
     ["같은 제목", "one.md"], ["같은 제목", "two.md"],
     ["메모", "team/notes"], ["메모", "/notes"], ["메모", "/"], ["메모", "etc"],
@@ -105,6 +105,63 @@ test("B46 unloaded ancestors survive a tag filter, and expansion stays lazy", as
   tree.expandAll("/", false);
   assert.equal(get(tree.expanded).size, 0);
   tree.dispose();
+});
+
+test("B189 folder type, presentation and listing mode are independent", async () => {
+  const { folderFilesVisible, setFolderFilesVisible, visibleFiles } = await vite.ssrLoadModule("/src/workspace/folderFiles.ts");
+  const folder = {filename:"meta.md", page:false, open_on_select:false};
+  const { tree, api, current, dirty, calls } = fixture({folder, metadata_visibility:true});
+  const file = name => ({name, type_:"File", children:[]});
+  const rows = [{name:"notes", type_:"Directory", children:[file("meta.md"),file("_index.md")]}];
+  assert.equal(tree.usesSections, false);
+  assert.equal(tree.isFolderFile("meta.md"), true);
+  assert.equal(tree.isPolicy("/a/meta.md"), true);
+  assert.equal(tree.isFolderFile("/a/_index.md"), false);
+  assert.equal(tree.folderFile(""), "/meta.md");
+  assert.equal(tree.folderFile("/a"), "/a/meta.md");
+  assert.equal(get(folderFilesVisible), true);
+  assert.equal(visibleFiles(rows, folder.filename, true), rows);
+  assert.equal(visibleFiles(rows, undefined, false), rows);
+  assert.deepEqual(visibleFiles(rows, folder.filename, false)[0].children, [file("_index.md")]);
+  assert.equal(rows[0].children.length, 2);
+  assert.equal(documentLabels(new Map([["/chapter/meta.md", {}]]), "meta.md")[0].name,"chapter/meta.md");
+  assert.equal(documentLabels(new Map([["/chapter/_index.md", {}]]))[0].name,"_index.md");
+  api.search = async () => [{file_path:"notes/meta.md"}, {file_path:"notes/other.md"}];
+  try {
+    setFolderFilesVisible(false);
+    assert.equal(tree.cursorFor("/notes/meta.md"), "/notes");
+    assert.deepEqual((await tree.search("any", [], false)).map(row => row.file_path), ["/notes/other.md"]);
+    setFolderFilesVisible(true);
+    assert.equal(tree.cursorFor("/notes/meta.md"), "/notes/meta.md");
+    assert.equal((await tree.search("any", [], false)).length, 2);
+    current.set({path:"notes/meta.md", revision:"r1", text:"---\nvisibility: private\n---", hidden:false});
+    dirty.set(true);
+    await assert.rejects(tree.saveFolder("notes","r1",""), /원문/);
+    dirty.set(false);
+    await assert.rejects(tree.move("/notes/meta.md","/docs/free.md"), /폴더/);
+    await assert.rejects(tree.move("/post.md","/meta.md"), /폴더/);
+    await assert.rejects(tree.remove("/meta.md", false), /폴더/);
+    await assert.rejects(tree.batch(["/post.md","/notes/meta.md"]), /폴더/);
+    assert.deepEqual(calls, []);
+    assert.equal(get(tree.changes), 0);
+  } finally { setFolderFilesVisible(true); tree.dispose(); }
+});
+
+test("B189 hide rows without discarding the selected page or auto-opening it", async () => {
+  const { setFolderFilesVisible } = await vite.ssrLoadModule("/src/workspace/folderFiles.ts");
+  const { tree, api } = fixture({tree_mode:"sections", folder:{filename:"start.md",page:true,open_on_select:true}});
+  api.list = async () => [{name:"guide", type_:"Directory", children:[
+    {name:"docs", type_:"Directory", children:[{name:"start.md",type_:"File",children:[]}]},
+  ]}];
+  try {
+    await tree.refreshList();
+    setFolderFilesVisible(false);
+    assert.equal(tree.selectNode("/guide/docs", true), undefined);
+    assert.equal(tree.isPolicy("/guide/docs/start.md"), false);
+    assert.equal(tree.selectNode("/guide/docs", true), undefined);
+    setFolderFilesVisible(true);
+    assert.equal(tree.selectNode("/guide/docs", true), "/guide/docs/start.md");
+  } finally { setFolderFilesVisible(true); tree.dispose(); }
 });
 
 test("B168 saving folder properties refreshes only siblings and keeps open descendants", async () => {
@@ -287,7 +344,7 @@ test("B77 reselecting the same folder collapses it even during the first listing
 });
 
 test("B77 a section opens its configured index only while it exists in the full listing", async () => {
-  const { tree, api } = fixture({ section_index: "start.md" });
+  const { tree, api } = fixture({ tree_mode: "sections", folder: { filename: "start.md", page: true, open_on_select: true } });
   const chapter = { name: "chapter", type_: "Directory", children: [
     { name: "start.md", type_: "File", children: [] },
     { name: "nested", type_: "Directory", children: [] },
@@ -312,7 +369,7 @@ test("B77 a section opens its configured index only while it exists in the full 
 
 test("B54 section trees use the common API and take the folder index from the workspace", async () => {
   // No profile or Hugo flags. This layout deliberately has a different index name.
-  const { tree, api, calls, current } = fixture({ section_index: "start.md" });
+  const { tree, api, calls, current } = fixture({ tree_mode: "sections", folder: { filename: "start.md", page: true, open_on_select: true } });
   api.list = async (dir) => {
     calls.push(["list", dir]);
     return [{ name: "docs", type_: "Directory", children: [
@@ -581,9 +638,9 @@ test("B180 nested explorer sections have real paths and never alter publication 
 });
 
 test("B180 Markdown and Hugo views use the same nested section mapping", async () => {
-  for (const capabilities of [{}, {section_index:"_index.md"}]) {
+  for (const capabilities of [{}, {tree_mode:"sections",folder:{filename:"_index.md",page:true,open_on_select:true}}]) {
     const {tree,api}=fixture(capabilities,[{folder:"notes/part",label:"모음"}]);
-    if (capabilities.section_index) {
+    if (capabilities.tree_mode === "sections") {
       const list=api.list;
       api.list=async () => [{...(await list(""))[0], children:[{...(await list("notes"))[0],children:await list("notes/part")}]}];
     }

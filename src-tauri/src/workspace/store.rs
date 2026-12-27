@@ -220,11 +220,9 @@ impl Store {
         bytes: &[u8],
         expected: Option<&str>,
     ) -> Result<()> {
-        let (dir, name) = split(path);
-        ensure!(
-            name == "_index.md" && self.kind(dir)? == Some(Kind::Directory),
-            Conflict
-        );
+        // B189. Workspace::folder_snapshot already derived the path from the engine.
+        validate(path)?;
+        ensure!(self.kind(split(path).0)? == Some(Kind::Directory), Conflict);
         let kind = self.kind(path)?;
         ensure!(kind == expected.map(|_| Kind::File), Conflict);
         self.storage.publish_folder(path, bytes, expected)

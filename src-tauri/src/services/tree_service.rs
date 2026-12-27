@@ -22,7 +22,10 @@ pub fn with_tree<T>(
     workspace: &Workspace,
     task: impl FnOnce(&dyn ContentTree) -> Result<T>,
 ) -> Result<T> {
-    if let Some(index) = workspace.info.capabilities.section_index.as_deref() {
+    if workspace.uses_sections() {
+        let index = workspace
+            .folder_filename()
+            .context("섹션의 폴더 파일 설정이 없습니다.")?;
         task(&Sections { workspace, index })
     } else {
         task(&Folders { workspace })
@@ -103,7 +106,7 @@ fn section_path(path: &str) -> Result<String> {
 impl ContentTree for Sections<'_> {
     fn list(&self, directory: &str) -> Result<Vec<FileSystemNode>> {
         ensure!(directory.is_empty(), "섹션 트리는 최상위에서 조회하세요.");
-        file_service::build_file_tree(self.workspace)
+        file_service::build_file_tree(self.workspace, self.index)
     }
 
     fn create(&self, path: &str, directory: bool, _title: Option<&str>) -> Result<String> {
@@ -112,7 +115,7 @@ impl ContentTree for Sections<'_> {
             path.push('/');
             path.push_str(self.index);
         }
-        let created = file_service::create_content(&path)?;
+        let created = file_service::create_content(&path, directory.then_some(self.index))?;
         self.workspace.update_hugo_cache(&created, None);
         Ok(created.trim_start_matches('/').to_owned())
     }
@@ -124,6 +127,8 @@ impl ContentTree for Sections<'_> {
         _directory: bool,
         _revision: Option<&str>,
     ) -> Result<()> {
+        self.workspace.check_independent_path(path)?;
+        self.workspace.check_independent_path(destination)?;
         let src = section_path(path)?;
         let dst = section_path(destination)?;
         file_service::move_content(self.workspace, &src, &dst)?;
@@ -132,6 +137,7 @@ impl ContentTree for Sections<'_> {
     }
 
     fn remove(&self, path: &str, _directory: bool, _revision: Option<&str>) -> Result<()> {
+        self.workspace.check_independent_path(path)?;
         let path = section_path(path)?;
         file_service::remove_content(&path)?;
         self.workspace.update_hugo_cache(&path, None);

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { afterUpdate, onMount, onDestroy } from "svelte";
-  import { ChevronDown, X } from "lucide-svelte";
+  import { ChevronDown, FileCog, X } from "lucide-svelte";
   import MarkdownIcon from "../resource/MarkdownIcon.svelte";
   import { documentLabels } from "./tabLabels";
   import { openTabs, keepOpenTabs, relativeFilePath, selectedCursor, pushClosedTab, popClosedTab, isEditingFileName } from "../stores";
@@ -9,7 +9,7 @@
   export let confirmClose: () => Promise<boolean>;
   export let focusDocument: () => void;
   import { isTool, toolDefinitions } from "../workspace/toolTabs";
-  const { busy, dirty, tabs } = session();
+  const { busy, dirty, tabs, site, tree } = session();
   const { active, opened } = tabs;
   $: selected = $active ?? $relativeFilePath;
 
@@ -23,7 +23,7 @@
       const name = toolDefinitions[path].label;
       return { path, name, split: name.length, detail: "" };
     }),
-    ...documentLabels($openTabs),
+    ...documentLabels($openTabs, site.capabilities.folder?.filename),
   ];
 
   function activate(path: string) {
@@ -32,7 +32,7 @@
     tabs.select(null);
     if (path === $relativeFilePath) return;
     // 사이드바 클릭과 동일한 순서로 스토어 갱신 (unsaved 다이얼로그 흐름 재사용)
-    selectedCursor.set(path.endsWith("/_index.md") ? path.slice(0, -"/_index.md".length) : path);
+    selectedCursor.set(tree.cursorFor(path));
     relativeFilePath.set(path);
   }
 
@@ -151,6 +151,7 @@
       >
         {#if isTool(tab)}
           <svelte:component this={toolDefinitions[tab].icon} size={15}/>
+        {:else if tree.isFolderFile(tab)}<FileCog size={15}/>
         {:else}<MarkdownIcon />{/if}
         <span class="tab-name" title={isTool(tab) ? name : name + "\n" + tab}>
           <span class="tab-start">{name.slice(0, split)}</span>{#if split < name.length}<span class="tab-end">{name.slice(split)}</span>{/if}

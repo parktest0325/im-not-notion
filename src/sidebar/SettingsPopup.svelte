@@ -10,6 +10,7 @@
   import ExplorerSections from "./ExplorerSections.svelte";
   import { createDefaultAppConfig, createDefaultServerEntry, type AppConfig, type ServerEntry } from "../types/setting";
   import Popup from "../component/Popup.svelte";
+  import { folderFilesVisible, setFolderFilesVisible } from "../workspace/folderFiles";
   import { vimDialog, vimEnabled } from "../content/vimSettings";
   import { addToast } from "../stores";
   import { describe } from "../workspace/api";
@@ -522,6 +523,11 @@
         </div>
       {/if}
       {#if editTab === "site"}
+        <label class="flex items-center gap-2">
+          <input type="checkbox" checked={$folderFilesVisible}
+            on:change={event => setFolderFilesVisible(event.currentTarget.checked)} />
+          폴더 설정 파일 표시 · 이 기기의 모든 연결
+        </label>
         {#if layout?.rows}
           {#key layout.key}
             <ExplorerSections bind:rows={layout.rows} directory={layout.directory}

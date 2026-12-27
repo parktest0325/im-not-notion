@@ -120,6 +120,27 @@ export interface FileSystemNode {
 	children: FileSystemNode[];
 }
 
+export enum FolderField {
+	Title = "title",
+	Weight = "weight",
+	Description = "description",
+	Draft = "draft",
+	Visibility = "visibility",
+}
+
+export interface FolderDocument {
+	text?: string;
+	revision: string;
+	inherited: string;
+	fields: FolderField[];
+}
+
+export interface FolderSpec {
+	filename: string;
+	page: boolean;
+	open_on_select: boolean;
+}
+
 export interface FsEntry {
 	name: string;
 	is_dir: boolean;
@@ -138,6 +159,11 @@ export interface InputField {
 	hint?: string;
 }
 
+export enum TreeMode {
+	Folders = "folders",
+	Sections = "sections",
+}
+
 export enum ImageSyntax {
 	Markdown = "markdown",
 	Attributes = "attributes",
@@ -146,10 +172,10 @@ export enum ImageSyntax {
 
 export interface WorkspaceCapabilities {
 	content_sections?: ContentSection[];
-	section_index?: string;
+	folder?: FolderSpec;
+	tree_mode: TreeMode;
 	hidden_dir?: string;
 	metadata_visibility: boolean;
-	folder_settings: boolean;
 	folder_navigation: boolean;
 	sync_images: boolean;
 	image_syntax: ImageSyntax;
@@ -167,12 +193,6 @@ export enum WorkspaceProfile {
 	Markdown = "markdown",
 	Hugo = "hugo",
 	Innk = "innk",
-}
-
-export interface FolderDocument {
-	text?: string;
-	revision: string;
-	inherited: string;
 }
 
 export interface WorkspaceInfo {

@@ -1,5 +1,7 @@
 //! CMS-02, CMS-03, CMS-06, CMS-07, CMS-08, B43.
-use im_not_notion::workspace::{Conflict, Store, Workspace, WorkspaceProfile::*};
+use im_not_notion::workspace::{
+    Conflict, FolderField, FolderSpec, Store, TreeMode, Workspace, WorkspaceProfile::*,
+};
 use std::fs;
 use tempfile::{tempdir, TempDir};
 
@@ -1035,7 +1037,11 @@ fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::
             ]),
             plugins: true,
             metadata_visibility: true,
-            folder_settings: true,
+            folder: Some(FolderSpec {
+                filename: "_index.md".into(),
+                page: false,
+                open_on_select: false,
+            }),
             visitor_stats: true,
             community: true,
             notifications: true,
@@ -1053,6 +1059,11 @@ fn b54_documents_expose_only_their_engines_fields_and_capabilities() -> anyhow::
             workspace.info.capabilities,
             WorkspaceCapabilities {
                 plugins,
+                folder: plugins.then(|| FolderSpec {
+                    filename: "_index.md".into(),
+                    page: true,
+                    open_on_select: false,
+                }),
                 image_syntax,
                 ..Default::default()
             }
@@ -1077,7 +1088,8 @@ fn b54_registered_layout_keeps_its_index_and_normalizes_the_hidden_directory() -
     let site = Workspace::configured_hugo(Store::local(root)?, "/hidden/", "")?;
     let caps = &site.info.capabilities;
     assert_eq!(caps.hidden_dir.as_deref(), Some("hidden"));
-    assert_eq!(caps.section_index.as_deref(), Some("_index.md"));
+    assert_eq!(site.folder_filename(), Some("_index.md"));
+    assert!(site.uses_sections());
     assert!(!caps.plugins && !caps.server_restart && !caps.terminal && !caps.file_explorer);
     assert!(site.toggle_hugo_hidden("posts/_index.md", false).is_err());
     assert!(root.join("content/posts/_index.md").is_file());
@@ -1360,6 +1372,14 @@ sections=[
         assert_eq!(post.fields.contains(&PostField::Series), blog);
         assert!(ws.visit_candidates(url)?.contains(&path.to_string()));
     }
+    // B189. The page layout, not a hardcoded section name, supplies folder fields.
+    for directory in ["blog", "blog/archive", "archive", "archive/web"] {
+        assert!(ws.folder(directory)?.fields.contains(&FolderField::Weight));
+    }
+    assert_eq!(
+        ws.folder("portfolio/active")?.fields,
+        [FolderField::Visibility]
+    );
     assert_eq!(
         ws.visit_candidates("/blog/archive/log/log1/")?,
         ws.visit_candidates("/blog/log/log1/")?
@@ -1555,6 +1575,174 @@ fn b156_invalid_config_does_not_silently_reclassify_content() -> anyhow::Result<
 
 // B161, B162. A folder setting must survive directory moves, and cannot become
 // an editable article or make a protected subtree disappear from the editor.
+// B189. Folder files are visible to the editor without becoming articles.
+#[test]
+fn b189_innk_source_uses_the_folder_revision_and_preserves_restrictions() -> anyhow::Result<()> {
+    use FolderField::*;
+    let (root, editor) = site();
+    let dir = "notes/chapter";
+    let path = "notes/chapter/_index.md";
+    let file = root.path().join("articles").join(path);
+    let article = editor.create("notes/chapter/example.md", "Example")?;
+    let before = editor.folder(dir)?;
+    assert_eq!(before.fields, [Title, Weight, Description, Visibility]);
+    assert!(editor.read(path).is_err());
+    assert!(!file.exists());
+    let source = "\u{FEFF}---\r\nvisibility: private\r\nweight: 8 # initial\r\n---\r\nNotes\r\n";
+    editor.save_folder(dir, &before.revision, source)?;
+    let rows = editor.editor_entries(dir)?;
+    assert_eq!(rows.iter().filter(|(e, _)| e.path == path).count(), 1);
+    assert!(rows
+        .iter()
+        .any(|(e, state)| e.path == path && !e.directory && state.is_none()));
+    assert_eq!(editor.list(dir)?.len(), 1);
+    let raw = editor.read(path)?;
+    assert_eq!(raw.text, source);
+    assert!(raw.fields.is_empty() && raw.title.is_none() && raw.page_url.is_none());
+    assert_eq!(raw.revision, editor.folder(dir)?.revision);
+    assert!(editor.attach(path, &raw.revision, IMG).is_err());
+    for invalid in [
+        "not a header",
+        "---\nvisibility: wrong\n---\n",
+        "---\nweight: 1.5\n---\n",
+    ] {
+        assert!(editor
+            .save(path, &raw.revision, invalid.to_owned())
+            .is_err());
+        assert_eq!(fs::read(&file)?, source.as_bytes());
+    }
+    let changed = source.replace("8 #", "-7 #");
+    let (updated, submitted) = editor.save_edits(
+        path,
+        &raw.revision,
+        inn_agent::difference(source, &changed)?,
+    )?;
+    assert_eq!(submitted, updated.revision);
+    assert_eq!(fs::read(&file)?, changed.as_bytes());
+    assert_eq!(editor.folder(dir)?.text.as_deref(), Some(changed.as_str()));
+    assert!(editor
+        .save_folder(dir, &raw.revision, source)
+        .unwrap_err()
+        .is::<Conflict>());
+    assert!(editor
+        .remove_entry(path, false, Some(&updated.revision))
+        .is_err());
+    assert!(editor
+        .move_post(path, &updated.revision, "notes/other.md")
+        .is_err());
+    assert!(editor
+        .move_post(&article.path, &article.revision, "notes/_index.md")
+        .is_err());
+    assert_eq!(editor.read(&article.path)?.text, article.text);
+    let parent = editor.folder("notes")?;
+    editor.save_folder("notes", &parent.revision, "---\nvisibility: draft\n---\n")?;
+    assert!(editor
+        .save(path, &updated.revision, source.into())
+        .unwrap_err()
+        .is::<Conflict>());
+    assert_eq!(fs::read(&file)?, changed.as_bytes());
+    assert_eq!(editor.folder(dir)?.inherited, "draft");
+    // A broken policy can still be repaired by opening its source.
+    fs::write(&file, "broken")?;
+    assert!(editor.folder(dir).is_err());
+    let repair = editor.read(path)?;
+    editor.save(path, &repair.revision, source.into())?;
+    assert_eq!(fs::read(&file)?, source.as_bytes());
+    for invalid in [
+        "/_index.md",
+        "../_index.md",
+        "notes//_index.md",
+        "notes/../_index.md",
+        "x.assets/_index.md",
+    ] {
+        assert!(editor.read(invalid).is_err(), "{invalid}");
+    }
+    Ok(())
+}
+
+#[test]
+fn b189_hugo_local_and_registered_folder_pages_share_fields_and_keep_body() -> anyhow::Result<()> {
+    use FolderField::*;
+    let root = tempdir()?;
+    fs::write(
+        root.path().join("hugo.toml"),
+        "baseURL = 'https://blog.example/'\n",
+    )?;
+    let content = root.path().join("content");
+    fs::create_dir_all(content.join("blog/notes"))?;
+    fs::create_dir_all(content.join("blog/first"))?;
+    let path = "blog/notes/_index.md";
+    let page = "---\ntitle: Notes\nweight: 7\ndraft: false\ncustom: [a,b]\n---\nBody\n";
+    let local = Workspace::open(Store::local(root.path())?, Hugo, None)?;
+    let registered = Workspace::configured_hugo(Store::local(root.path())?, "unlisted", "static")?;
+    assert_eq!(local.info.capabilities.tree_mode, TreeMode::Folders);
+    assert_eq!(registered.info.capabilities.tree_mode, TreeMode::Sections);
+    for (i, editor) in [&local, &registered].iter().enumerate() {
+        let spec = editor.info.capabilities.folder.as_ref().unwrap();
+        assert!(spec.page);
+        assert_eq!(spec.open_on_select, i == 1);
+        assert_eq!(spec.filename, "_index.md");
+        fs::write(content.join(path), page)?;
+        let doc = editor.folder("blog/notes")?;
+        assert_eq!(doc.fields, [Title, Weight, Description, Draft]);
+        assert_eq!(doc.text.as_deref(), Some(page));
+        let raw = editor.read(path)?;
+        assert_eq!(raw.title.as_deref(), Some("Notes"));
+        assert!(raw.fields.is_empty());
+        let text = page.replace("weight: 7", "weight: -20");
+        editor.save_folder("blog/notes", &doc.revision, &text)?;
+        assert!(editor
+            .save(path, &raw.revision, raw.text.clone())
+            .unwrap_err()
+            .is::<Conflict>());
+        let updated = editor.read(path)?;
+        assert_eq!(updated.text, text);
+        let changed = text.replace("Body", "New body");
+        editor.save(path, &updated.revision, changed.clone())?;
+        assert_eq!(editor.folder("blog/notes")?.text, Some(changed));
+        assert!(editor
+            .save_folder("blog/notes", &doc.revision, page)
+            .unwrap_err()
+            .is::<Conflict>());
+        assert!(editor.toggle_hugo_hidden(path, false).is_err());
+    }
+    assert_eq!(local.editor_entries("blog")?[0].0.name, "notes");
+    fs::write(
+        content.join("blog/first/_index.md"),
+        "+++\nweight = -50\n+++\nBody\n",
+    )?;
+    assert_eq!(local.editor_entries("blog")?[0].0.name, "first");
+    let source = local.read(path)?;
+    assert!(local
+        .move_post(path, &source.revision, "blog/free.md")
+        .is_err());
+    assert!(local
+        .remove_entry(path, false, Some(&source.revision))
+        .is_err());
+    let section = local.create("blog/other/_index.md", "Other")?;
+    assert_eq!(local.folder("blog/other")?.text, Some(section.text));
+    let first = registered.folder("blog")?;
+    assert!(first.text.is_none());
+    registered.save_folder("blog", &first.revision, page)?;
+    assert_eq!(registered.read("blog/_index.md")?.text, page);
+    assert_eq!(local.folder("blog/notes")?.inherited, "public");
+    Ok(())
+}
+
+#[test]
+fn b189_plain_markdown_file_named_index_is_still_an_ordinary_file() -> anyhow::Result<()> {
+    let root = tempdir()?;
+    let editor = Workspace::open(Store::local(root.path())?, Markdown, None)?;
+    let post = editor.create("_index.md", "Text")?;
+    assert!(editor.info.capabilities.folder.is_none());
+    assert!(editor.folder("").is_err());
+    assert_eq!(editor.editor_entries("")?[0].0.name, "_index.md");
+    let moved = editor.move_post(&post.path, &post.revision, "ordinary.md")?;
+    assert_eq!(moved.text, post.text);
+    editor.remove_entry(&moved.path, false, Some(&moved.revision))?;
+    Ok(())
+}
+
 #[test]
 fn b161_folder_index_follows_directory_without_becoming_an_article() -> anyhow::Result<()> {
     let (root, editor) = site();
@@ -1563,7 +1751,7 @@ fn b161_folder_index_follows_directory_without_becoming_an_article() -> anyhow::
     let policy =
         "---\ntitle: 체계\nvisibility: private\naliases: [Old/Path]\nweight: -1\n---\nNotes";
     let folder = editor.folder("docs")?;
-    assert!(editor.info.capabilities.folder_settings);
+    assert!(editor.info.capabilities.folder.is_some());
     assert!(folder.text.is_none());
     assert_eq!(folder.inherited, "public");
     assert!(!base.join("docs/_index.md").exists());
@@ -1577,7 +1765,10 @@ fn b161_folder_index_follows_directory_without_becoming_an_article() -> anyhow::
     )?;
     assert_eq!(editor.list("docs")?.len(), 1);
     assert_eq!(editor.list("docs/rust")?.len(), 1);
-    assert!(editor.read("docs/_index.md").is_err());
+    // B189. Raw editing is allowed through the same policy checks as the dialog.
+    let settings = editor.read("docs/_index.md")?;
+    assert_eq!(settings.text, policy);
+    assert!(settings.fields.is_empty() && settings.page_url.is_none());
     assert!(editor
         .create("docs/_index.md", "Must not be a post")
         .is_err());
@@ -1634,8 +1825,13 @@ fn b162_folder_conflicts_invalid_settings_and_inherited_visibility() -> anyhow::
     assert!(editor.remove_entry("a", true, None).is_err());
     assert!(base.join("a/b/note.md").is_file());
     assert!(base.join("a/_index.md").is_file());
+    // B189. The explicit root represents the workspace's own content folder.
+    assert_eq!(editor.folder("")?.inherited, "public");
+    assert_eq!(
+        editor.read("_index.md")?.text,
+        "---\nvisibility: draft\n---\n"
+    );
     for path in [
-        "",
         "/a",
         "../a",
         "a/..",
@@ -1648,7 +1844,7 @@ fn b162_folder_conflicts_invalid_settings_and_inherited_visibility() -> anyhow::
     }
     let plain = Workspace::open(Store::local(&base)?, Markdown, None)?;
     assert!(plain.folder("a").is_err());
-    assert!(!plain.info.capabilities.folder_settings);
+    assert!(plain.info.capabilities.folder.is_none());
     Ok(())
 }
 
@@ -1720,17 +1916,17 @@ fn b168_editor_folder_order_matches_innk() -> anyhow::Result<()> {
         names(&site, "")?,
         ["first", "x", "z", "a", "last", "zero", "bad", "missing", "lab", "entry.md", "post.md"]
     );
-    assert_eq!(names(&site, "z")?, ["b", "a"]);
+    assert_eq!(names(&site, "z")?, ["b", "a", "_index.md"]);
     assert_eq!(names(&site, "lab")?, ["a", "z"]);
     assert_eq!(site.list("z")?[0].name, "a");
     assert!(!content.join("missing/_index.md").exists());
     assert!(site.folder("bad").is_err());
     let old = site.folder("z/a")?;
     site.save_folder("z/a", &old.revision, "---\nweight: -1\n---\n")?;
-    assert_eq!(names(&site, "z")?, ["a", "b"]);
+    assert_eq!(names(&site, "z")?, ["a", "b", "_index.md"]);
     fs::write(content.join("z/a/_index.md"), "---\nweight: 9\n---\n")?;
-    assert_eq!(names(&site, "z")?, ["b", "a"]);
-    assert_eq!(names(&open(false)?, "z")?, ["a", "b"]);
+    assert_eq!(names(&site, "z")?, ["b", "a", "_index.md"]);
+    assert_eq!(names(&open(false)?, "z")?, ["a", "b", "_index.md"]);
     Ok(())
 }
 

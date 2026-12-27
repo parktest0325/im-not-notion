@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ExternalLink, ChevronRight, Pencil, Eye, EyeOff } from "lucide-svelte";
+  import { ExternalLink, ChevronRight, Pencil, Eye, EyeOff, FileCog } from "lucide-svelte";
   import PostVisibility from "./PostVisibility.svelte";
   import MarkdownIcon from "../resource/MarkdownIcon.svelte";
   import { relativeFilePath, fullFilePath, addToast, isEditingContent } from "../stores";
@@ -17,7 +17,7 @@
   export function closeDocument(path: string) {
     if (!$tool && path === $relativeFilePath) return bar.closeTab(path, true);
   }
-  const { hidden_dir: hiddenDir, section_index: index, metadata_visibility: byField } = site.capabilities;
+  const { hidden_dir: hiddenDir, metadata_visibility: byField } = site.capabilities;
 
   // B48. During a tab switch neither the last document nor the homepage is the target.
   $: active = $current?.path === relative($relativeFilePath) ? $current : null;
@@ -69,7 +69,7 @@
   {#if !$tool}
   <div class="actions">
     <slot />
-    {#if (hiddenDir || byField) && active && (!index || !active.path.endsWith("/" + index))}
+    {#if (hiddenDir || byField) && active && !tree.isFolderFile(active.path)}
       {#if byField}
         {#key active.path}
           <PostVisibility doc={active} {saveMetadata} />
@@ -100,7 +100,9 @@
     <div class="crumb-path" title={$fullFilePath}>
       {#each crumbs as crumb, i}
         {#if i > 0}<ChevronRight size={13}/>{/if}
-        {#if i === crumbs.length - 1}<MarkdownIcon />{/if}
+        {#if i === crumbs.length - 1}
+          {#if tree.isFolderFile($relativeFilePath)}<FileCog size={14}/>{:else}<MarkdownIcon />{/if}
+        {/if}
         <span class="crumb">{crumb}</span>
       {/each}
     </div>

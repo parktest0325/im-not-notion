@@ -1,7 +1,7 @@
 //! CMS-01/03. Legacy SSH installations provide a binding without a site TOML.
 use super::{
-    read_dir, yaml_title_date, BlogEngine, ImageLayout, Layout, PostField, WorkspaceCapabilities,
-    WorkspaceProfile,
+    read_dir, yaml_title_date, BlogEngine, FolderField, FolderSpec, ImageLayout, Layout, PostField,
+    TreeMode, WorkspaceCapabilities, WorkspaceProfile,
 };
 use anyhow::{ensure, Context, Result};
 
@@ -81,13 +81,31 @@ impl BlogEngine for HugoEngine {
 
     fn capabilities(&self) -> WorkspaceCapabilities {
         WorkspaceCapabilities {
-            section_index: self.registered.then(|| "_index.md".to_owned()),
+            tree_mode: if self.registered {
+                TreeMode::Sections
+            } else {
+                TreeMode::Folders
+            },
+            folder: Some(FolderSpec {
+                filename: "_index.md".into(),
+                page: true,
+                open_on_select: self.registered,
+            }),
             plugins: self.registered,
             server_restart: self.registered,
             sync_images: self.registered,
             image_syntax: super::ImageSyntax::Fragment,
             ..WorkspaceCapabilities::default()
         }
+    }
+
+    fn folder_fields(&self, _path: &str) -> Vec<FolderField> {
+        use FolderField::*;
+        vec![Title, Weight, Description, Draft]
+    }
+
+    fn folder_order(&self, _path: &str) -> super::FolderOrder {
+        super::FolderOrder::WeightDate
     }
 
     fn fields(&self, _path: &str) -> Vec<PostField> {

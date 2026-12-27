@@ -542,7 +542,12 @@ test("B95 retries failures and bounds cache by encoded length and entry count", 
 
 // B161, B162. Folder settings have a separate schema and default visibility.
 test("innk folder settings preserve aliases, comments, CRLF and notes", async () => {
-  const { newFolder, folderValues, saveFolderValues, folderScope } = await vite.ssrLoadModule("/src/workspace/folderProperties.ts");
+  const form = await vite.ssrLoadModule("/src/workspace/folderProperties.ts");
+  const fields = ["title", "description", "weight", "visibility"];
+  const newFolder = form.folderSource({ fields });
+  const folderValues = text => form.folderValues(text, fields);
+  const saveFolderValues = (text, values) => form.saveFolderValues(text, values, fields);
+  const { folderScope } = form;
   const source = "\uFEFF---\r\n# Name\r\ntitle: OS\r\naliases: [Old/Section]\r\nweight: 2 # earlier\r\n---\r\nNotes\r\n";
   const values = folderValues(source);
   assert.deepEqual(values, { title: "OS", description: "", visibility: "public", weight: 2 });
@@ -557,6 +562,30 @@ test("innk folder settings preserve aliases, comments, CRLF and notes", async ()
   assert.equal(saveFolderValues(fresh, folderValues(newFolder)), newFolder);
   assert.throws(() => saveFolderValues(newFolder, { ...values, weight: 2147483648 }));
   assert.throws(() => folderValues("---\nvisibility: privat\n---\n"));
+});
+
+test("B189 folder forms use declared fields and preserve page metadata and body", async () => {
+  const { folderSource, folderValues, saveFolderValues } = await vite.ssrLoadModule("/src/workspace/folderProperties.ts");
+  const fields = ["title", "description", "weight", "draft"];
+  const original = "\ufeff---\r\ntitle: Original\r\ncustom: [a,b]\r\nweight: 1 # order\r\nvisibility: custom\r\ndraft: false\r\n---\r\n# Keep body\r\n";
+  const values = folderValues(original, fields);
+  assert.equal(values.draft, false);
+  assert.equal(values.visibility, "public");
+  const changed = saveFolderValues(original, {...values, visibility:"private", draft:true, weight:-2}, fields);
+  assert.equal(changed, original.replace("1 #", "-2 #").replace("draft: false", "draft: true"));
+  const body = "\ufeff# Just body\r\n---\r\nText";
+  const fresh = folderSource({ fields, text: body });
+  assert.ok(fresh.startsWith("\ufeff---\r\n"));
+  assert.ok(fresh.endsWith(body.slice(1)));
+  assert.doesNotMatch(fresh, /visibility:|id:/);
+  const policy = "---\ntitle: Saved\nweight: 3\nvisibility: private\n---\n";
+  assert.equal(saveFolderValues(policy, {...values, weight:-9, visibility:"draft", draft:true}, ["visibility"]),
+    policy.replace("private", '"draft"'));
+  for (const text of ["+++\ntitle='ok'\n+++\nBody", '{"title":"Example"}\nBody', "---\ntitle: missing"]) {
+    assert.equal(folderSource({fields, text}), text);
+    assert.throws(() => folderValues(text, fields), /원문/);
+  }
+  assert.throws(() => folderValues("---\ndraft: perhaps\n---",fields),/true/);
 });
 
 test("B166. A pin is a portable boolean and defaults never change the source", () => {

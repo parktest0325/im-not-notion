@@ -16,7 +16,7 @@ export function workspaceApi({ id }: WorkspaceInfo) {
   return {
     // B54. The server resolves folders or registered sections after checking the ID.
     list: (directory: string) => invoke<FileSystemNode[]>("workspace_list", { id, directory }),
-    // B161. A folder document never enters article history or autosave.
+    // B161/B189. The form asks for a directory. Explicit source tabs use the same underlying file.
     folder: (directory: string) => invoke<FolderDocument>("workspace_folder", { id, directory }),
     saveFolder: (directory: string, revision: string, text: string) =>
       invoke<void>("workspace_save_folder", { id, directory, revision, text }),

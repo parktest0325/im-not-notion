@@ -1,56 +1,72 @@
-// B161, B162. Change just the four editable fields. In particular, aliases,
-// comments, line endings and optional notes after the header must survive.
+// B161/B162/B189. Only edit the fields advertised for this directory.
+// Keep page bodies, YAML comments, aliases, custom values and line endings intact.
+import { FolderField, type FolderDocument } from "../types/generated";
 import { header, updateField, type Field, type Publication } from "./frontmatter";
-
-export const newFolder = "---\nvisibility: public\n---\n";
 
 export interface FolderValues {
   title: string;
   description: string;
   weight: number | undefined;
   visibility: Publication;
+  draft?: boolean;
+}
+
+export function folderSource({ text, fields }: Pick<FolderDocument, "text" | "fields">) {
+  if (text !== undefined && (/^\uFEFF?\s*(?:---|\+\+\+|\{)/.test(text) || fields.includes(FolderField.Visibility))) return text;
+  // A page may have a body and no front matter. Never wrap TOML/JSON or
+  // malformed YAML in a second header. Those remain editable in source.
+  const bom = text?.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const eol = text?.includes("\r\n") ? "\r\n" : "\n";
+  const seed = fields.includes(FolderField.Visibility) ? "visibility: public" : "draft: false";
+  return bom + ["---", seed, "---", text?.slice(bom.length) ?? ""].join(eol);
 }
 
 function parse(text: string) {
   const doc = header(text);
-  if (!doc) throw new Error("_index.md의 YAML 머리말을 확인하세요.");
+  if (!doc) throw new Error("폴더 속성은 YAML 머리말을 지원합니다. 원문에서 형식을 확인하세요.");
   return doc;
 }
 
-export function folderValues(text: string): FolderValues {
+export function folderValues(text: string, fields: FolderField[]): FolderValues {
   const { map } = parse(text);
-  const visibility: unknown = map.has("visibility") ? map.get("visibility") : "public";
-  const weight: unknown = map.has("weight") ? map.get("weight") : undefined;
+  const has = (field: FolderField) => fields.includes(field) && map.has(field);
+  const visibility: unknown = has(FolderField.Visibility) ? map.get("visibility") : "public";
+  const weight: unknown = has(FolderField.Weight) ? map.get("weight") : undefined;
+  const draft: unknown = has(FolderField.Draft) ? map.get("draft") : false;
   if (visibility !== "public" && visibility !== "private" && visibility !== "draft") {
-    throw new Error("_index.md의 공개 범위를 확인하세요.");
+    throw new Error("폴더 파일의 공개 범위를 확인하세요.");
   }
   if (weight !== undefined && (typeof weight !== "number" || !Number.isInteger(weight))) {
-    throw new Error("_index.md의 순서를 확인하세요.");
+    throw new Error("폴더 파일의 순서를 확인하세요.");
   }
+  if (typeof draft !== "boolean") throw new Error("초안 값은 true 또는 false로 입력하세요.");
   return {
-    title: String(map.get("title") ?? ""),
-    description: String(map.get("description") ?? ""),
+    title: has(FolderField.Title) ? String(map.get("title") ?? "") : "",
+    description: has(FolderField.Description) ? String(map.get("description") ?? "") : "",
+    ...(fields.includes(FolderField.Draft) ? {draft} : {}),
     visibility, weight,
   };
 }
 
-export function saveFolderValues(text: string, values: FolderValues) {
-  const old = folderValues(text);
-  const set = (field: Field, value: string) => {
-    text = updateField(parse(text), field, value);
+export function saveFolderValues(text: string, values: FolderValues, fields: FolderField[]) {
+  const old = folderValues(text, fields);
+  const set = (key: FolderField, options: Omit<Field, "key">, value: string | boolean) => {
+    if (fields.includes(key)) text = updateField(parse(text), {key, ...options}, value);
   };
-  // Unlike article visibility, an unset folder policy allows public items.
-  if (!parse(text).map.has("visibility") || values.visibility !== old.visibility) {
-    set({ key: "visibility", label: "공개 범위", kind: "text" }, values.visibility);
+  if (fields.includes(FolderField.Visibility) && (!parse(text).map.has("visibility") || values.visibility !== old.visibility)) {
+    set(FolderField.Visibility, {label: "공개 범위", kind: "text"}, values.visibility);
+  }
+  if (values.draft !== old.draft && values.draft !== undefined) {
+    set(FolderField.Draft, {label: "초안", kind: "boolean"}, values.draft);
   }
   if (values.title !== old.title) {
-    set({ key: "title", label: "표시 이름", kind: "text", optionalTitle: true }, values.title.trim());
+    set(FolderField.Title, {label: "표시 이름", kind: "text", optionalTitle: true}, values.title.trim());
   }
   if (values.description !== old.description) {
-    set({ key: "description", label: "설명", kind: "text" }, values.description.trim());
+    set(FolderField.Description, {label: "설명", kind: "text"}, values.description.trim());
   }
   if (values.weight !== old.weight) {
-    set({ key: "weight", label: "순서", kind: "number" }, String(values.weight ?? ""));
+    set(FolderField.Weight, {label: "순서", kind: "number"}, String(values.weight ?? ""));
   }
   return text;
 }

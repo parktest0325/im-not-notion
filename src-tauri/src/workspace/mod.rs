@@ -25,7 +25,8 @@ use typeshare::typeshare;
 use uuid::Uuid;
 
 pub use profile::{
-    hugo_image_dir, ContentSection, ImageSyntax, PostField, WorkspaceCapabilities, WorkspaceProfile,
+    hugo_image_dir, ContentSection, FolderField, FolderSpec, ImageSyntax, PostField, TreeMode,
+    WorkspaceCapabilities, WorkspaceProfile,
 };
 pub use search::WorkspaceMatch;
 pub use store::Store;
@@ -207,7 +208,7 @@ impl Workspace {
 
     // B54. Section actions use a different tree and creation strategy.
     pub fn uses_sections(&self) -> bool {
-        self.info.capabilities.section_index.is_some()
+        self.info.capabilities.tree_mode == TreeMode::Sections
     }
 
     // B79. Hash locally, including for SFTP and agent-backed connections.
@@ -244,7 +245,11 @@ impl Workspace {
             .trim_start_matches('/');
         WorkspaceDocument {
             title: document_title(self.info.profile, &text),
-            fields: self.engine.fields(path),
+            fields: if self.is_folder_index(store::split(path).1) {
+                Vec::new()
+            } else {
+                self.engine.fields(path)
+            },
             path: path.into(),
             hidden: published != path
                 || (self.info.capabilities.metadata_visibility
@@ -276,6 +281,11 @@ impl Workspace {
     }
 
     pub fn list(&self, directory: &str) -> Result<Vec<WorkspaceEntry>> {
+        self.entries(directory, false)
+    }
+
+    // B189. Reuse the directory listing. No extra stat/read for folder rows.
+    fn entries(&self, directory: &str, include_settings: bool) -> Result<Vec<WorkspaceEntry>> {
         let folder = if directory.is_empty() {
             self.info.content_dir.clone()
         } else {
@@ -292,7 +302,9 @@ impl Workspace {
             {
                 continue;
             }
-            if self.engine.path(&path, directory).is_ok() {
+            if (include_settings && !directory && self.is_folder_index(&name))
+                || self.engine.path(&path, directory).is_ok()
+            {
                 entries.push(WorkspaceEntry {
                     name,
                     path,
@@ -309,10 +321,14 @@ impl Workspace {
         &self,
         directory: &str,
     ) -> Result<Vec<(WorkspaceEntry, Option<inn_agent::frontmatter::PostState>)>> {
-        let mut entries = self.list(directory)?;
+        let mut entries = self.entries(directory, true)?;
         let visibility = self.info.capabilities.metadata_visibility;
-        let has_posts = visibility && entries.iter().any(|e| !e.directory);
+        let has_posts = visibility
+            && entries
+                .iter()
+                .any(|e| !e.directory && !self.is_folder_index(&e.name));
         // B168. Keep search and regular file operations independent of menu metadata.
+        self.order_page_folders(&mut entries);
         let folders = self.menu_folders(&entries);
         let (values, order) = self
             .store
@@ -331,7 +347,7 @@ impl Workspace {
         Ok(entries
             .into_iter()
             .map(|entry| {
-                let state = if !visibility || entry.directory {
+                let state = if !visibility || entry.directory || self.is_folder_index(&entry.name) {
                     None
                 } else {
                     let remote = values.get(&entry.name).copied();
@@ -350,6 +366,9 @@ impl Workspace {
     }
 
     pub fn read(&self, path: &str) -> Result<WorkspaceDocument> {
+        if let Some(directory) = self.policy_directory(path) {
+            return self.read_policy(path, directory);
+        }
         let source = self.source(path)?;
         // B53. An explicit reload fetches the full file only on a miss or a new hash.
         let cached = self.cache().get(&source);
@@ -439,6 +458,9 @@ impl Workspace {
         expected: &str,
         update: impl FnOnce(&str) -> Result<(Vec<Edit>, String)>,
     ) -> Result<(WorkspaceDocument, String, bool)> {
+        if let Some(directory) = self.policy_directory(path) {
+            return self.update_policy(path, directory, expected, update);
+        }
         let source = self.source(path)?;
         let cached = self.cache().get(&source);
         let base = match cached {

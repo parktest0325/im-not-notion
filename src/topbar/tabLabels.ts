@@ -6,10 +6,10 @@ export interface TabLabel {
   split: number;
 }
 
-function fileLabel(path: string) {
+function fileLabel(path: string, folderFilename?: string) {
   const parts = path.split("/").filter(Boolean);
   const name = parts.at(-1) ?? path;
-  return name === "_index.md" || name === "index.md" ? parts.slice(-2).join("/") : name;
+  return name === folderFilename || name === "index.md" ? parts.slice(-2).join("/") : name;
 }
 
 // Let CSS elide the middle, keeping a part number or a short final word visible.
@@ -58,11 +58,11 @@ function distinguish(group: TabLabel[]) {
   }
 }
 
-export function documentLabels(tabs: ReadonlyMap<string, DocumentLabel>): TabLabel[] {
+export function documentLabels(tabs: ReadonlyMap<string, DocumentLabel>, folderFilename?: string): TabLabel[] {
   const groups = new Map<string, TabLabel[]>();
   const labels: TabLabel[] = [];
   for (const [path, entry] of tabs) {
-    const name = entry.title || fileLabel(path);
+    const name = entry.title || fileLabel(path, folderFilename);
     const tab = { path, name, split: splitTitle(entry, name), detail: "" };
     const key = name.normalize();
     const group = groups.get(key) ?? [];

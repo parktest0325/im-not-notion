@@ -5,7 +5,7 @@
     import { childPath, parentPath, roots, filterTree, pathsWithParents } from "../workspace/contentTree";
     import { describe, relative } from "../workspace/api";
     import PathDialog from "../workspace/PathDialog.svelte";
-    import FolderProperties from "../workspace/FolderProperties.svelte";
+    import { folderFilesVisible, setFolderFilesVisible, visibleFiles } from "../workspace/folderFiles";
     import SearchResults from "./SearchResults.svelte";
     import { groupByFile, type ResultGroup } from "./searchResults";
     import { Search, RefreshCw, File, Folder, FolderOpen, FilePlus, FolderPlus, FolderInput, ChevronsUpDown, ChevronsDownUp, ChevronRight, ChevronDown, Tags, X } from "lucide-svelte";
@@ -32,7 +32,7 @@
         searchBox?.select();
     }
 
-    const { tree, site, current, busy, tabs } = session();
+    const { tree, site, current, busy, tabs, folderDialog } = session();
     const { directoryStructure, refreshList, canChange, loading, changes } = tree;
     const { progress } = tree;
     let boxEnabled = localStorage.getItem(boxKey) !== "off";
@@ -44,12 +44,22 @@
     $: if (searchView || !visible) resetSelection();
     $: multiple = ($selection?.size ?? 0) > 1;
     let dialog: PathDialog;
-    let folderPath = "";
     function folderProperties() {
         const node = $treeContextMenu;
         treeContextMenu.set(null);
-        if (!node || !node.isDir || node.isSection || multiple || $busy) return;
-        folderPath = relative(node.path);
+        if (!node || !site.capabilities.folder || (multiple && !node.isSection) || $busy) return;
+        $folderDialog = relative(node.isDir ? node.path : parentPath(node.path));
+    }
+
+    function openFolderFile() {
+        const node = $treeContextMenu;
+        treeContextMenu.set(null);
+        if (!node || !tree.isFolderFile(node.path) || $busy) return;
+        resetSelection();
+        selectedCursor.set(node.path);
+        relativeFilePath.set(node.path);
+        tabs.select(null);
+        dispatch("open");
     }
     let searchSeq = 0;
     let tagsSeq = 0;
@@ -129,7 +139,7 @@
 
     let pendingDelete: { items: string[]; directory: boolean } | null = null;
     function requestDelete(items: string[], directory: boolean) {
-        if (!items.length || !canChange()) return;
+        if (!items.length || items.some(tree.isFolderFile) || !canChange()) return;
         const effective = roots(items);
         if (!effective.length) return;
         pendingDelete = {items: effective, directory: directory || effective.length < items.length};
@@ -182,7 +192,7 @@
 
     async function create(dir: string, createType: "File" | "Directory") {
         if (!canChange()) return;
-        if (!tree.hasSectionIndex) {
+        if (!tree.usesSections) {
             await dialog.promptPath(createType === "Directory" ? "directory" : "file", dir);
             return;
         }
@@ -313,7 +323,7 @@
         if (!path) return;
         activeSection = tree.sectionOf(path);
         tree.reveal(path);
-        if (!tree.hasSectionIndex) await refreshList(false);
+        if (!tree.usesSections) await refreshList(false);
         await tick();
         if (visible && !searchView && path === $relativeFilePath) {
             browserPanel?.querySelector(".tree-row.selected")?.scrollIntoView({block: "nearest"});
@@ -348,12 +358,14 @@
         onTagsChanged();
     }
 
+    // B189. Hiding a file does not mutate the list returned by the connection.
+    $: files = visibleFiles($directoryStructure, site.capabilities.folder?.filename, $folderFilesVisible);
     $: displayStructure = tagFilterPaths
-        ? $directoryStructure.map((s) => ({
+        ? files.map((s) => ({
               ...s,
               children: filterTree(s.children, `/${s.name}`, tagFilterPaths!),
           }))
-        : $directoryStructure;
+        : files;
 
     function onTagsChanged() {
         refreshTagFilter();
@@ -525,9 +537,9 @@
                         <button class="section-action-btn" on:click={() => refreshList()} title="목록 새로고침" aria-label={prefix + "목록 새로고침"}>
                             <RefreshCw size={14}/>
                         </button>
-                        {#if !tree.hasSectionIndex && (!tree.grouped || activeSection === section.name)}
+                        {#if !tree.usesSections && (!tree.grouped || activeSection === section.name)}
                             <button class="section-action-btn" title="이동·이름 변경" aria-label="이동·이름 변경"
-                                disabled={!$current && !$selection?.size} on:click|stopPropagation={moveFromToolbar}>
+                                disabled={(!$current || tree.isFolderFile($current.path)) && !$selection?.size} on:click|stopPropagation={moveFromToolbar}>
                                 <FolderInput size={13}/>
                             </button>
                         {/if}
@@ -589,9 +601,6 @@
 </div>
 
 <PathDialog bind:this={dialog} />
-{#if folderPath}
-    <FolderProperties directory={folderPath} close={() => folderPath = ""} />
-{/if}
 
 <!-- 트리 우클릭 컨텍스트 메뉴 -->
 {#if $treeContextMenu}
@@ -607,17 +616,26 @@
             <button role="menuitemcheckbox" aria-checked={boxEnabled} class="btn-plain hover-surface" on:click={toggleBox}>
                 드래그 박스 선택 {boxEnabled ? "✓" : ""}
             </button>
+            {#if site.capabilities.folder}
+                <button role="menuitemcheckbox" aria-checked={$folderFilesVisible} class="btn-plain hover-surface"
+                    on:click={() => { setFolderFilesVisible(!$folderFilesVisible); treeContextMenu.set(null); }}>
+                    폴더 설정 파일 표시 {$folderFilesVisible ? "✓" : ""}
+                </button>
+            {/if}
         {/if}
         {#if $treeContextMenu.isDir && (!multiple || $treeContextMenu.isSection)}
             <button class="btn-plain hover-surface" on:click={() => menuCreate("File")}>{tree.createLabel(tree.sectionOf($treeContextMenu.path))}</button>
             <button class="btn-plain hover-surface" on:click={() => menuCreate("Directory")}>새 폴더</button>
-            {#if site.capabilities.folder_settings && !$treeContextMenu.isSection}
+            {#if site.capabilities.folder}
                 <button class="btn-plain hover-surface" on:click={folderProperties}>폴더 속성</button>
             {/if}
         {/if}
-        {#if !$treeContextMenu.isSection}
+        {#if !$treeContextMenu.isDir && tree.isFolderFile($treeContextMenu.path)}
+            <button class="btn-plain hover-surface" on:click={openFolderFile}>원문 열기</button>
+            <button class="btn-plain hover-surface" on:click={folderProperties}>폴더 속성</button>
+        {:else if !$treeContextMenu.isSection}
             {#if $treeContextMenu.isDir}<div class="border-t modal-divider"></div>{/if}
-            {#if !tree.hasSectionIndex || multiple}
+            {#if !tree.usesSections || multiple}
                 <button class="btn-plain hover-surface" on:click={menuMove}>경로 이동</button>
             {/if}
             {#if !multiple}<button class="btn-plain hover-surface" on:click={menuRename}>이름 변경</button>{/if}

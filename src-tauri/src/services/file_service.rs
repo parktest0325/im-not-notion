@@ -54,12 +54,10 @@ where
 
 /// content/hidden 양쪽을 확인하여 중복되지 않는 경로를 반환.
 /// 이미 존재하면 _1, _2, ... suffix를 붙인다.
-fn find_unique_path(sftp: &Sftp, hugo_config: &HugoConfig, file_path: &str) -> String {
-    let is_dir = file_path.ends_with("/_index.md");
-
-    if is_dir {
-        // e.g. "/new_folder/_index.md" → 디렉토리 "/new_folder" 중복 확인
-        let dir_part = &file_path[..file_path.len() - "/_index.md".len()];
+fn find_unique_path(sftp: &Sftp, hugo_config: &HugoConfig, file_path: &str, index: Option<&str>) -> String {
+    if let Some(index) = index {
+        // B189. A new section directory owns the engine's folder file.
+        let dir_part = file_path.rsplit_once('/').map_or("", |(dir, _)| dir);
         let (parent, name) = match dir_part.rfind('/') {
             Some(pos) => (&dir_part[..=pos], &dir_part[pos + 1..]),
             None => ("", dir_part),
@@ -72,7 +70,7 @@ fn find_unique_path(sftp: &Sftp, hugo_config: &HugoConfig, file_path: &str) -> S
         for n in 1..1000 {
             let candidate = format!("{}{}_{}", parent, name, n);
             if !path_exists(sftp, hugo_config, &candidate) {
-                return format!("{}/_index.md", candidate);
+                return format!("{candidate}/{index}");
             }
         }
         // fallback (사실상 도달 불가)
@@ -279,43 +277,36 @@ fn parse_date_output(output: &str, prefix: &str) -> HashMap<String, String> {
 
 /// 트리의 children을 weight → date(최신순) → name 순으로 재귀 정렬.
 /// current_path: 이 노드까지의 상대 경로 (예: "/blog/post")
-fn sort_tree(node: &mut FileSystemNode, current_path: &str, weights: &HashMap<String, i32>, dates: &HashMap<String, String>) {
+fn sort_tree(
+    node: &mut FileSystemNode,
+    current_path: &str,
+    index: &str,
+    weights: &HashMap<String, i32>,
+    dates: &HashMap<String, String>,
+    sftp_only: Option<&Workspace>,
+) {
     for (name, child) in node.children.iter_mut() {
         if child.type_ == NodeType::Directory {
-            let child_path = format!("{}/{}", current_path, name);
-            sort_tree(child, &child_path, weights, dates);
+            sort_tree(child, &format!("{current_path}/{name}"), index, weights, dates, sftp_only);
         }
     }
+    if node.children.len() < 2 {
+        return;
+    }
 
-    node.children.sort_by(|a_name, _a_node, b_name, _b_node| {
-        let w_a = weight_for(current_path, a_name, _a_node, weights);
-        let w_b = weight_for(current_path, b_name, _b_node, weights);
-        w_a.cmp(&w_b)
-            .then_with(|| {
-                let d_a = date_for(current_path, a_name, _a_node, dates);
-                let d_b = date_for(current_path, b_name, _b_node, dates);
-                d_b.cmp(&d_a) // 최신순 (내림차순)
-            })
-            .then_with(|| a_name.cmp(b_name))
+    // B189. Compute each key once. Only a connection without a metadata
+    // provider reads individual headers, and only for known folder pages.
+    node.children.sort_by_cached_key(|name, child| {
+        let path = format!("{current_path}/{name}");
+        let folder = child.type_ == NodeType::Directory;
+        let (weight, date) = if let Some(site) = sftp_only.filter(|_| folder && child.children.contains_key(index)) {
+            site.page_folder_order(path.trim_start_matches('/'))
+        } else {
+            let key = if folder { format!("{path}/{index}") } else { path };
+            (weights.get(&key).copied(), dates.get(&key).cloned())
+        };
+        (weight.unwrap_or(i32::MAX), std::cmp::Reverse(date), name.clone())
     });
-}
-
-/// 노드의 정렬 weight를 조회.
-fn weight_for(parent: &str, name: &str, node: &FileSystemNode, weights: &HashMap<String, i32>) -> i32 {
-    let key = match node.type_ {
-        NodeType::Directory => format!("{}/{}/_index.md", parent, name),
-        NodeType::File => format!("{}/{}", parent, name),
-    };
-    *weights.get(&key).unwrap_or(&i32::MAX)
-}
-
-/// 노드의 정렬 date를 조회. ISO 문자열이므로 사전순 비교 가능.
-fn date_for(parent: &str, name: &str, node: &FileSystemNode, dates: &HashMap<String, String>) -> String {
-    let key = match node.type_ {
-        NodeType::Directory => format!("{}/{}/_index.md", parent, name),
-        NodeType::File => format!("{}/{}", parent, name),
-    };
-    dates.get(&key).cloned().unwrap_or_default()
 }
 
 // CMS-05. Some accounts expose only SFTP. Preserve sections and hidden paths even without
@@ -346,7 +337,7 @@ fn sftp_section(sftp: &Sftp, path: &str, name: &str, hidden: bool, depth: usize)
 }
 
 // B53. Query registered sections once. Only a site without an agent uses find/awk.
-pub fn build_file_tree(workspace: &Workspace) -> Result<Vec<FileSystemNode>> {
+pub fn build_file_tree(workspace: &Workspace, index: &str) -> Result<Vec<FileSystemNode>> {
     anyhow::ensure!(workspace.uses_sections(), "섹션 목록을 지원하지 않는 연결입니다.");
     let hugo_config = get_hugo_config()?;
     let mut all_paths = hugo_config.content_paths.clone();
@@ -391,7 +382,7 @@ pub fn build_file_tree(workspace: &Workspace) -> Result<Vec<FileSystemNode>> {
 
         // weight 기준 정렬
         let section_prefix = format!("/{}", section);
-        sort_tree(&mut tree, &section_prefix, &weights, &dates);
+        sort_tree(&mut tree, &section_prefix, index, &weights, &dates, fallback.as_ref().map(|_| workspace));
 
         // hidden 트리 파싱 + 병합
         if !hugo_config.hidden_path.is_empty() {
@@ -437,11 +428,11 @@ pub fn after_manual_save(workspace: &Workspace, document: &WorkspaceDocument) ->
 }
 
 /// Hugo 새 콘텐츠 생성 (중복 이름 자동 처리)
-pub fn create_content(file_path: &str) -> Result<String> {
+pub fn create_content(file_path: &str, index: Option<&str>) -> Result<String> {
     let (sftp, hugo_config) = sftp_and_config()?;
     let mut channel = get_channel_session()?;
 
-    let unique_path = find_unique_path(&sftp, &hugo_config, file_path);
+    let unique_path = find_unique_path(&sftp, &hugo_config, file_path, index);
 
     // unique_path에 섹션이 포함됨: e.g. "/posts/my-post/_index.md"
     let clean_path = unique_path.trim_start_matches('/');

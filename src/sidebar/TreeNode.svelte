@@ -3,12 +3,12 @@
     import { createEventDispatcher, onDestroy } from "svelte";
     import { relativeFilePath, selectedCursor, draggingInfo, isEditingFileName, renamingPath, addToast, treeContextMenu } from "../stores";
     import { dropTargetPath, onNodePointerDown, HOVER_EXPAND_MS } from "./treeDrag";
-    import { selection, pick, targets, owner } from "./treeSelection";
+    import { selection, pick, targets, owner, resetSelection } from "./treeSelection";
     import { session } from "../workspace/session";
     import { childPath } from "../workspace/contentTree";
     import { describe } from "../workspace/api";
     import { NodeType, type FileSystemNode } from "../types/setting";
-    import { ChevronDown, ChevronRight, Folder, FolderOpen } from "lucide-svelte";
+    import { ChevronDown, ChevronRight, Folder, FolderOpen, FileCog } from "lucide-svelte";
     import MarkdownIcon from "../resource/MarkdownIcon.svelte";
     import PostLabel from "./PostLabel.svelte";
 
@@ -24,13 +24,15 @@
     $: filePath = childPath(path, node.name);
     $: directory = node.type_ === NodeType.Directory;
     $: opened = $expanded.has(filePath);
+    $: folderFile = !directory && tree.isFolderFile(filePath);
 
     // B77. Collapsing a folder keeps the current document or tool active.
     $: root = owner(filePath, $selection);
     $: inherited = !!root && root !== filePath;
     $: chosen = $selection ? !!root : $selectedCursor === filePath;
     function onFileClick(event: MouseEvent) {
-        if (pick(event, filePath)) return;
+        if (folderFile) resetSelection();
+        else if (pick(event, filePath)) return;
         const target = tree.selectNode(filePath, directory);
         if (!target) return;
         relativeFilePath.set(target);
@@ -39,6 +41,7 @@
     }
 
     function pointerDown(e: PointerEvent) {
+        if (folderFile) { e.stopPropagation(); return; }
         if (!$busy && !(e.target as Element).closest(".disclosure"))
             onNodePointerDown(e, targets(filePath));
     }
@@ -46,6 +49,11 @@
     function onContextMenu(event: MouseEvent) {
         event.preventDefault();
         event.stopPropagation();
+        if (folderFile) {
+            resetSelection();
+            treeContextMenu.set({x: event.clientX, y: event.clientY, path: filePath, isDir: false});
+            return;
+        }
         if (!chosen) selection.set(new Set([filePath]));
         treeContextMenu.set({x: event.clientX, y: event.clientY, path: root || filePath, isDir: directory || inherited});
     }
@@ -81,7 +89,7 @@
 
     $: if ($renamingPath === filePath && !isEditing) {
         renamingPath.set("");
-        if (tree.canChange()) {
+        if (!folderFile && tree.canChange()) {
             isEditing = true;
             isEditingFileName.set(true);
             editableName = node.name;
@@ -106,7 +114,7 @@
     on:pointerdown={pointerDown}
     on:contextmenu={onContextMenu}>
     <div class="tree-row" style:--level={depth} class:menu-target={$treeContextMenu?.path === filePath}
-        data-tree-path={filePath} class:selected={chosen} class:inherited>
+        data-tree-path={filePath} data-folder-file={folderFile || undefined} class:selected={chosen} class:inherited>
         {#if directory}
             <button on:click={() => tree.expand(filePath, !opened)} aria-label={node.name + (opened ? " 접기" : " 펼치기")}
                 aria-expanded={opened} class="disclosure">
@@ -123,6 +131,8 @@
                 aria-expanded={directory ? opened : undefined} disabled={$busy} on:click={onFileClick}>
                 {#if directory}
                     <span class="folder">{#if opened}<FolderOpen size={16}/>{:else}<Folder size={16}/>{/if}</span>
+                {:else if folderFile}
+                    <FileCog size={16} />
                 {:else}
                     <MarkdownIcon />
                 {/if}
@@ -186,6 +196,7 @@
     .node-name :global(.post-label) { overflow:hidden; }
     .node-name :global(.filename) { flex:0 1 auto; margin-right:auto; }
     .folder { color:var(--folder-icon); }
+    [data-folder-file]:not(.selected) .node-name { color:var(--muted-fg); }
     input { min-width:0; flex:1; padding:0 4px; height:22px; }
     .menu-target, .drag-over-target > .tree-row {
         outline:1px solid var(--accent-color);

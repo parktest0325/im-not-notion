@@ -127,6 +127,13 @@ def main():
                            env={**os.environ, "WORKSPACE_TEST_PORT": str(port),
                                 "WORKSPACE_TEST_SITE": str(root / "site")}, check=True)
         assert not remote.errors, remote.errors
+        # B189. One initial download, then a small patch even for a long Hugo page.
+        index = "content/hidden/posts/_index.md"
+        read = sum(n for op, path, n in remote.traffic if op == "read" and path == "/site/" + index)
+        assert read == (content / "hidden/posts/_index.md").stat().st_size, read
+        patch, = [n for req, _, n, _ in remote.requests if req.get("path") == index and req["op"] == "patch"]
+        assert patch < 350, patch
+        print(f"B189: Hugo page {read} B, one download and {patch} B metadata patch OK")
         menu = [(req, reply) for req,reply,*_ in remote.requests if req.get("directory") == "content/menu"]
         assert len(menu) == 1 and menu[0][0]["folders"] == ["alpha", "zeta"]
         assert menu[0][1]["folder_order"] == ["zeta", "alpha"]

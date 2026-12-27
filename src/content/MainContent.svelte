@@ -5,6 +5,8 @@
   import { Settings2 } from "lucide-svelte";
   import { session } from "../workspace/session";
   import { encodeChanges } from "./documentChanges";
+  import FolderProperties from "../workspace/FolderProperties.svelte";
+  import { parentPath } from "../workspace/contentTree";
   import { bodyStart, imageChange } from "../workspace/frontmatter";
   import { PostField, WorkspaceProfile } from "../types/generated";
   import PostProtection from "../topbar/PostProtection.svelte";
@@ -38,7 +40,7 @@
   import { syntaxTree } from "@codemirror/language";
   import { highlightCode } from "@lezer/highlight";
 
-  const { api, site, current, busy, dirty, properties, cursor: cursorPosition, tabs: { active: tool } } = session();
+  const { api, site, tree, folderDialog, current, busy, dirty, properties, cursor: cursorPosition, tabs: { active: tool } } = session();
   let protectionButton: PostProtection | undefined;
   let conflictMessage = "";
   let autoSaveError = "";
@@ -193,6 +195,14 @@
     targetYFraction = (row.top - viewport.top) / viewport.height;
     highlightLine = 0;
     editable = true;
+  }
+
+  // B189. A form save and a source save must never keep competing revisions.
+  async function folderSaved(path: string) {
+    if (path !== currentFilePath || $dirty || !$current) return;
+    editable = false;
+    await tick();
+    if (path === currentFilePath && !$dirty) await getFileContent(path);
   }
 
   function toggleProperties() {
@@ -421,7 +431,7 @@
   }
 
   async function discardPendingImages() {
-    if (!$current || site.profile !== WorkspaceProfile.Innk) return true;
+    if (!$current || tree.isPolicy($current.path) || site.profile !== WorkspaceProfile.Innk) return true;
     $busy = true;
     try { await api.discardImages($current.path); return true; }
     catch (error) { addToast("미저장 이미지 정리 실패 · " + describe(error)); return false; }
@@ -444,7 +454,7 @@
         cancelDecision();
         return;
       }
-      addToast("글을 저장했습니다.", "success");
+      addToast(tree.isFolderFile(currentFilePath) ? "폴더 파일을 저장했습니다." : "글을 저장했습니다.", "success");
     }
 
     decision = null;
@@ -834,6 +844,9 @@
   export function resumeEditing() { if (editable) startAutoSave(); }
 
   function startAutoSave() {
+    // B189. A partially edited policy could accidentally lift a restriction
+    // on an entire subtree. Only an explicit save may publish it.
+    if (tree.isPolicy(currentFilePath)) return;
     if (!autoSaveTimer && !conflictMessage && !decision) {
       autoSaveTimer = setInterval(() => {
         saveContent(false, currentFilePath);
@@ -890,6 +903,8 @@
       }
       isConnected.set(true);
       lastSavedAt.set(new Date());
+      if (tree.isFolderFile(document.path) && doc.revision !== document.revision)
+        await tree.refreshFolder(relative(parentPath("/" + document.path)));
       if (!manual && !synced) autoSaveError = "글을 저장했지만 첨부 파일을 정리하지 못했습니다.";
       return synced ? "ok" : "sync_failed";
     } catch (error) {
@@ -916,7 +931,7 @@
   } | null = null;
 
   function editImage(token: InlineImage, from: number, target: HTMLElement) {
-    if (!$current || $busy || conflictMessage) return;
+    if (!$current || tree.isPolicy($current.path) || $busy || conflictMessage) return;
     targetImage = { token, from, path: currentFilePath, anchor: target.getBoundingClientRect() };
   }
 
@@ -959,6 +974,7 @@
   async function attach(files: File[], editor: EditorView) {
     const doc = $current;
     if (!doc || $busy || conflictMessage) return;
+    if (tree.isPolicy(doc.path)) { addToast("폴더 설정 파일에는 이미지를 첨부할 수 없습니다.", "info"); return; }
     $busy = true;
     const target = { editor, range: editor.state.selection.main };
     pasteTarget = target;
@@ -997,7 +1013,7 @@
       attach(images, cmView);
       return true;
     }
-    if (!site.capabilities.sync_images) return false;
+    if (!site.capabilities.sync_images || tree.isPolicy(currentFilePath)) return false;
 
     // 텍스트 붙여넣기: 외부 이미지 참조가 있으면 가로채서 sync 후 삽입
     const pastedText = event.clipboardData?.getData("text/plain");
@@ -1081,8 +1097,9 @@
   {@const manual = decision.kind === "save"}
   {@const reload = decision.kind === "reload"}
   <ConfirmModal
-    title={manual ? "글 저장" : reload ? "파일 다시 읽기" : "저장하지 않은 변경 사항"}
-    message={manual ? "변경 내용을 저장하고 읽기 모드로 돌아갈까요?"
+    title={manual ? (tree.isFolderFile(currentFilePath) ? "폴더 파일 저장" : "글 저장") : reload ? "파일 다시 읽기" : "저장하지 않은 변경 사항"}
+    message={manual && tree.isPolicy(currentFilePath) ? "공개 범위를 변경하면 하위 글에도 적용됩니다. 폴더 설정을 저장할까요?"
+      : manual ? "변경 내용을 저장하고 읽기 모드로 돌아갈까요?"
       : reload ? "편집 내용을 버리고 저장된 파일을 다시 읽을까요?"
       : conflictMessage ? "원본이 변경되어 저장할 수 없습니다. 편집 내용을 버리거나 취소하고 복사하세요."
       : decision.kind === "switch" ? "다른 글을 열기 전에 변경 내용을 저장할까요?"
@@ -1097,7 +1114,10 @@
 
 <!-- B49/B79. Keep document actions together on the right of the tab strip. -->
 <TopBar bind:this={topBar} {saveMetadata} {focusDocument} confirmClose={() => confirmLeave(true)}>
-  {#if $current && $current.fields.length}
+  {#if $current && tree.isFolderFile($current.path)}
+    <button class="editor-icon" aria-label="폴더 속성" title="폴더 속성" aria-haspopup="dialog" disabled={$busy}
+      on:click={() => $folderDialog = relative(parentPath(currentFilePath))}><Settings2 size={15}/></button>
+  {:else if $current && $current.fields.length}
     <button class="editor-icon" aria-label="글 속성" aria-pressed={$properties}
       on:click={toggleProperties}><Settings2 size={15}/></button>
   {/if}
@@ -1109,6 +1129,12 @@
     {/if}
   </svelte:fragment>
 </TopBar>
+
+{#if $folderDialog !== null}
+  {#key $folderDialog}
+    <FolderProperties directory={$folderDialog} close={() => $folderDialog = null} saved={folderSaved} />
+  {/key}
+{/if}
 
 {#await import("../workspace/ToolPanels.svelte") then panels}
   <svelte:component this={panels.default}/>

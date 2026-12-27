@@ -64,7 +64,7 @@
   <form id="workspace-path" on:submit|preventDefault={submit}>
     {#if action === "file"}<label>제목<input data-initial-focus required bind:value={title} placeholder="글 제목" /></label>{/if}
     <label>{directory ? "폴더 경로" : "파일 경로"}<input data-initial-focus required bind:value={path} placeholder={directory ? "예) rust" : "예) rust/start.md"} /></label>
-    <p>{site.content_dir || "선택한 폴더"} 기준 경로입니다. {group.length ? tree.hasSectionIndex ? "기존 섹션이나 그 안의 폴더를 입력하세요." : "기존 폴더를 입력하세요. 최상위는 / 입니다." : "필요한 상위 폴더는 자동으로 만듭니다."}</p>
+    <p>{site.content_dir || "선택한 폴더"} 기준 경로입니다. {group.length ? tree.usesSections ? "기존 섹션이나 그 안의 폴더를 입력하세요." : "기존 폴더를 입력하세요. 최상위는 / 입니다." : "필요한 상위 폴더는 자동으로 만듭니다."}</p>
     {#if error}<p role="alert">{error}</p>{/if}
   </form>
   <svelte:fragment slot="actions">

@@ -382,7 +382,8 @@ mod tests {
         let (legacy, info) = open_server("hugo")?;
         // B54. The UI receives resolved capabilities, not the server configuration.
         let caps = &info.site.capabilities;
-        assert_eq!(caps.section_index.as_deref(), Some("_index.md"));
+        assert_eq!(legacy.folder_filename(), Some("_index.md"));
+        assert!(legacy.uses_sections());
         assert!(
             caps.plugins
                 && caps.server_restart
@@ -409,6 +410,42 @@ mod tests {
             assert_eq!(list[0].name, "blog");
             assert!(list[0].children.contains_key("same.md"));
             assert!(tree.list("blog").is_err());
+            Ok(())
+        })?;
+        // B189. SFTP-only Hugo can save the same page from either view.
+        let section = legacy.folder("blog")?;
+        let page = "---\ntitle: Blog\nweight: 7\n---\nExisting body";
+        legacy.save_folder("blog", &section.revision, page)?;
+        let section = legacy.folder("blog")?;
+        let changed = page.replace("weight: 7", "weight: 3");
+        legacy.save_folder("blog", &section.revision, &changed)?;
+        let raw = legacy.read("blog/_index.md")?;
+        assert_eq!(raw.text, changed);
+        assert!(raw.fields.is_empty());
+        for (dir, weight) in [("blog/a-section", "11"), ("blog/z-section", "-2")] {
+            legacy.create(&format!("{dir}/_index.md"), "Section")?;
+            let current = legacy.folder(dir)?;
+            legacy.save_folder(
+                dir,
+                &current.revision,
+                &page.replace("weight: 7", &format!("weight: {weight}")),
+            )?;
+        }
+        with_tree(&legacy, |tree| {
+            let list = tree.list("")?;
+            assert!(list[0].children.contains_key("_index.md"));
+            let children = &list[0].children;
+            assert!(
+                children.get_index_of("z-section").unwrap()
+                    < children.get_index_of("a-section").unwrap()
+            );
+            assert!(tree.remove("blog/_index.md", false, None).is_err());
+            assert!(tree
+                .move_entry("blog/_index.md", "blog/other.md", false, None)
+                .is_err());
+            assert!(tree
+                .move_entry("blog/same.md", "blog/_index.md", false, None)
+                .is_err());
             Ok(())
         })?;
         let post = legacy.create("blog/old name.md", "Hugo images")?;
@@ -445,7 +482,7 @@ mod tests {
         assert!(caps.terminal && caps.file_explorer);
         assert_eq!(caps.image_syntax, ImageSyntax::Attributes);
         assert!(caps.plugins && !caps.cron && caps.server_restart && !caps.sync_images);
-        assert!(caps.section_index.is_none() && caps.hidden_dir.is_none());
+        assert!(caps.folder.is_some() && !workspace.uses_sections() && caps.hidden_dir.is_none());
         assert_eq!(workspace.read("blog/same.md")?.text, "innk");
         with_tree(&workspace, |tree| {
             assert!(tree.list("blog")?.iter().any(|item| item.name == "same.md"));

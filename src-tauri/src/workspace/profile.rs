@@ -2,7 +2,6 @@
 //! to rediscover the profile or combine it with a transport.
 mod hugo;
 mod innk;
-pub(super) use innk::folder_visibility;
 mod markdown;
 pub use hugo::hugo_image_dir;
 
@@ -318,21 +317,57 @@ impl ContentSection {
     }
 }
 
+// B189. Each engine chooses its ordering rule separately from file visibility.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum FolderOrder {
+    Name,
+    Menu,
+    WeightDate,
+}
+
+// B189. Tree transport and a directory's editable file are independent.
+#[typeshare]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TreeMode {
+    #[default]
+    Folders,
+    Sections,
+}
+
+#[typeshare]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FolderField {
+    Title,
+    Weight,
+    Description,
+    Draft,
+    Visibility,
+}
+
+#[typeshare]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct FolderSpec {
+    pub filename: String,
+    // Some engines publish this file as a Markdown page with images and a URL.
+    pub page: bool,
+    pub open_on_select: bool,
+}
+
 // CMS-21. Capabilities are resolved once, never accepted from a command payload.
-// A section index and a hidden directory carry the actual name used by the tree.
 #[typeshare]
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct WorkspaceCapabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content_sections: Option<Vec<ContentSection>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub section_index: Option<String>,
+    pub folder: Option<FolderSpec>,
+    pub tree_mode: TreeMode,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hidden_dir: Option<String>,
     // B69. The hide button updates a YAML field in this engine.
     pub metadata_visibility: bool,
-    // B161, B162. Read and edit folder metadata independently of article tabs.
-    pub folder_settings: bool,
     pub folder_navigation: bool,
     pub sync_images: bool,
     pub image_syntax: ImageSyntax,
@@ -396,8 +431,15 @@ pub(super) trait BlogEngine: Send + Sync {
     fn skip_ignored_paths(&self) -> bool {
         false
     }
-    fn menu_folder(&self, _path: &str) -> bool {
-        false
+    // B189. The selected engine owns both the editable fields and inheritance.
+    fn folder_fields(&self, _directory: &str) -> Vec<FolderField> {
+        Vec::new()
+    }
+    fn folder_visibility(&self, _text: &str) -> Result<&'static str> {
+        Ok("public")
+    }
+    fn folder_order(&self, _path: &str) -> FolderOrder {
+        FolderOrder::Name
     }
     // B79. Only engines with a matching on-disk protection format support this action.
     fn hash_post_password(&self, _password: &str) -> Result<String> {
