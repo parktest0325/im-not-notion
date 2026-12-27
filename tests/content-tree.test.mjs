@@ -17,6 +17,27 @@ const { relativeFilePath, selectedCursor, openTabs, openDocumentTab, setTabTitle
 
 const { folderSections, hugoSections, hugoPaths, splitLayout } = await vite.ssrLoadModule("/src/workspace/explorerSections.ts");
 const { documentLabels } = await vite.ssrLoadModule("/src/topbar/tabLabels.ts");
+const { newPost } = await vite.ssrLoadModule("/src/workspace/newPost.ts");
+
+test("B193 the folder is independent and only the last .md is optional", () => {
+  for (const folder of ["blog/_메모/", "/blog/_메모", "blog/_메모"]) {
+    for (const input of ["메모.v2", " 메모.v2.md ", "메모.v2.MD"]) {
+      const result = newPost(folder, input);
+      assert.equal(result.path, "blog/_메모/메모.v2.md");
+      assert.equal(result.prefix, "blog/_메모/");
+      assert.equal(result.stem, "메모.v2");
+      assert.equal(result.appendExtension, input === "메모.v2");
+    }
+  }
+  assert.equal(newPost("", "첫 글").path, "첫 글.md");
+  assert.equal(newPost("/", "one.md.md").stem, "one.md");
+  for (const name of ["", "   ", ".md", ".MD", ".secret", "..", "one/two.md", "/bad", "a\\b"]) {
+    assert.equal(newPost("folder", name).path, "");
+  }
+  for (const folder of ["//", "one/../two", "one//two", "bad\\two", "./one"]) {
+    assert.equal(newPost(folder, "valid").path, "");
+  }
+});
 
 test("B185 only ambiguous titles and filenames need a qualifier", () => {
   const tabs = new Map([

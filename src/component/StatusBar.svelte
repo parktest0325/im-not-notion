@@ -5,6 +5,9 @@
   import { addToast, isConnected, activeServerName, isEditingContent, lastSavedAt } from "../stores";
 
   import { selection } from "../sidebar/treeSelection";
+  import { autoSaveSeconds } from "../content/autoSave";
+  import AutoSaveSettings from "../content/AutoSaveSettings.svelte";
+  let changeInterval = false;
   import { resolvedMap } from "../shortcut";
   export let openPalette: () => void;
   $: shortcut = [...$resolvedMap].find(([key, id]) => id === "characters"
@@ -77,7 +80,11 @@
     <span class="item selected" role="status"><span>{$selection.size}개 항목 선택됨</span></span>
   {/if}
   {#if hasDocument}
-    <span class="item saved" class:feedback={!!feedback} role="status" title={saveStatus} aria-label={saveStatus}>
+    <!-- B195. Keep the existing compact save indicator and Vim feedback. -->
+    <button type="button" class="item saved wrap" class:feedback={!!feedback} aria-live="polite"
+      aria-label={saveStatus + " · 자동저장 간격 설정"} aria-haspopup="dialog"
+      title={saveStatus + (manualSave ? " · 수동 저장 전용" : "") + " · 자동저장 간격 설정 (" + $autoSaveSeconds + "초)"}
+      on:mousedown|preventDefault on:click={() => changeInterval = true}>
       {#if feedback}
         <span class="read-feedback">{feedback}</span>
       {:else}
@@ -85,7 +92,7 @@
         <span class="save-label">{saved}</span>
         {#if stamp}<span class="stamp">{stamp}</span>{/if}
       {/if}
-    </span>
+    </button>
     {#if cursor}
       <span class="item position">줄 {cursor.line}, 열 {cursor.column}</span>
     {/if}
@@ -105,6 +112,10 @@
     <span class="item language"><FileCode2 size={14}/>Markdown</span>
   {/if}
 </footer>
+
+{#if changeInterval}
+  <AutoSaveSettings {manualSave} close={() => changeInterval = false} />
+{/if}
 
 <style>
   .statusbar {
@@ -175,6 +186,7 @@
   @media (prefers-reduced-motion:no-preference) { .track::before { transition:transform 120ms; } }
   .feedback, .selected { flex:0 1 auto; min-width:0; }
   .read-feedback, .selected span { overflow:hidden; text-overflow:ellipsis; }
+  .saved { font:inherit; }
   .saved :global(svg) { flex:none; }
   .wrap[aria-pressed=true] { color:var(--accent-strong); background:var(--accent-tint); }
   .wrap:focus-visible { outline:1px solid currentColor; outline-offset:-2px; }

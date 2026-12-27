@@ -4,7 +4,7 @@
     import { session } from "../workspace/session";
     import { childPath, parentPath, roots, filterTree, pathsWithParents } from "../workspace/contentTree";
     import { describe, relative } from "../workspace/api";
-    import PathDialog from "../workspace/PathDialog.svelte";
+    import type PathDialog from "../workspace/PathDialog.svelte";
     import { folderFilesVisible, setFolderFilesVisible, visibleFiles } from "../workspace/folderFiles";
     import SearchResults from "./SearchResults.svelte";
     import { groupByFile, type ResultGroup } from "./searchResults";
@@ -43,7 +43,7 @@
     }
     $: if (searchView || !visible) resetSelection();
     $: multiple = ($selection?.size ?? 0) > 1;
-    let dialog: PathDialog;
+    export let dialog: PathDialog;
     function folderProperties() {
         const node = $treeContextMenu;
         treeContextMenu.set(null);
@@ -600,7 +600,6 @@
     {/if}
 </div>
 
-<PathDialog bind:this={dialog} />
 
 <!-- 트리 우클릭 컨텍스트 메뉴 -->
 {#if $treeContextMenu}

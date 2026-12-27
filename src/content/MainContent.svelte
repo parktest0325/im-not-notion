@@ -27,6 +27,7 @@
   import LogoSVG from "../resource/LogoSVG.svelte";
   import { registerAction, unregisterAction } from "../shortcut";
   import { loadVim, vimEnabled, vimRuntime } from "./vimSettings";
+  import { autoSaveSeconds } from "./autoSave";
   import { vimReader, type ReaderCommand } from "./vimReader";
   import type { FileCommand } from "./vimEditor";
 
@@ -61,8 +62,10 @@
   let pasteTarget: { editor: EditorView; range: SelectionRange } | undefined;
   // 파일 전환 경합 방지: 마지막 로드 요청만 유효
   let loadSeq: number = 0;
-  const autoSaveInterval = 1000 * 5;
   let autoSaveTimer: number | null = null;
+  // B195. An interval change only restarts an already running timer.
+  // This never resumes a paused save decision or an unresolved conflict.
+  $: rescheduleAutoSave($autoSaveSeconds);
 
   // Search highlight
   let highlightLine: number = 0;
@@ -843,19 +846,25 @@
   // The workspace owner may fail to close a remote session after the user chose to leave.
   export function resumeEditing() { if (editable) startAutoSave(); }
 
-  function startAutoSave() {
+  function rescheduleAutoSave(seconds: number) {
+    if (autoSaveTimer === null) return;
+    stopAutoSave();
+    startAutoSave(seconds);
+  }
+
+  function startAutoSave(seconds = $autoSaveSeconds) {
     // B189. A partially edited policy could accidentally lift a restriction
     // on an entire subtree. Only an explicit save may publish it.
     if (tree.isPolicy(currentFilePath)) return;
-    if (!autoSaveTimer && !conflictMessage && !decision) {
-      autoSaveTimer = setInterval(() => {
+    if (autoSaveTimer === null && !conflictMessage && !decision) {
+      autoSaveTimer = window.setInterval(() => {
         saveContent(false, currentFilePath);
-      }, autoSaveInterval);
+      }, seconds * 1000);
     }
   }
 
   function stopAutoSave() {
-    if (autoSaveTimer) {
+    if (autoSaveTimer !== null) {
       clearInterval(autoSaveTimer);
       autoSaveTimer = null;
     }

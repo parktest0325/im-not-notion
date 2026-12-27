@@ -19,6 +19,69 @@ fn site() -> (TempDir, Workspace) {
     (root, editor)
 }
 
+// B193. Only the final .md is omitted and names never include the parent path.
+#[test]
+fn b193_untitled_drafts_take_the_filename_once() -> anyhow::Result<()> {
+    let (root, editor) = site();
+    let note = editor.create("한글 경로/메모.v2.md", "  \t")?;
+    assert_eq!(note.title.as_deref(), Some("메모.v2"));
+    assert!(note.text.contains("visibility: draft"));
+    assert!(note.text.contains("id: "));
+    assert!(editor.create(&note.path, "다른 제목").is_err());
+    let moved = "다른 곳/later.md";
+    editor.move_post(&note.path, &note.revision, moved)?;
+    assert_eq!(editor.read(moved)?.text, note.text);
+    assert!(!root.path().join("articles/다른 곳/_index.md").exists());
+    let custom = editor.create("notes/index.md", "  제목: #1  ")?;
+    assert_eq!(custom.title.as_deref(), Some("제목: #1"));
+    assert!(editor.create("empty/.md", "").is_err());
+    assert!(editor.create("../unsafe.md", "").is_err());
+    Ok(())
+}
+
+// B194. Initialize only requested content folders, not pre-existing directories or attachments.
+#[test]
+fn b194_new_indexes_are_neutral_and_cannot_replace_existing_policies() -> anyhow::Result<()> {
+    let (root, editor) = site();
+    let content = root.path().join("articles");
+    for policy in ["private", "draft"] {
+        let dir = content.join(policy);
+        fs::create_dir(&dir)?;
+        let parent = format!("---\nvisibility: {policy}\nweight: 47\n---\n");
+        fs::write(dir.join("_index.md"), &parent)?;
+        let path = format!("{policy}/새 폴더");
+        editor.create_directory(&path)?;
+        let doc = editor.folder(&path)?;
+        assert_eq!(doc.text.as_deref(), Some("---\nvisibility: public\n---\n"));
+        assert_eq!(doc.inherited, policy);
+        let child = "---\nvisibility: private\nweight: 2\n---\n";
+        editor.save_folder(&path, &doc.revision, child)?;
+        assert!(editor.create_directory(&path).is_err());
+        assert_eq!(editor.folder(&path)?.text.as_deref(), Some(child));
+        assert_eq!(fs::read_to_string(dir.join("_index.md"))?, parent);
+        assert!(editor.list(&path)?.is_empty());
+        assert_eq!(editor.editor_entries(&path)?[0].0.name, "_index.md");
+    }
+    let note = editor.create("notes/post.md", "")?;
+    editor.attach(&note.path, &note.revision, IMG)?;
+    for folder in ["notes", "notes/post.assets"] {
+        assert!(!content.join(folder).join("_index.md").exists());
+    }
+    let temp = tempdir()?;
+    let markdown = Workspace::open(Store::local(temp.path())?, Markdown, None)?;
+    markdown.create_directory("plain")?;
+    assert!(fs::read_dir(temp.path().join("plain"))?.next().is_none());
+    fs::write(temp.path().join("hugo.toml"), "contentDir='content'")?;
+    fs::create_dir(temp.path().join("content"))?;
+    let hugo = Workspace::open(Store::local(temp.path())?, Hugo, None)?;
+    hugo.create_directory("dev")?;
+    assert_eq!(
+        hugo.folder("dev")?.text.as_deref(),
+        Some("---\ndraft: false\n---\n")
+    );
+    Ok(())
+}
+
 #[test]
 fn b169_visited_addresses_round_trip_through_the_innk_engine() {
     let (_dir, workspace) = site();

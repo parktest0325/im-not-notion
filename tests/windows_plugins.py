@@ -245,7 +245,7 @@ def check(ui, remote, legacy, port, other):
     ui.button("새 글").click()
     dialog = ui.page.get_by_role("dialog", name="새 글")
     dialog.get_by_label("제목").fill("Hook demo")
-    dialog.get_by_label("파일 경로").fill("made")
+    dialog.get_by_label("파일명").fill("made")
     ui.button("만들기").click()
     expect(ui.selected).to_have_attribute("title", "/made.md")
     assert [item["trigger"] for item in remote.inputs] == ["manual", "hook"]

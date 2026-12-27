@@ -18,7 +18,20 @@ fn sftp_workspace() -> anyhow::Result<()> {
     )?;
     // B46, B47. These operations run even on an SFTP-only server with no shell.
     assert!(site.info.remote);
-    site.create_directory("분류")?;
+    assert!(site.create_directory("blocked-index").is_err());
+    assert!(site.create_directory("busy-index").is_err());
+    site.create_directory("신규")?;
+    // B194. Creating an index is a create-only operation even on SFTP v3.
+    let initial = site.folder("신규")?;
+    assert_eq!(
+        initial.text.as_deref(),
+        Some("---\nvisibility: public\n---\n")
+    );
+    let ssh = Workspace::open(
+        Store::ssh(session.clone(), "/site", false)?,
+        WorkspaceProfile::Innk,
+        None,
+    )?;
     // B162. SFTP-only v3 cannot replace a policy without a visibility gap.
     // The read-only old policy stays in place if the capability is absent.
     let original = "---\ntitle: 문서\nvisibility: private\n---\n";
@@ -29,11 +42,6 @@ fn sftp_workspace() -> anyhow::Result<()> {
         .save_folder("분류", &checkpoint.revision, &updated)
         .is_err());
     assert_eq!(site.folder("분류")?.text.as_deref(), Some(original));
-    let ssh = Workspace::open(
-        Store::ssh(session.clone(), "/site", false)?,
-        WorkspaceProfile::Innk,
-        None,
-    )?;
     ssh.save_folder("분류", &checkpoint.revision, &updated)?;
     assert_eq!(site.folder("분류")?.text.as_deref(), Some(updated.as_str()));
     assert!(ssh
@@ -51,7 +59,9 @@ fn sftp_workspace() -> anyhow::Result<()> {
     assert_eq!(ssh.folder("분류")?.revision, result.revision);
     ssh.save_folder("분류", &result.revision, &updated)?;
     drop(ssh);
-    let draft = site.create("분류/first.md", "첫 글")?;
+    // B193. Remote drafts also accept just the filename.
+    let draft = site.create("분류/first.md", "")?;
+    assert_eq!(draft.title.as_deref(), Some("first"));
     let body = draft
         .text
         .replace("visibility: draft", "visibility: draft\ntags: [Rust, SSH]");

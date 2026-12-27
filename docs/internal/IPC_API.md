@@ -18,7 +18,7 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 | `workspace_close` | `id` | 해당 작업의 터미널을 정리하고 연결을 닫는다. |
 | `workspace_list` | `id, directory` | B47·B54. `FileSystemNode[]`. B69의 `is_hidden`과 `is_draft`를 포함한다. 일반 폴더의 직계 항목 또는 등록된 Hugo의 전체 섹션 트리다. 루트는 빈 문자열이다. |
 | `workspace_read` | `id, path` | `WorkspaceDocument`. 경로, UTF-8 원문, 지문, `hidden`, `page_url?`과 B54의 `fields: PostField[]`를 반환한다. |
-| `workspace_create` | `id, path, directory, title?` | 실제로 생성한 글 또는 폴더의 상대경로를 반환한다. 일반 글에는 제목이 필요하다. |
+| `workspace_create` | `id, path, directory, title?` | B193·B194. 실제 생성 경로를 반환한다. 제목이 비어 있으면 마지막 `.md`를 뺀 파일명으로 채운다. 폴더 파일이 있는 연결에서는 새 폴더에 이를 함께 만든다. 등록된 Hugo는 사이트의 생성 명령을 사용한다. |
 | `workspace_move` | `id, path, destination, directory, revision?` | 파일 또는 폴더를 이동한다. 성공하면 반환값이 없다. |
 | `workspace_remove` | `id, path, directory, revision?` | 파일 또는 폴더를 삭제한다. 성공하면 반환값이 없다. |
 | `workspace_save` | `id, path, revision, edits, manual` | B53·B88. `WorkspaceSave`에 `revision, hidden, page_url?, synced`를 보낸다. 편집본과 저장 결과가 달라졌을 때만 `text`를 보낸다. 본문 저장 뒤 이미지 정리에 실패해도 저장된 버전을 반환하고 `synced`를 false로 둔다. |
@@ -30,6 +30,7 @@ Frontend에서 `@tauri-apps/api/core`의 `invoke()`로 호출하는 Backend comm
 
 | 설정 명령 | 매개변수 | 결과와 처리 |
 | --- | --- | --- |
+| `client_autosave_seconds` | `seconds?` | B195. 인수를 생략하면 이 PC의 간격을 읽는다. 1~3600 사이의 정수를 지정하면 로컬 JSON의 `autosave_seconds`만 갱신한다. 결과는 초 단위 정수이며 기본값은 5다. |
 | `load_config` | 없음 | 설정 창용 `AppConfig`를 읽는다. SSH 연결을 시작하지 않는다. |
 | `save_servers` | `servers` | PC의 등록 목록을 저장하고 `AppConfig`를 돌려준다. SSH 항목의 `remote_site_dir`은 SFTP 홈 기준의 선택적 설정 폴더다. |
 | `inspect_site` | `entry` | B68. 선택한 접속 정보로 임시 SSH 연결을 열고 `{token, site}`를 받는다. 작업 중인 연결은 그대로 둔다. |

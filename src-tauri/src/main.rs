@@ -34,9 +34,9 @@ pub fn app_handle() -> Option<&'static tauri::AppHandle> {
 }
 use commands::{
     config_command::{
-        check_connection, close_site_preview, get_download_path, inspect_explorer, inspect_site,
-        load_config, save_config, save_download_path, save_plugin_local_path, save_servers,
-        validate_explorer,
+        check_connection, client_autosave_seconds, close_site_preview, get_download_path,
+        inspect_explorer, inspect_site, load_config, save_config, save_download_path,
+        save_plugin_local_path, save_servers, validate_explorer,
     },
     file_command::{download_remote_files, sync_pasted_refs, toggle_hidden_file},
     plugin_command::{
@@ -126,6 +126,7 @@ fn main() -> Result<()> {
             workspace_discard_images,
             workspace_image,
             load_config,
+            client_autosave_seconds,
             save_servers,
             save_config,
             save_plugin_local_path,

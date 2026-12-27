@@ -90,7 +90,20 @@ impl Workspace {
 
     pub fn create_directory(&self, path: &str) -> Result<()> {
         self.check_directory(path)?;
-        self.store.mkdir(&self.full(path))
+        let directory = self.full(path);
+        self.store.mkdir(&directory)?;
+        // B194. Only an explicit new content folder gets an index. Never
+        // initialize parents, attachments, or existing folders as a side effect.
+        if let Err(error) = self.initialize_folder(path) {
+            // Non-recursive rmdir fails safely if another writer added anything.
+            if self.store.remove(&directory, Kind::Directory).is_err() {
+                return Err(
+                    error.context("폴더 설정 파일 생성에 실패했습니다. 남은 폴더를 확인하세요.")
+                );
+            }
+            return Err(error.context("폴더 설정 파일을 만들 수 없습니다."));
+        }
+        Ok(())
     }
 
     pub fn move_directory(&self, from: &str, to: &str) -> Result<()> {

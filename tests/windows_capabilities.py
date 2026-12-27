@@ -253,7 +253,7 @@ def check(ui, folder, port, legacy_port, remote, legacy):
     ui.button("새 글").click()
     dialog = ui.page.get_by_role("dialog", name="새 글")
     dialog.get_by_label("제목").fill("원격 생성")
-    dialog.get_by_label("파일 경로").fill("made")
+    dialog.get_by_label("파일명").fill("made")
     ui.button("만들기").click()
     expect(ui.selected).to_have_attribute("title", "/made.md")
     post = folder / "remote/site/content/made.md"

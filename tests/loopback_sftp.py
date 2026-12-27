@@ -115,6 +115,11 @@ class Files(paramiko.SFTPServerInterface):
         if target.exists():
             return paramiko.SFTP_FAILURE
         source = self.local(old)
+        # B194. Force errors both with and without a competing file.
+        if target.name == "_index.md" and target.parent.name in {"blocked-index", "busy-index"}:
+            if target.parent.name == "busy-index":
+                target.write_bytes(b"---\nvisibility: private\n---\n")
+            return paramiko.SFTP_PERMISSION_DENIED
         if source.name.startswith(".inn-") and target.name == "blocked.md" and source.read_bytes().endswith(b"reject"):
             return paramiko.SFTP_PERMISSION_DENIED
         if self.events is not None and source.name.startswith(".inn-") and target.parent.name == "retry":
@@ -237,7 +242,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         first_server(repo, root)
-        (root / "site/content").mkdir(parents=True)
+        # B194. Keep an existing uninitialized folder for the B162 policy test.
+        (root / "site/content/분류").mkdir(parents=True)
         (root / "site/config.toml").write_text('content_dir = "content"\n', encoding="utf-8")
         with fixture(root, account=policy_account(root)) as port:
             subprocess.run(
@@ -247,6 +253,9 @@ def main():
             )
         # Inspect the backing files after both the client and server have closed.
         content = root / "site/content"
+        assert not (content / "blocked-index").exists()
+        assert (content / "busy-index/_index.md").read_bytes() == b"---\nvisibility: private\n---\n"
+        assert (content / "신규/_index.md").read_bytes() == b"---\nvisibility: public\n---\n"
         moved = (content / "rust/new.md").read_text(encoding="utf-8")
         assert "원격 글" in moved and "visibility: draft" in moved
         image, = (content / "rust/new.assets").glob("*.png")

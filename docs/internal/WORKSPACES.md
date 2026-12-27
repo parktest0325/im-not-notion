@@ -37,17 +37,31 @@
 
 [treeDrag](../../src/sidebar/treeDrag.ts)가 포인터 이동, 자동 펼침과 빈 공간 드롭을 처리한다. [트리](../../src/workspace/contentTree.ts)의 `move`는 파일을 [move_post](../../src-tauri/src/workspace/move_post.rs), 폴더를 [move_directory](../../src-tauri/src/workspace/entries.rs)로 보낸다. 두 경우 모두 `workspace_move`를 호출한다. 등록한 SSH Hugo에서는 같은 명령이 [Sections::move_entry](../../src-tauri/src/services/tree_service.rs)를 통해 이미지 경로와 섹션도 갱신한다. 작업 잠금이 풀리고 나서 [탭과 현재 경로](../../src/stores.ts)를 함께 갱신한다. [경로 대화상자](../../src/workspace/PathDialog.svelte)와 우클릭 메뉴도 같은 작업을 호출한다. `remove_entry`는 경로·파일 지문과 삭제 범위를 검사하고 대상 글과 전용 첨부, 또는 검증한 폴더와 하위 글을 제거한다. 범위 밖의 파일이 있으면 삭제를 시작하지 않는다. [트리 테스트](../../tests/content-tree.test.mjs), [로컬](../../src-tauri/tests/workspace.rs)과 [SFTP](../../src-tauri/tests/sftp.rs) 검사가 동작을 확인한다.
 
+## B193 · 파일명과 제목
+
+[PathDialog](../../src/workspace/PathDialog.svelte)의 `promptPath`가 선택된 폴더를 [FolderPrefix](../../src/workspace/FolderPrefix.svelte)에 전달한다. [newPost](../../src/workspace/newPost.ts)는 폴더와 파일명을 분리해 검증하고 `.md`를 붙인다. `submit`이 섹션을 검사한 뒤 `workspace_create`에 상대경로와 선택한 제목을 보낸다. [Folders::create](../../src-tauri/src/services/tree_service.rs)는 제목이 없으면 빈 문자열을 전달한다. [Workspace::create](../../src-tauri/src/workspace/mod.rs)가 검증한 파일명에서 마지막 `.md`를 한 번 제거해 `draft`에 전달한다. 제목을 입력하면 그 값이 우선한다. [파일명 검사](../../tests/content-tree.test.mjs) · [실제 창](../../tests/windows_new_post.py) · [섹션 검사](../../tests/windows_sections.py)
+
+## B194 · 새 폴더의 설정 원문
+
+[create_directory](../../src-tauri/src/workspace/entries.rs)가 대상 폴더 생성에 성공하면 [initialize_folder](../../src-tauri/src/workspace/folders.rs)가 연결에서 지정한 파일명을 조회한다. `folder_fields`에 따라 `visibility: public` 또는 `draft: false`로 시작한다. `publish_folder`에 이전 원문으로 `None`을 전달하므로 기존 파일을 교체할 수 없다. 실패하면 이번에 만든 폴더에 한해 비어 있을 때만 제거한다. 일반 Markdown에는 폴더 파일이 없다. 등록된 Hugo 섹션은 기존 `Sections::create`에서 `hugo new`를 호출한다. [원격 생성 실패와 동시 생성](../../tests/loopback_sftp.py) · [상속과 이동](../../src-tauri/tests/workspace.rs)
+
 ## CMS-15 · B48 현재 글의 사이트 주소
 
 [open_server](../../src-tauri/src/services/workspace_service.rs)가 실제로 연 연결의 `site_url`을 정한다. [Workspace::document](../../src-tauri/src/workspace/mod.rs)는 실제 파일 위치에서 `hidden`과 `page_url`을 계산한다. [BlogEngine::page_url](../../src-tauri/src/workspace/profile.rs)은 [innk의 글·프로젝트](../../src-tauri/src/workspace/profile/innk.rs) 또는 [Hugo 폴더·머리말](../../src-tauri/src/workspace/profile/hugo.rs) 규칙을 적용한다. [TopBar.openPage](../../src/topbar/TopBar.svelte)는 현재 경로가 활성 탭과 맞을 때만 문서의 주소를 연다. 주소가 없거나 문서를 읽는 중에는 이전 탭 주소를 사용하지 않는다.
 
 [주소 테스트](../../src-tauri/tests/workspace.rs)와 [실제 엔진 검사](../../src-tauri/tests/render_sites.rs)에서 한글, 공백, 특수 문자, 이동, 보호 글과 프로젝트 주소를 확인한다.
 
+## B195 · 이 PC의 자동저장 간격
+
+[WorkspaceHost](../../src/workspace/WorkspaceHost.svelte)는 첫 연결 전에 [syncAutoSave](../../src/content/autoSave.ts)로 저장 간격을 읽는다. [상태바](../../src/component/StatusBar.svelte)에서 연 [간격 설정](../../src/content/AutoSaveSettings.svelte)이 적용할 때는 초를 전달한다. [client_autosave_seconds](../../src-tauri/src/commands/config_command.rs)가 [ClientConfig::autosave_seconds](../../src-tauri/src/types/config/client_config.rs)를 백그라운드에서 호출한다. `CLIENT_WRITE`로 잠그고 최신 JSON의 `autosave_seconds`만 수정해 같은 폴더의 임시 파일을 교체한다. 연결을 저장할 때도 직전 간격을 보존한다.
+
+기본값은 5초이고 1~3600초를 허용한다. 쓰기가 성공한 뒤에만 [MainContent](../../src/content/MainContent.svelte)의 `rescheduleAutoSave`가 실행 중인 타이머를 교체한다. 충돌, 저장 확인, 읽기와 innk 폴더 정책에 대한 기존 중지 규칙은 그대로다. [실제 타이머와 재시작](../../tests/windows_autosave.py)
+
 ## CMS-16 · B49 글 속성과 저장 상태
 
 [MainContent](../../src/content/MainContent.svelte)는 문서의 `fields`가 비어 있지 않을 때만 탭의 글 작업 영역에 **글 속성**을 표시한다. `toggleProperties`는 읽기 중이면 `editFromStart`로 편집을 시작하고 [속성 패널](../../src/workspace/Properties.svelte)을 연다. 편집 중에는 패널만 전환한다. `applyProperties`가 바뀐 범위를 CodeMirror에 반영한다. `exitEditMode`에서 패널을 닫는다.
 
-`handlePaste`는 클립보드의 이미지 파일을 `attach`에 넘긴다. 변경 내용은 5초 간격으로 `saveContent(false, currentFilePath)`에 전달한다. `Ctrl+S`로 저장을 확인하면 `saveContent(true, currentFilePath)`를 호출한다. [StatusBar](../../src/component/StatusBar.svelte)는 저장 여부와 시각을 표시한다. 충돌과 자동 저장 오류는 본문 위에서 안내한다. [App](../../src/App.svelte)이 본문의 코드 블록 유무를 상태바에 전달하며 `codeWrap`은 읽기와 편집에 함께 적용한다.
+`handlePaste`는 클립보드의 이미지 파일을 `attach`에 넘긴다. 변경 내용은 설정한 간격으로 `saveContent(false, currentFilePath)`에 전달한다. `Ctrl+S`로 저장을 확인하면 `saveContent(true, currentFilePath)`를 호출한다. [StatusBar](../../src/component/StatusBar.svelte)는 저장 여부와 시각을 표시한다. 충돌과 자동 저장 오류는 본문 위에서 안내한다. [App](../../src/App.svelte)이 본문의 코드 블록 유무를 상태바에 전달하며 `codeWrap`은 읽기와 편집에 함께 적용한다.
 
 [Windows 앱 검사](../../tests/windows_editor.py)의 `check_editor`는 읽기·편집 상태에서 글 속성을 열고 닫고, 붙여넣은 PNG의 표시와 저장된 원문을 확인한다. 일반 Markdown은 글 작업 버튼이 없으므로 본문 키보드 편집과 상태바의 줄 바꿈도 검사한다.
 

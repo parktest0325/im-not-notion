@@ -6,6 +6,8 @@
   import SettingsPopup from "../sidebar/SettingsPopup.svelte";
   import { loadVim, vimDialog, vimEnabled } from "../content/vimSettings";
   import VimSettings from "../content/VimSettings.svelte";
+  import { syncAutoSave } from "../content/autoSave";
+  import { addToast } from "../stores";
   import type { OpenedWorkspace, SavedSite } from "../types/generated";
   import { describe } from "./api";
   import { chooseConnection, type ConnectionAction } from "./connections";
@@ -50,7 +52,10 @@
     // B176. Opted-in users can type :42 immediately on their first document.
     // A failed preload will be retried with a visible error on entering edit mode.
     if ($vimEnabled) void loadVim().catch(() => {});
-    connect();
+    // B195. Load once before the first document can start its timer.
+    void syncAutoSave()
+      .catch(() => addToast("자동저장 간격을 읽지 못해 기본값을 사용합니다."))
+      .then(() => connect());
   });
 
   let editor: App;

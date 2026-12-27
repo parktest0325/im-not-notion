@@ -6,6 +6,7 @@
   import type { WorkspaceInfo } from "../types/generated";
   import ConnectionMenu from "../workspace/ConnectionMenu.svelte";
   import FileControlSection from "./FileControlSection.svelte";
+  import PathDialog from "../workspace/PathDialog.svelte";
   import { currentTheme, cycleTheme } from "../theme";
 
   export let menu: ConnectionMenuState;
@@ -18,6 +19,7 @@
   let overlay = false;
   let searchView = false;
   let controls: FileControlSection;
+  let dialog: PathDialog;
   $: visible = narrow ? overlay : expanded;
 
   onMount(() => {
@@ -82,9 +84,11 @@
     <ConnectionMenu {menu} change={leaveWorkspace} />
   </div>
   {#if site}
-    <FileControlSection bind:this={controls} bind:searchView {visible} on:open={closeOverlay} />
+    <FileControlSection bind:this={controls} bind:searchView {visible} {dialog} on:open={closeOverlay} />
   {/if}
 </aside>
+<!-- B193. A native modal inside a hidden panel can block the editor invisibly on resize. -->
+{#if site}<PathDialog bind:this={dialog} onFileCreated={closeOverlay} />{/if}
 
 <style>
   .activity-bar {

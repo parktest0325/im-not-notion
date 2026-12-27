@@ -445,8 +445,16 @@ impl Workspace {
                 "첨부 경로가 이미 존재합니다. 다른 글 이름을 선택하세요. {folder}"
             );
         }
-        let title = title.trim();
-        ensure!(!title.is_empty(), "제목을 입력하세요.");
+        // B193. The validated path always ends in .md. Derive this once at
+        // creation so renaming a post never changes its existing title.
+        let title = match title.trim() {
+            "" => {
+                let file = store::split(path).1;
+                file.strip_suffix(".md").unwrap_or(file).trim()
+            }
+            explicit => explicit,
+        };
+        ensure!(!title.is_empty(), "파일명을 입력하세요.");
         let text = self.engine.draft(path, title)?;
         let source = self.full(path);
         self.store.write(&source, text.as_bytes(), None)?;

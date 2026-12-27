@@ -12,6 +12,11 @@ use super::{ServerEntry, SshConfig};
 // local file. Keep visit data out of AppConfig, IPC settings and ServerConfig.
 static CLIENT_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+// B195. The interval belongs to the client, independently of saved connections.
+const AUTOSAVE_KEY: &str = "autosave_seconds";
+const DEFAULT_AUTOSAVE: u32 = 5;
+const AUTOSAVE_RANGE: std::ops::RangeInclusive<u32> = 1..=3600;
+
 /// 클라이언트(로컬)에 저장되는 설정
 /// 일반 앱은 ~/.inn_config.json, 테스트 패키지는 실행 파일 옆 INN.local.client.json에 저장한다.
 #[derive(Serialize, Deserialize, Default, Debug, Clone)]
@@ -136,6 +141,10 @@ impl ClientConfig {
         if config_file_path.try_exists()? {
             let mut previous: serde_json::Value =
                 serde_json::from_reader(File::open(&config_file_path)?)?;
+            // B195. A later server edit must retain the latest local preference.
+            if let Some(interval) = previous.get(AUTOSAVE_KEY) {
+                data[AUTOSAVE_KEY] = interval.clone();
+            }
             if let Some(filters) = previous
                 .get_mut("visit_filters")
                 .and_then(|v| v.as_object_mut())
@@ -147,6 +156,39 @@ impl ClientConfig {
             }
         }
         Self::publish(config_file_path, &data)
+    }
+
+    // B195. Read without touching the file. For an explicit edit patch just
+    // this key under the same lock as connection and filter updates.
+    pub(crate) fn autosave_seconds(update: Option<u32>) -> Result<u32> {
+        let _guard = CLIENT_WRITE.lock().unwrap_or_else(|p| p.into_inner());
+        Self::autosave_at(Self::get_config_path()?, update)
+    }
+
+    fn autosave_at(path: PathBuf, update: Option<u32>) -> Result<u32> {
+        if update.is_none() && !path.try_exists()? {
+            return Ok(DEFAULT_AUTOSAVE);
+        }
+        // Opening a workspace already created the client file. Do not recreate
+        // it from an empty server list if it was removed during this session.
+        let mut data: serde_json::Value = serde_json::from_reader(File::open(&path)?)?;
+        anyhow::ensure!(data.is_object(), "클라이언트 설정 형식을 확인하세요.");
+        let stored = data[AUTOSAVE_KEY]
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| AUTOSAVE_RANGE.contains(n));
+        let Some(seconds) = update else {
+            return Ok(stored.unwrap_or(DEFAULT_AUTOSAVE));
+        };
+        anyhow::ensure!(
+            AUTOSAVE_RANGE.contains(&seconds),
+            "자동저장 간격은 1초부터 3600초까지 입력하세요."
+        );
+        if stored != Some(seconds) {
+            data[AUTOSAVE_KEY] = seconds.into();
+            Self::publish(path, &data)?;
+        }
+        Ok(seconds)
     }
 
     // B170. Patch only the selected preference in the latest client file.
@@ -205,6 +247,58 @@ impl ClientConfig {
         serde_json::to_writer_pretty(&mut pending, data)?;
         pending.as_file().sync_all()?;
         pending.persist(config_file_path)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ClientConfig;
+    use serde_json::{json, Value};
+    use std::fs;
+
+    #[test]
+    fn b195_autosave_updates_only_its_own_local_setting() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("client.json");
+        let seconds = |value| ClientConfig::autosave_at(path.clone(), value);
+        assert_eq!(seconds(None)?, 5);
+        assert!(!path.exists());
+        assert!(seconds(Some(60)).is_err());
+        let mut previous = json!({
+            "servers":[{"id":"one","opaque":"unchanged"}],
+            "visit_filters":{"one":{"filters":{"example":true}}},
+            "other":17,
+        });
+        for invalid in [
+            json!(0),
+            json!(3601),
+            json!(2.5),
+            json!("extra"),
+            Value::Null,
+        ] {
+            previous["autosave_seconds"] = invalid;
+            let raw = serde_json::to_vec(&previous)?;
+            fs::write(&path, &raw)?;
+            assert_eq!(seconds(None)?, 5);
+            assert!(seconds(Some(0)).is_err());
+            assert!(seconds(Some(3601)).is_err());
+            assert_eq!(fs::read(&path)?, raw);
+        }
+        for value in [1, 3600, 5] {
+            assert_eq!(seconds(Some(value))?, value);
+            assert_eq!(seconds(None)?, value);
+            previous["autosave_seconds"] = json!(value);
+            assert_eq!(
+                serde_json::from_slice::<Value>(&fs::read(&path)?)?,
+                previous
+            );
+        }
+        for corrupt in ["[", "[]", "null"] {
+            fs::write(&path, corrupt)?;
+            assert!(seconds(Some(5)).is_err());
+            assert_eq!(fs::read_to_string(&path)?, corrupt);
+        }
         Ok(())
     }
 }

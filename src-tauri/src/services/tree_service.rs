@@ -63,8 +63,8 @@ impl ContentTree for Folders<'_> {
         if directory {
             self.workspace.create_directory(path)?;
         } else {
-            self.workspace
-                .create(path, title.context("제목을 입력하세요.")?)?;
+            // B193. Both omitted and empty titles use the new document's name.
+            self.workspace.create(path, title.unwrap_or_default())?;
         }
         Ok(path.into())
     }
@@ -165,17 +165,36 @@ mod tests {
             fs::write(dir.path().join("hugo.toml"), "contentDir='content'")?;
             let workspace = Workspace::open(Store::local(dir.path())?, engine, None)?;
             with_tree(&workspace, |tree| {
-                assert!(tree.create("no-title.md", false, None).is_err());
+                // B193. Test the real adapter, including an omitted IPC field.
+                for title in [None, Some("  ")] {
+                    let path = if title.is_none() {
+                        "첫 글.v2.md"
+                    } else {
+                        "two.md"
+                    };
+                    tree.create(path, false, title)?;
+                    assert_eq!(
+                        workspace.read(path)?.title.as_deref(),
+                        path.strip_suffix(".md")
+                    );
+                }
                 assert_eq!(tree.create("folder", true, None)?, "folder");
                 assert_eq!(
                     tree.create("folder/a.md", false, Some("Test"))?,
                     "folder/a.md"
                 );
                 let list = tree.list("folder")?;
-                assert_eq!(list.len(), 1);
+                // B194. A folder file follows the article in the explorer only on supporting engines.
+                let mut names = vec!["a.md"];
+                names.extend(workspace.folder_filename());
+                assert_eq!(
+                    list.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+                    names
+                );
                 assert_eq!(list[0].type_, NodeType::File);
                 assert!(list[0].children.is_empty() && !list[0].is_hidden);
                 let doc = workspace.read("folder/a.md")?;
+                assert_eq!(doc.title.as_deref(), Some("Test"));
                 let link = workspace.attach(&doc.path, &doc.revision, b"\x89PNG\r\n\x1a\n")?;
                 let saved =
                     workspace.save(&doc.path, &doc.revision, format!("{}![]({link})", doc.text))?;

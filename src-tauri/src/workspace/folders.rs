@@ -115,6 +115,25 @@ impl Workspace {
             .map(|f| f.filename.as_str())
     }
 
+    // B194. Match folderSource's empty form. Leave title and weight unset
+    // so renames and sorting keep using the real folder name by default.
+    pub(super) fn initialize_folder(&self, directory: &str) -> Result<()> {
+        let Some(index) = self.folder_filename() else {
+            return Ok(());
+        };
+        let text = if self
+            .engine
+            .folder_fields(directory)
+            .contains(&FolderField::Visibility)
+        {
+            "---\nvisibility: public\n---\n"
+        } else {
+            "---\ndraft: false\n---\n"
+        };
+        let path = self.full(&join(directory, index));
+        self.publish_folder(&path, None, text)
+    }
+
     pub(super) fn is_folder_index(&self, name: &str) -> bool {
         self.folder_filename() == Some(name)
     }
@@ -220,22 +239,21 @@ impl Workspace {
         Ok(doc)
     }
 
-    fn publish_folder(&self, path: &str, previous: &FolderDocument, text: &str) -> Result<()> {
+    fn publish_folder(&self, path: &str, previous: Option<&str>, text: &str) -> Result<()> {
         self.engine.folder_visibility(text)?;
-        if previous.text.as_deref() == Some(text) {
+        if previous == Some(text) {
             return Ok(());
         }
         if self.policy_directory(path).is_some() {
             // A policy must never disappear between two renames on SFTP v3.
-            self.store
-                .write_folder(path, text.as_bytes(), previous.text.as_deref())?;
+            self.store.write_folder(path, text.as_bytes(), previous)?;
         } else {
             // A page uses the same SFTP replacement or agent patch as its source tab.
             let target = revision(text);
-            if let Some(old) = &previous.text {
+            if let Some(old) = previous {
                 let base = Snapshot {
                     revision: revision(old),
-                    text: old.as_str().into(),
+                    text: old.into(),
                 };
                 self.store.update(
                     path,
@@ -255,7 +273,7 @@ impl Workspace {
     pub fn save_folder(&self, directory: &str, expected: &str, text: &str) -> Result<()> {
         let (path, previous) = self.folder_snapshot(directory)?;
         ensure!(expected == previous.revision, Conflict);
-        self.publish_folder(&path, &previous, text)
+        self.publish_folder(&path, previous.text.as_deref(), text)
     }
 
     // B189. Allow an invalid folder header to be repaired in the raw editor,
@@ -280,7 +298,7 @@ impl Workspace {
         let (source, old) = self.folder_snapshot(directory)?;
         ensure!(expected == old.revision, Conflict);
         let (_, text) = update(old.text.as_deref().ok_or(Conflict)?)?;
-        self.publish_folder(&source, &old, &text)?;
+        self.publish_folder(&source, old.text.as_deref(), &text)?;
         let token = folder_revision(&source, &old.inherited, Some(&text));
         Ok((policy_document(path, text, token.clone()), token, true))
     }
